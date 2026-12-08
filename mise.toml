@@ -1,0 +1,38 @@
+[tools]
+go = "1.26"
+golangci-lint = "2"
+
+[env]
+# Local development defaults. Never put real secrets here.
+TOOLRACK_LISTEN = "127.0.0.1:8080"
+
+[tasks.build]
+description = "Build ./bin/toolrackd and ./bin/toolrack"
+run = [
+  "go build -o bin/toolrackd ./cmd/toolrackd",
+  "go build -o bin/toolrack ./cmd/toolrack",
+]
+
+[tasks.test]
+description = "Unit tests"
+run = "go test -race ./..."
+
+[tasks.lint]
+description = "go vet and golangci-lint"
+run = ["go vet ./...", "golangci-lint run ./..."]
+
+[tasks."lint:leak"]
+description = "Fail if private deployment details or secrets appear in tracked files"
+run = "scripts/leak-check.sh"
+
+[tasks.check]
+description = "Everything CI runs: build, lint, test, leak check"
+depends = ["build", "lint", "test", "lint:leak"]
+
+[tasks.dev]
+description = "Run toolrackd locally"
+run = "go run ./cmd/toolrackd serve"
+
+[tasks.image]
+description = "Build the container image with Podman"
+run = "podman build --file Containerfile --tag localhost/toolrack:dev ."

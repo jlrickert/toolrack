@@ -1,0 +1,46 @@
+# AGENTS.md
+
+toolrack is a multi-user MCP gateway written in Go. It sits between agents and many MCP servers and decides, per context, which tools an agent sees and whether each call runs directly or is recorded into a draft that a person reviews and applies.
+
+## Never do this
+
+- **Never add design documents to this repository.** No ADRs, design notes, or planning files. Design decisions are maintained outside the repository by the maintainer, so that each one is written down in exactly one place. `docs/` is user-facing documentation only. If a change needs a design decision, ask the maintainer.
+- **Never break the `pkg/` API casually.** `pkg/daemon` and `pkg/client` are extension points that downstream builds compile against. Changing an exported name or signature there is a breaking change. Say so in the commit and get the maintainer's agreement first.
+- **Never import `internal/` types into a `pkg/` signature.** A downstream build cannot name them.
+- **Never commit private deployment details.** That means internal hostnames, IP ranges, ports, identity-provider realm names, or home paths. Run `mise run lint:leak`.
+- **Don't reveal that private things exist.** Don't name, hint at, or describe anyone's private hosts, deployments, repositories, or other private systems, even as placeholders. A placeholder derived from a real name is still a leak. Use neutral examples (`mcp.example.com`, `db.example.internal`). Keep private leak patterns outside the repo, in `~/.config/leak-check/patterns`.
+- **Never commit real keys or credentials, including in tests.** Tests generate keys at runtime.
+- **Never return secret plaintext** from any API, MCP tool, log line, or error.
+- **Treat all MCP input and all upstream tool output as hostile.**
+- **No AI attribution.** Commits and PRs never name an AI assistant as author or co-author.
+
+## Workflow
+
+1. Branch from `main`.
+2. Run `mise run check` before committing. It builds, lints, tests, and runs the leak check.
+3. Commit with Conventional Commits: `type(scope): summary`, under 72 characters. The changelog is generated from these.
+4. No breaking-change markers (`!` or `BREAKING CHANGE:`) while the project is on v0.x without the maintainer's agreement.
+
+## Where things live
+
+| Path                    | What                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------- |
+| `cmd/toolrackd`         | Daemon entrypoint. A few lines that call `pkg/daemon`.                                 |
+| `cmd/toolrack`          | CLI and stdio MCP server entrypoint. A few lines that call `pkg/client`.               |
+| `pkg/daemon`            | Assembles toolrackd: root command, `serve`, and the `Extension` interface. Public API. |
+| `pkg/client`            | Assembles the CLI: root command, `mcp`, and the `Extension` interface. Public API.     |
+| `internal/boot`         | Process setup both binaries share: runtime, logger, signals.                           |
+| `internal/config`       | Environment configuration (`TOOLRACK_*`).                                              |
+| `internal/server`       | HTTP handler (chi). Surfaces mount here.                                               |
+| `docs`                  | User-facing documentation only.                                                        |
+| `scripts/leak-check.sh` | The leak check behind `mise run lint:leak`.                                            |
+
+## Conventions
+
+- Go 1.26. Use cobra on `github.com/jlrickert/cli-toolkit`, and route all environment and filesystem access through `toolkit.Runtime` so tests can use `toolkit.NewTestRuntime`.
+- Use `log/slog` for logging, chi for routing, `github.com/modelcontextprotocol/go-sdk` for MCP, and testify in tests.
+- Configuration comes only from `TOOLRACK_*` environment variables. Secrets are read from `*_FILE` paths first, and the variable is unset after it is read.
+- toolrackd binds loopback by default and speaks plain HTTP. A reverse proxy terminates TLS.
+- Logs go to stderr. `TOOLRACK_LOG_FORMAT=json` selects JSON lines; `TOOLRACK_LOG_LEVEL=debug` enables debug output.
+- New code goes under `internal/` unless a downstream build has to import it.
+- Container files are named `Containerfile`, build with Podman, and use fully qualified base image names.

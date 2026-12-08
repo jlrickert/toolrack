@@ -1,0 +1,4 @@
+# Prettier formats Markdown only; Go is formatted by gofmt.
+proseWrap: preserve
+tabWidth: 4
+useTabs: false

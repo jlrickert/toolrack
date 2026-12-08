@@ -1,0 +1,33 @@
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: toolrackd
+    binary: toolrackd
+    main: ./cmd/toolrackd
+    env: [CGO_ENABLED=0, GOWORK=off]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    ldflags: ["-s -w -X main.version={{.Version}}"]
+  - id: toolrack
+    binary: toolrack
+    main: ./cmd/toolrack
+    env: [CGO_ENABLED=0, GOWORK=off]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    ldflags: ["-s -w -X main.version={{.Version}}"]
+
+archives:
+  - id: toolrack
+    ids: [toolrackd, toolrack]
+    name_template: "toolrack_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  disable: true

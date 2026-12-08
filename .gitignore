@@ -1,0 +1,9 @@
+/bin/
+/dist/
+/.dev/
+.env
+.env.*
+graphify-out/
+.DS_Store
+.idea/
+.tapper/
