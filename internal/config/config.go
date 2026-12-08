@@ -1,27 +1,59 @@
 // Package config loads toolrackd's configuration from the environment.
 //
-// Every setting is a TOOLRACK_* environment variable. When secrets arrive they
-// are read from *_FILE paths first, and the variable is removed from the
-// process environment after it is read.
+// Every setting is a TOOLRACK_* environment variable. Secrets are read from
+// *_FILE paths first, and the variable is removed from the process environment
+// after it is read.
 package config
 
-import "github.com/jlrickert/cli-toolkit/toolkit"
+import (
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/jlrickert/cli-toolkit/toolkit"
+)
 
 // DefaultListen is the address toolrackd binds when none is configured. It is
 // loopback: toolrackd speaks plain HTTP and expects a reverse proxy to
 // terminate TLS.
 const DefaultListen = "127.0.0.1:8080"
 
+// Names of the database connection settings. Each also has a _FILE form.
+const (
+	EnvDatabaseURL        = "TOOLRACK_DATABASE_URL"
+	EnvMigrateDatabaseURL = "TOOLRACK_MIGRATE_DATABASE_URL"
+)
+
 // Config is toolrackd's runtime configuration.
 type Config struct {
 	// Listen is the host:port the HTTP server binds.
 	Listen string
+	// DatabaseURL is the PostgreSQL connection toolrackd serves from. It is
+	// empty when unset; `serve` requires it.
+	DatabaseURL Secret
+	// MigrateDatabaseURL is the PostgreSQL connection `migrate` uses, for a
+	// role that owns the schema. It falls back to DatabaseURL when unset.
+	MigrateDatabaseURL Secret
 }
 
-// Load reads the configuration from rt's environment.
+// Load reads the configuration from rt's environment. Secret variables are
+// removed from the environment once read.
 func Load(rt *toolkit.Runtime) (*Config, error) {
+	dbURL, err := loadSecret(rt, EnvDatabaseURL)
+	if err != nil {
+		return nil, err
+	}
+	migrateURL, err := loadSecret(rt, EnvMigrateDatabaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if migrateURL.Empty() {
+		migrateURL = dbURL
+	}
 	return &Config{
-		Listen: getDefault(rt, "TOOLRACK_LISTEN", DefaultListen),
+		Listen:             getDefault(rt, "TOOLRACK_LISTEN", DefaultListen),
+		DatabaseURL:        dbURL,
+		MigrateDatabaseURL: migrateURL,
 	}, nil
 }
 
@@ -31,3 +63,51 @@ func getDefault(rt *toolkit.Runtime, key, def string) string {
 	}
 	return def
 }
+
+// loadSecret reads the secret called name. The file named by name_FILE wins;
+// setting both forms is an error, so a stale value cannot hide behind a new
+// one. Both variables are unset afterwards.
+func loadSecret(rt *toolkit.Runtime, name string) (Secret, error) {
+	fileKey := name + "_FILE"
+	path, plain := rt.Get(fileKey), rt.Get(name)
+	defer func() {
+		rt.Unset(name)
+		rt.Unset(fileKey)
+	}()
+
+	switch {
+	case path != "" && plain != "":
+		return Secret{}, fmt.Errorf("config: set %s or %s, not both", name, fileKey)
+	case path != "":
+		data, err := rt.ReadFile(path)
+		if err != nil {
+			return Secret{}, fmt.Errorf("config: read %s: %w", fileKey, err)
+		}
+		v := strings.TrimSpace(string(data))
+		if v == "" {
+			return Secret{}, fmt.Errorf("config: the file named by %s is empty", fileKey)
+		}
+		return Secret{v: v}, nil
+	default:
+		return Secret{v: plain}, nil
+	}
+}
+
+// Secret is a configuration value that must not be printed. Formatting,
+// logging, or marshalling it yields a fixed placeholder; Reveal returns the
+// value.
+type Secret struct{ v string }
+
+// NewSecret wraps v.
+func NewSecret(v string) Secret { return Secret{v: v} }
+
+// Reveal returns the secret value. Pass it only to the thing that needs it.
+func (s Secret) Reveal() string { return s.v }
+
+// Empty reports whether no value was configured.
+func (s Secret) Empty() bool { return s.v == "" }
+
+func (Secret) String() string               { return "redacted" }
+func (Secret) GoString() string             { return "config.Secret(redacted)" }
+func (Secret) LogValue() slog.Value         { return slog.StringValue("redacted") }
+func (Secret) MarshalText() ([]byte, error) { return []byte("redacted"), nil }

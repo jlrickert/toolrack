@@ -2,7 +2,7 @@
 //
 // It is one of toolrack's two extension points (the other is pkg/client). A
 // downstream build calls Main with its own extensions to produce a toolrackd
-// that carries extra HTTP routes and commands:
+// that carries extra database migrations, HTTP routes, and commands:
 //
 //	func main() { os.Exit(daemon.Main(version, myExtension{})) }
 //
@@ -13,28 +13,56 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jlrickert/cli-toolkit/toolkit"
 	"github.com/spf13/cobra"
 
 	"github.com/jlrickert/toolrack/internal/boot"
 	"github.com/jlrickert/toolrack/internal/config"
+	"github.com/jlrickert/toolrack/internal/db"
+	"github.com/jlrickert/toolrack/internal/migrations"
 	"github.com/jlrickert/toolrack/internal/server"
 )
 
 // Extension adds behavior to toolrackd at build time.
 type Extension interface {
-	// Name identifies the extension in logs. It must be unique within a build.
+	// Name identifies the extension in logs and names its migration version
+	// table. It must be unique within a build, start with a lower-case
+	// letter, and contain only lower-case letters, digits, and underscores.
+	// "core" is reserved.
 	Name() string
+	// Migrations returns the extension's goose SQL migration files at the
+	// root of the filesystem, or nil when it has none. `toolrackd migrate up`
+	// applies them after the core's, and versions them separately from the
+	// core and from other extensions. An extension keeps its tables in a
+	// PostgreSQL schema of its own, which its first migration creates.
+	Migrations() fs.FS
+	// Init runs once when `serve` starts, after the database schema is known
+	// to be current and before Routes. An error stops the daemon.
+	Init(ctx context.Context, env Env) error
 	// Routes registers HTTP routes on toolrackd's root router. It runs once,
 	// after the built-in routes, when `serve` builds its handler.
 	Routes(r chi.Router)
 	// Commands returns extra subcommands for the toolrackd command.
 	Commands(rt *toolkit.Runtime) []*cobra.Command
+}
+
+// Env is what toolrackd hands an extension when `serve` starts. Fields may be
+// added in later versions.
+type Env struct {
+	// DB is toolrackd's PostgreSQL pool. toolrackd owns it: an extension
+	// must not close it, and it stays open until the HTTP server has drained.
+	DB *pgxpool.Pool
+	// Logger is toolrackd's logger, tagged with the extension's name.
+	Logger *slog.Logger
 }
 
 // Main runs toolrackd with the given extensions and returns the process exit code.
@@ -51,17 +79,56 @@ func NewRootCmd(rt *toolkit.Runtime, version string, exts ...Extension) *cobra.C
 		Short:        "The toolrack daemon: an MCP gateway with direct and draft tool access",
 		Version:      version,
 		SilenceUsage: true,
+		// A build with a bad extension set is broken for every command.
+		PersistentPreRunE: func(*cobra.Command, []string) error { return validateExtensions(exts) },
 	}
 	streams := rt.Stream()
 	root.SetIn(streams.In)
 	root.SetOut(streams.Out)
 	root.SetErr(streams.Err)
 
-	root.AddCommand(serveCmd(rt, exts), boot.VersionCmd("toolrackd", version))
+	root.AddCommand(serveCmd(rt, exts), migrateCmd(rt, exts), boot.VersionCmd("toolrackd", version))
 	for _, ext := range exts {
 		root.AddCommand(ext.Commands(rt)...)
 	}
 	return root
+}
+
+// validateExtensions rejects extension names that are malformed or repeated.
+func validateExtensions(exts []Extension) error {
+	seen := make(map[string]bool, len(exts))
+	for _, ext := range exts {
+		name := ext.Name()
+		if !migrations.ValidName(name) {
+			return fmt.Errorf("extension name %q is invalid: want lower-case letters, digits, and underscores, starting with a letter, and not %q", name, migrations.CoreName)
+		}
+		if seen[name] {
+			return fmt.Errorf("extension name %q is registered twice", name)
+		}
+		seen[name] = true
+	}
+	return nil
+}
+
+// migrationSets returns the core set followed by each extension's, in
+// registration order.
+func migrationSets(exts []Extension) ([]migrations.Set, error) {
+	if err := validateExtensions(exts); err != nil {
+		return nil, err
+	}
+	sets := []migrations.Set{migrations.Core()}
+	for _, ext := range exts {
+		fsys := ext.Migrations()
+		if fsys == nil {
+			continue
+		}
+		set, err := migrations.Extension(ext.Name(), fsys)
+		if err != nil {
+			return nil, err
+		}
+		sets = append(sets, set)
+	}
+	return sets, nil
 }
 
 func serveCmd(rt *toolkit.Runtime, exts []Extension) *cobra.Command {
@@ -71,6 +138,7 @@ func serveCmd(rt *toolkit.Runtime, exts []Extension) *cobra.Command {
 		Short: "Run the HTTP server",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
 			cfg, err := config.Load(rt)
 			if err != nil {
 				return err
@@ -78,21 +146,47 @@ func serveCmd(rt *toolkit.Runtime, exts []Extension) *cobra.Command {
 			if addr != "" {
 				cfg.Listen = addr
 			}
+			if cfg.DatabaseURL.Empty() {
+				return fmt.Errorf("set %s (or %s_FILE): toolrackd needs a PostgreSQL database", config.EnvDatabaseURL, config.EnvDatabaseURL)
+			}
+			sets, err := migrationSets(exts)
+			if err != nil {
+				return err
+			}
 			log := rt.Logger()
+
+			pool, err := db.Open(ctx, cfg.DatabaseURL.Reveal())
+			if err != nil {
+				return err
+			}
+			// Deferred, so it runs after the HTTP server has drained.
+			defer pool.Close()
+
+			pending, err := migrations.Pending(ctx, pool, sets...)
+			if err != nil {
+				return err
+			}
+			if len(pending) > 0 {
+				return fmt.Errorf("the database schema is out of date (pending: %s): run `toolrackd migrate up`", strings.Join(pending, ", "))
+			}
 
 			mounts := make([]func(chi.Router), 0, len(exts))
 			names := make([]string, 0, len(exts))
 			for _, ext := range exts {
+				env := Env{DB: pool, Logger: log.With("extension", ext.Name())}
+				if err := ext.Init(ctx, env); err != nil {
+					return fmt.Errorf("extension %s: init: %w", ext.Name(), err)
+				}
 				mounts = append(mounts, ext.Routes)
 				names = append(names, ext.Name())
 			}
 
 			srv := &http.Server{
-				Handler:           server.New(server.Options{Logger: log, Mounts: mounts}),
+				Handler:           server.New(server.Options{Logger: log, Ready: pool.Ping, Mounts: mounts}),
 				ReadHeaderTimeout: 10 * time.Second,
 			}
 			var lc net.ListenConfig
-			ln, err := lc.Listen(cmd.Context(), "tcp", cfg.Listen)
+			ln, err := lc.Listen(ctx, "tcp", cfg.Listen)
 			if err != nil {
 				return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
 			}
@@ -107,12 +201,12 @@ func serveCmd(rt *toolkit.Runtime, exts []Extension) *cobra.Command {
 					return nil
 				}
 				return err
-			case <-cmd.Context().Done():
+			case <-ctx.Done():
 				// The command context is already cancelled; drain on a fresh one.
-				ctx, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 15*time.Second)
+				drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 				defer cancel()
 				log.Info("shutting down")
-				return srv.Shutdown(ctx)
+				return srv.Shutdown(drainCtx)
 			}
 		},
 	}

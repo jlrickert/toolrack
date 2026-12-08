@@ -4,11 +4,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
-	"net"
+	"io/fs"
 	"net/http"
 	"testing"
-	"time"
+	"testing/fstest"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jlrickert/cli-toolkit/toolkit"
@@ -18,15 +17,44 @@ import (
 	"github.com/jlrickert/toolrack/pkg/daemon"
 )
 
-type fakeExt struct{}
-
-func (fakeExt) Name() string { return "fake" }
-
-func (fakeExt) Routes(r chi.Router) {
-	r.Get("/fake", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("fake route")) })
+// fakeExt is a downstream extension. It records what toolrackd hands it.
+type fakeExt struct {
+	name string
+	env  *daemon.Env
 }
 
-func (fakeExt) Commands(*toolkit.Runtime) []*cobra.Command {
+func newFakeExt() *fakeExt { return &fakeExt{name: "fake"} }
+
+func (e *fakeExt) Name() string { return e.name }
+
+func (e *fakeExt) Migrations() fs.FS {
+	return fstest.MapFS{"00001_init.sql": {Data: []byte(`-- +goose Up
+CREATE SCHEMA fake_ext;
+CREATE TABLE fake_ext.thing (id bigint PRIMARY KEY);
+
+-- +goose Down
+DROP SCHEMA fake_ext CASCADE;
+`)}}
+}
+
+func (e *fakeExt) Init(_ context.Context, env daemon.Env) error {
+	e.env = &env
+	return nil
+}
+
+func (e *fakeExt) Routes(r chi.Router) {
+	r.Get("/fake", func(w http.ResponseWriter, req *http.Request) {
+		// Proves the pool from Init is usable and the migration ran.
+		var n int
+		if err := e.env.DB.QueryRow(req.Context(), "SELECT count(*) FROM fake_ext.thing").Scan(&n); err != nil {
+			http.Error(w, "query failed", http.StatusInternalServerError)
+			return
+		}
+		_, _ = fmt.Fprintf(w, "fake route: %d things", n)
+	})
+}
+
+func (e *fakeExt) Commands(*toolkit.Runtime) []*cobra.Command {
 	return []*cobra.Command{{
 		Use: "fake",
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -36,7 +64,7 @@ func (fakeExt) Commands(*toolkit.Runtime) []*cobra.Command {
 	}}
 }
 
-func newRoot(t *testing.T, exts ...daemon.Extension) (*cobra.Command, *bytes.Buffer) {
+func newRoot(t *testing.T, exts ...daemon.Extension) (*cobra.Command, *bytes.Buffer, *toolkit.Runtime) {
 	t.Helper()
 	rt, err := toolkit.NewTestRuntime(t.TempDir(), "/home/tester", "tester")
 	require.NoError(t, err)
@@ -44,63 +72,46 @@ func newRoot(t *testing.T, exts ...daemon.Extension) (*cobra.Command, *bytes.Buf
 	var out bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&out)
-	return root, &out
+	return root, &out, rt
 }
 
 func TestVersion(t *testing.T) {
-	root, out := newRoot(t)
+	root, out, _ := newRoot(t)
 	root.SetArgs([]string{"version"})
 	require.NoError(t, root.Execute())
 	require.Equal(t, "toolrackd test\n", out.String())
 }
 
 func TestExtensionCommandIsRegistered(t *testing.T) {
-	root, out := newRoot(t, fakeExt{})
+	root, out, _ := newRoot(t, newFakeExt())
 	root.SetArgs([]string{"fake"})
 	require.NoError(t, root.Execute())
 	require.Equal(t, "fake command\n", out.String())
 }
 
-func TestServeMountsExtensionRoutesAndDrains(t *testing.T) {
-	// Reserve a free loopback port, then release it for serve to bind.
-	var lc net.ListenConfig
-	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	addr := ln.Addr().String()
-	require.NoError(t, ln.Close())
-
-	root, _ := newRoot(t, fakeExt{})
-	root.SetArgs([]string{"serve", "--addr", addr})
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- root.ExecuteContext(ctx) }()
-
-	get := func(path string) (int, string) {
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+path, nil)
-		require.NoError(t, err)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return 0, ""
+func TestBadExtensionNamesAreRejected(t *testing.T) {
+	for _, tc := range []struct {
+		want string
+		exts []daemon.Extension
+	}{
+		{"is invalid", []daemon.Extension{&fakeExt{name: "Not-Valid"}}},
+		{"is invalid", []daemon.Extension{&fakeExt{name: "core"}}},
+		{"is registered twice", []daemon.Extension{newFakeExt(), newFakeExt()}},
+	} {
+		// Every command fails, not only the ones that touch the database.
+		for _, args := range [][]string{{"version"}, {"serve"}, {"migrate", "status"}} {
+			root, _, _ := newRoot(t, tc.exts...)
+			root.SetArgs(args)
+			require.ErrorContains(t, root.Execute(), tc.want, args)
 		}
-		defer func() { _ = resp.Body.Close() }()
-		body, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(body)
 	}
+}
 
-	require.Eventually(t, func() bool {
-		code, _ := get("/healthz")
-		return code == http.StatusOK
-	}, 5*time.Second, 20*time.Millisecond)
-
-	code, body := get("/fake")
-	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, "fake route", body)
-
-	cancel()
-	select {
-	case err := <-done:
-		require.NoError(t, err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("serve did not shut down after its context was cancelled")
+func TestServeAndMigrateNeedADatabaseURL(t *testing.T) {
+	for _, args := range [][]string{{"serve"}, {"migrate", "up"}, {"migrate", "status"}} {
+		root, _, _ := newRoot(t)
+		root.SetArgs(args)
+		err := root.Execute()
+		require.ErrorContains(t, err, "TOOLRACK_DATABASE_URL", args)
 	}
 }

@@ -1,0 +1,38 @@
+# Local development databases: `podman compose ...` (see the mise.toml tasks).
+# The credentials here are throwaway development values for containers bound
+# to loopback. Never reuse them anywhere else.
+name: toolrack
+
+services:
+  # The database `mise run dev` uses.
+  postgres:
+    image: docker.io/library/postgres:18-alpine
+    environment:
+      POSTGRES_USER: toolrack
+      POSTGRES_PASSWORD: toolrack
+      POSTGRES_DB: toolrack
+    ports: ["127.0.0.1:56432:5432"]
+    volumes: [pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U toolrack -d toolrack"]
+      interval: 2s
+      retries: 30
+
+  # Throwaway server for `mise run test:pg`. Each test creates its own database.
+  postgres-test:
+    profiles: [test]
+    image: docker.io/library/postgres:18-alpine
+    environment:
+      POSTGRES_USER: toolrack
+      POSTGRES_PASSWORD: toolrack
+      POSTGRES_DB: toolrack_test
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    ports: ["127.0.0.1:56433:5432"]
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U toolrack -d toolrack_test"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  pgdata: {}

@@ -1,10 +1,11 @@
 // Package server builds toolrackd's HTTP handler.
 //
-// Today it serves only health. The gateway's surfaces mount here as they are
-// built.
+// Today it serves only liveness (/healthz) and readiness (/readyz). The
+// gateway's surfaces mount here as they are built.
 package server
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -13,9 +14,15 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
+// readyTimeout bounds one readiness check.
+const readyTimeout = 2 * time.Second
+
 // Options configures the handler.
 type Options struct {
 	Logger *slog.Logger
+	// Ready reports whether toolrackd can serve requests, which today means
+	// its database answers. Nil means always ready.
+	Ready func(ctx context.Context) error
 	// Mounts run after the built-in routes are registered, in order. Each one
 	// adds routes to the root router.
 	Mounts []func(chi.Router)
@@ -32,6 +39,25 @@ func New(opts Options) http.Handler {
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
+	})
+
+	r.Get("/readyz", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if opts.Ready != nil {
+			ctx, cancel := context.WithTimeout(req.Context(), readyTimeout)
+			defer cancel()
+			if err := opts.Ready(ctx); err != nil {
+				// The cause stays in the log; the response says only that
+				// toolrackd is not ready.
+				if opts.Logger != nil {
+					opts.Logger.Warn("readiness check failed", "error", err)
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte("not ready\n"))
+				return
+			}
+		}
+		_, _ = w.Write([]byte("ready\n"))
 	})
 
 	for _, mount := range opts.Mounts {

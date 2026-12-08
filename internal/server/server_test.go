@@ -1,6 +1,8 @@
 package server_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -33,4 +35,24 @@ func TestMountsAddRoutes(t *testing.T) {
 	require.Equal(t, "extra", rec.Body.String())
 	// Mounted routes get the same security headers as built-in ones.
 	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+}
+
+func TestReadyz(t *testing.T) {
+	get := func(ready func(context.Context) error) *httptest.ResponseRecorder {
+		h := server.New(server.Options{Ready: ready})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
+		return rec
+	}
+
+	rec := get(nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	rec = get(func(context.Context) error { return nil })
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "ready\n", rec.Body.String())
+
+	rec = get(func(context.Context) error { return errors.New("dial db.example.internal: refused") })
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Equal(t, "not ready\n", rec.Body.String(), "the cause is not sent to the client")
 }

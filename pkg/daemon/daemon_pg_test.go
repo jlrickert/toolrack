@@ -1,0 +1,136 @@
+package daemon_test
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/jlrickert/toolrack/internal/testutil"
+	"github.com/jlrickert/toolrack/pkg/daemon"
+)
+
+// run executes toolrackd with args against the database at url.
+func run(t *testing.T, ctx context.Context, url string, exts []daemon.Extension, args ...string) (string, error) {
+	t.Helper()
+	root, out, rt := newRoot(t, exts...)
+	require.NoError(t, rt.Set("TOOLRACK_DATABASE_URL", url))
+	root.SetArgs(args)
+	err := root.ExecuteContext(ctx)
+	return out.String(), err
+}
+
+func TestMigrateUpAndStatus(t *testing.T) {
+	url := testutil.NewDB(t)
+	exts := []daemon.Extension{newFakeExt()}
+
+	out, err := run(t, t.Context(), url, exts, "migrate", "status")
+	require.NoError(t, err)
+	require.Equal(t, "core: version 0, 1 pending\nfake: version 0, 1 pending\n", out)
+
+	out, err = run(t, t.Context(), url, exts, "migrate", "up")
+	require.NoError(t, err)
+	require.Equal(t, "core: version 1, 0 pending\nfake: version 1, 0 pending\n", out)
+
+	// Applying again changes nothing.
+	out, err = run(t, t.Context(), url, exts, "migrate", "up")
+	require.NoError(t, err)
+	require.Equal(t, "core: version 1, 0 pending\nfake: version 1, 0 pending\n", out)
+}
+
+func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
+	url := testutil.NewDB(t)
+	root, out, rt := newRoot(t)
+	// The runtime URL points nowhere; only the migrate URL can succeed.
+	require.NoError(t, rt.Set("TOOLRACK_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none?connect_timeout=1"))
+	require.NoError(t, rt.Set("TOOLRACK_MIGRATE_DATABASE_URL", url))
+	root.SetArgs([]string{"migrate", "up"})
+	require.NoError(t, root.ExecuteContext(t.Context()))
+	require.Equal(t, "core: version 1, 0 pending\n", out.String())
+}
+
+func TestServeRefusesAnOutOfDateSchema(t *testing.T) {
+	url := testutil.NewDB(t)
+
+	_, err := run(t, t.Context(), url, nil, "serve", "--addr", "127.0.0.1:0")
+	require.ErrorContains(t, err, "toolrackd migrate up")
+	require.ErrorContains(t, err, "core")
+	require.NotContains(t, err.Error(), "toolrack:toolrack", "the error must not carry the URL")
+
+	// Core migrated, extension not: still refused, and the extension is named.
+	_, err = run(t, t.Context(), url, nil, "migrate", "up")
+	require.NoError(t, err)
+	ext := newFakeExt()
+	_, err = run(t, t.Context(), url, []daemon.Extension{ext}, "serve", "--addr", "127.0.0.1:0")
+	require.ErrorContains(t, err, "pending: fake")
+	require.Nil(t, ext.env, "Init must not run against an out-of-date schema")
+}
+
+func TestServeFailsWhenTheDatabaseIsUnreachable(t *testing.T) {
+	testutil.RequirePG(t) // Not needed, but keeps the slow dial out of the plain run.
+	_, err := run(t, t.Context(), "postgres://nobody:hunter2@127.0.0.1:1/none?connect_timeout=1", nil, "serve", "--addr", "127.0.0.1:0")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "hunter2")
+}
+
+func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
+	url := testutil.NewDB(t)
+	ext := newFakeExt()
+	exts := []daemon.Extension{ext}
+	_, err := run(t, t.Context(), url, exts, "migrate", "up")
+	require.NoError(t, err)
+
+	// Reserve a free loopback port, then release it for serve to bind.
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := ln.Addr().String()
+	require.NoError(t, ln.Close())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := run(t, ctx, url, exts, "serve", "--addr", addr)
+		done <- err
+	}()
+
+	get := func(path string) (int, string) {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+path, nil)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, ""
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+
+	require.Eventually(t, func() bool {
+		code, _ := get("/healthz")
+		return code == http.StatusOK
+	}, 10*time.Second, 20*time.Millisecond)
+
+	code, body := get("/readyz")
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, "ready\n", body)
+
+	require.NotNil(t, ext.env)
+	require.NotNil(t, ext.env.Logger)
+	code, body = get("/fake")
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, "fake route: 0 things", body)
+
+	cancel()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve did not shut down after its context was cancelled")
+	}
+}

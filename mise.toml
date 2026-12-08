@@ -3,8 +3,9 @@ go = "1.26"
 golangci-lint = "2"
 
 [env]
-# Local development defaults. Never put real secrets here.
+# Local development defaults; they match compose.yml. Never put real secrets here.
 TOOLRACK_LISTEN = "127.0.0.1:8080"
+TOOLRACK_DATABASE_URL = "postgres://toolrack:toolrack@127.0.0.1:56432/toolrack?sslmode=disable"
 
 [tasks.build]
 description = "Build ./bin/toolrackd and ./bin/toolrack"
@@ -14,7 +15,13 @@ run = [
 ]
 
 [tasks.test]
-description = "Unit tests"
+description = "Unit tests (PostgreSQL-backed tests skip)"
+run = "go test -race ./..."
+
+[tasks."test:pg"]
+description = "All tests, against the compose test database"
+depends = ["db:test:up"]
+env = { TEST_DATABASE_URL = "postgres://toolrack:toolrack@127.0.0.1:56433/toolrack_test?sslmode=disable" }
 run = "go test -race ./..."
 
 [tasks.lint]
@@ -30,8 +37,30 @@ description = "Everything CI runs: build, lint, test, leak check"
 depends = ["build", "lint", "test", "lint:leak"]
 
 [tasks.dev]
-description = "Run toolrackd locally"
-run = "go run ./cmd/toolrackd serve"
+description = "Run toolrackd locally against the compose database"
+# In order: the database must be up before migrating, and migrated before serving.
+run = [
+  "podman compose up -d --wait postgres",
+  "go run ./cmd/toolrackd migrate up",
+  "go run ./cmd/toolrackd serve",
+]
+
+[tasks."db:up"]
+description = "Start the development database"
+run = "podman compose up -d --wait postgres"
+
+[tasks."db:test:up"]
+description = "Start the throwaway test database"
+run = "podman compose --profile test up -d --wait postgres-test"
+
+[tasks."db:down"]
+description = "Stop the development and test databases"
+run = "podman compose --profile test down"
+
+[tasks.migrate]
+description = "Apply database migrations to the development database"
+depends = ["db:up"]
+run = "go run ./cmd/toolrackd migrate up"
 
 [tasks.image]
 description = "Build the container image with Podman"
