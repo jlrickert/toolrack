@@ -21,6 +21,6 @@ jobs:
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@v8
         with:
-          version: v2.5
+          version: v2.15
       - run: go test -race ./...
       - run: scripts/leak-check.sh
