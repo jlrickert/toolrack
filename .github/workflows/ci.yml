@@ -51,7 +51,9 @@ jobs:
         run: |
           curl --fail --silent --show-error http://127.0.0.1:8080/readyz
           curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/
-          curl --fail --silent --show-error --head http://127.0.0.1:8080/admin
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/login
+          # The admin pages need sign-in: nobody signed in is sent to it.
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/admin)" = 303
       - name: Show the logs
         if: always()
         run: docker compose --profile stack logs
