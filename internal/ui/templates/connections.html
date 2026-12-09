@@ -8,24 +8,7 @@
   <div class="unit-label"><h2>Yours</h2><span class="count">{{len .Data.Connections}}</span></div>
   <div class="unit-body">
     {{- if .Data.Connections}}
-    <div class="scroll" role="region" aria-label="Your connections" tabindex="0">
-      <table class="data collapse">
-        <thead>
-          <tr><th scope="col">Name</th><th scope="col">Address</th><th scope="col">State</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Direct</th></tr>
-        </thead>
-        <tbody>
-          {{- range .Data.Connections}}
-          <tr>
-            <td data-label="Name"><a href="/connections/{{.ID}}"><code>{{.Name}}</code></a></td>
-            <td data-label="Address"><code>{{.Address}}</code></td>
-            <td data-label="State"><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></td>
-            <td data-label="Tools" class="num">{{.Tools}}</td>
-            <td data-label="Direct" class="num">{{.Direct}}</td>
-          </tr>
-          {{- end}}
-        </tbody>
-      </table>
-    </div>
+    {{- template "connections" (dict "Rows" .Data.Connections "Address" true)}}
     {{- else}}
     <p class="empty">No connections yet. Add an MCP server below, then choose which of its tools your agents may call.</p>
     {{- end}}
@@ -37,21 +20,13 @@
   <div class="unit-label"><h2>New connection</h2></div>
   <div class="unit-body">
     {{- if not .Data.CanStore}}
-    <p class="flash warn">This server cannot store credentials yet, so a connection can only be to a server that needs none. Its administrator sets <code>TOOLRACK_SECRET_KEY</code> to change that.</p>
+    {{- template "no-credentials"}}
     {{- end}}
     <form method="post" action="/connections" class="stack">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       {{- template "field" (dict "Name" "name" "Label" "Name" "Value" .Data.Form.Name "Autocomplete" "off" "Capitalize" "none" "MaxLength" 32 "Required" true "Hint" "Lower-case letters, digits, and hyphens. It starts the name of every tool, and cannot be changed later.")}}
       {{- template "field" (dict "Name" "address" "Label" "Address" "Type" "url" "Value" .Data.Form.Address "Autocomplete" "off" "Capitalize" "none" "Required" true "Hint" "The server's MCP endpoint, such as https://mcp.example.com/mcp.")}}
-      <div class="field">
-        <label for="f-auth">Credential</label>
-        <select id="f-auth" name="auth" aria-describedby="f-auth-hint">
-          <option value="none"{{if eq .Data.Form.Auth "none"}} selected{{end}}>None</option>
-          <option value="bearer"{{if eq .Data.Form.Auth "bearer"}} selected{{end}}>A bearer token</option>
-          <option value="header"{{if eq .Data.Form.Auth "header"}} selected{{end}}>A value in a header</option>
-        </select>
-        <p class="hint" id="f-auth-hint">How toolrack signs in to the server. Leave the two fields below empty for none.</p>
-      </div>
+      {{- template "select" .Data.Form.Auth}}
       {{- template "field" (dict "Name" "header" "Label" "Header name (for a value in a header)" "Value" .Data.Form.Header "Autocomplete" "off" "Capitalize" "none" "Hint" "Such as X-Api-Key.")}}
       {{- template "field" (dict "Name" "credential" "Label" "Token or value" "Type" "password" "Autocomplete" "off" "Hint" "Stored encrypted, sent only to this server, and never shown again.")}}
       <button type="submit" class="button">Add connection</button>

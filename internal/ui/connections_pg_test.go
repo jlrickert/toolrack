@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,30 +16,6 @@ import (
 )
 
 var (
-	toolsMu  sync.Mutex
-	toolsFor = map[*authtest.Env]*gateway.Service{}
-)
-
-// tools returns the gateway of a test's environment: one that may reach the
-// test's own machine, with a key made for the test.
-func tools(t *testing.T, env *authtest.Env) *gateway.Service {
-	t.Helper()
-	toolsMu.Lock()
-	defer toolsMu.Unlock()
-	if svc, ok := toolsFor[env]; ok {
-		return svc
-	}
-	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
-	toolsFor[env] = svc
-	t.Cleanup(func() {
-		toolsMu.Lock()
-		delete(toolsFor, env)
-		toolsMu.Unlock()
-	})
-	return svc
-}
-
-var (
 	modeSelect = regexp.MustCompile(`<select id="mode-(\d+)" name="mode-\d+">`)
 	hashField  = regexp.MustCompile(`name="hash-(\d+)" value="([0-9a-f]{64})"`)
 	acceptForm = regexp.MustCompile(`action="(/connections/\d+/tools/\d+/accept)">\s*<input type="hidden" name="csrf" value="[0-9a-f]+">\s*<input type="hidden" name="hash" value="([0-9a-f]{64})"`)
@@ -50,7 +25,8 @@ func TestConnectionsPages(t *testing.T) {
 	env := authtest.New(t)
 	pat := env.User(t, "pat", false)
 	env.User(t, "root", true)
-	base := site(t, env)
+	svc := newGateway(t, env)
+	base := siteWith(t, env, svc)
 	upstream := mcptest.New(t)
 	upstream.RequireToken("upstream-secret-value")
 
@@ -88,6 +64,8 @@ func TestConnectionsPages(t *testing.T) {
 
 	resp, body = b.get(page)
 	require.Equal(t, http.StatusOK, resp.code)
+	require.Contains(t, body, `<a href="/connections" aria-current="true">Connections</a>`, "the rail marks the page above this one")
+	require.Contains(t, body, `<p class="crumbs"><a href="/connections">Connections</a></p>`)
 	require.Contains(t, body, `<span class="state ok">ready</span>`)
 	require.Contains(t, body, "a bearer token")
 	require.NotContains(t, body, upstream.Token(), "a stored credential is never shown")
@@ -100,7 +78,6 @@ func TestConnectionsPages(t *testing.T) {
 	for _, m := range hashField.FindAllStringSubmatch(body, -1) {
 		hashes[m[1]] = m[2]
 	}
-	svc := tools(t, env)
 	conns, err := svc.Connections(t.Context(), pat.ID)
 	require.NoError(t, err)
 	require.Len(t, conns, 1)
@@ -271,8 +248,8 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 	env := authtest.New(t)
 	pat := env.User(t, "pat", false)
 	env.User(t, "sam", false)
-	base := site(t, env)
-	svc := tools(t, env)
+	svc := newGateway(t, env)
+	base := siteWith(t, env, svc)
 	ctx := t.Context()
 	upstream := mcptest.New(t)
 

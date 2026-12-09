@@ -1,9 +1,9 @@
 {{define "content"}}
 <header class="page-head">
   <div>
-    <p class="crumbs">{{.Crumb}}</p>
+    {{- template "crumbs" .}}
     <h1>{{.Title}}</h1>
   </div>
 </header>
-{{.Body}}
+{{.Data}}
 {{end}}

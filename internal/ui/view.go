@@ -1,0 +1,380 @@
+package ui
+
+import (
+	"bytes"
+	"errors"
+	"html/template"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/gateway"
+)
+
+// What every page shares: the view a template renders from, the messages a
+// page shows after a change, and how a handler answers a request.
+
+// maxFormBytes bounds a posted form.
+const maxFormBytes = 1 << 20
+
+// timeLayout is how a page prints a moment.
+const timeLayout = "2006-01-02 15:04:05 UTC"
+
+// navGroup is a titled list of links in the rail.
+type navGroup struct {
+	Title string
+	Items []navItem
+}
+
+// navItem is one link in the rail.
+type navItem struct {
+	Title, URL string
+	// Current is the link's aria-current value: "page" on the page itself,
+	// "true" on a page below it, and empty anywhere else.
+	Current string
+}
+
+// crumb is what a page shows above its heading: where the page sits. URL is
+// empty when there is no page to go up to.
+type crumb struct{ Title, URL string }
+
+// view is what every page has, whatever it shows.
+type view struct {
+	Title   string
+	Version string
+	// Nav is the rail. Empty on a page that is one narrow column: the home
+	// page, sign-in, and the pages a person passes through on the way in.
+	Nav []navGroup
+	// Foot is the rail's last list, and FootLabel what it holds: the
+	// account, and the way between using toolrack and administering it.
+	Foot      []navItem
+	FootLabel string
+	// Active is the URL of the current rail entry.
+	Active string
+	// Crumb is where the page sits, or nil.
+	Crumb *crumb
+	// User is who is signed in, or nil. CSRF is their session's token.
+	User *auth.User
+	CSRF string
+	// CanSignIn is false when the interface was built without accounts.
+	CanSignIn bool
+	// Notice, Warning, and Error are messages for the top of the page.
+	Notice, Warning, Error string
+}
+
+// pageView is a view with the data of one page. A template reads the view's
+// fields directly and the page's own under .Data.
+type pageView[T any] struct {
+	view
+	Data T
+}
+
+// none is the data of a page that has none.
+type none struct{}
+
+// currentUser returns who a request is from. Every route that calls it is
+// behind a middleware that requires someone.
+func currentUser(r *http.Request) auth.User {
+	user, _ := auth.UserFrom(r.Context())
+	return user
+}
+
+// view is the part of a page that does not depend on where it is.
+func (h *handler) view(r *http.Request, title string) view {
+	v := view{
+		Title:     title,
+		Version:   h.opts.Version,
+		CSRF:      auth.CSRFToken(r.Context()),
+		CanSignIn: h.opts.Auth != nil,
+	}
+	if n, ok := notices[r.URL.Query().Get(noticeParam)]; ok {
+		if n.warn {
+			v.Warning = n.text
+		} else {
+			v.Notice = n.text
+		}
+	}
+	if user, ok := auth.UserFrom(r.Context()); ok {
+		v.User = &user
+	}
+	return v
+}
+
+// userView is a view for a page where a person uses toolrack: their own
+// pages in the rail, and at its foot their account and, for an
+// administrator, the way to the pages that run the service.
+func (h *handler) userView(r *http.Request, title, active string) view {
+	v := h.view(r, title)
+	pages := navGroup{Items: []navItem{{Title: "Overview", URL: "/"}}}
+	if h.opts.Gateway != nil {
+		pages.Items = append(pages.Items, navItem{Title: "Connections", URL: connectionsPath})
+	}
+	v.Nav = []navGroup{pages}
+	if h.opts.Auth != nil {
+		v.Foot, v.FootLabel = append(v.Foot, navItem{Title: "Account", URL: accountPath}), "Your account"
+	}
+	if v.User != nil && v.User.Admin() {
+		v.Foot, v.FootLabel = append(v.Foot, navItem{Title: "Administration", URL: adminPath}), "Your account and administration"
+	}
+	v.mark(r, active)
+	return v
+}
+
+// adminView is a view for a page under /admin, where the service is run:
+// the service's pages in the rail, and at its foot the way back. A person's
+// own pages are not listed here.
+func (h *handler) adminView(r *http.Request, title, active string) view {
+	v := h.view(r, title)
+	// A copy: mark writes to the entries, and h.nav is every request's.
+	v.Nav = make([]navGroup, len(h.nav))
+	for i, g := range h.nav {
+		v.Nav[i] = navGroup{Title: g.Title, Items: append([]navItem(nil), g.Items...)}
+	}
+	v.Foot, v.FootLabel = []navItem{{Title: "Back to toolrack", URL: "/"}}, "Leave administration"
+	v.mark(r, active)
+	return v
+}
+
+// mark records which rail entry the page belongs to. The entry is the page
+// itself, or the page above it.
+func (v *view) mark(r *http.Request, active string) {
+	v.Active = active
+	current := "true"
+	if r.URL.Path == active {
+		current = "page"
+	}
+	for _, g := range v.Nav {
+		for i := range g.Items {
+			if g.Items[i].URL == active {
+				g.Items[i].Current = current
+			}
+		}
+	}
+	for i := range v.Foot {
+		if v.Foot[i].URL == active {
+			v.Foot[i].Current = current
+		}
+	}
+}
+
+// option is one choice of a select.
+type option struct {
+	Value, Label string
+	Selected     bool
+}
+
+// options builds a select's choices from value and label pairs, and marks
+// the one whose value is selected.
+func options(selected string, pairs ...string) []option {
+	out := make([]option, 0, len(pairs)/2)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out = append(out, option{Value: pairs[i], Label: pairs[i+1], Selected: pairs[i] == selected})
+	}
+	return out
+}
+
+// selectField is the argument of the "select" component.
+type selectField struct {
+	// ID defaults to "f-" and Name.
+	ID, Name, Label string
+	// LabelHidden keeps the label for screen readers only, where a table's
+	// column already names the field.
+	LabelHidden bool
+	Hint        string
+	Options     []option
+}
+
+// filterForm is the argument of the "filters" component: the form above a
+// list that narrows it by text and by one choice.
+type filterForm struct {
+	// Action is the list's address, and where "Clear" goes.
+	Action string
+	// Label names the text field. Query is what was typed in it.
+	Label, Query string
+	Select       selectField
+	// Filtered is true when the list is narrowed.
+	Filtered bool
+}
+
+// funcs are the functions templates may call.
+var funcs = template.FuncMap{
+	// dict builds the argument of a shared component from name and value
+	// pairs: {{template "field" (dict "Name" "username" "Label" "Username")}}.
+	"dict": func(pairs ...any) (map[string]any, error) {
+		if len(pairs)%2 != 0 {
+			return nil, errors.New("dict: a name has no value")
+		}
+		m := make(map[string]any, len(pairs)/2)
+		for i := 0; i < len(pairs); i += 2 {
+			name, ok := pairs[i].(string)
+			if !ok {
+				return nil, errors.New("dict: a name is not a string")
+			}
+			m[name] = pairs[i+1]
+		}
+		return m, nil
+	},
+}
+
+// render executes a template into a buffer first, so a failure produces a
+// clean 500 and never half a page.
+func (h *handler) render(w http.ResponseWriter, t *template.Template, name string, data any, code int) {
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, name, data); err != nil {
+		h.log.Error("render failed", "template", name, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Pages show live state.
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_, _ = w.Write(buf.Bytes())
+}
+
+// show answers with a whole page. A view that carries an error is a refused
+// form, and answers 422.
+func show[T any](h *handler, w http.ResponseWriter, t *template.Template, v view, data T) {
+	code := http.StatusOK
+	if v.Error != "" {
+		code = http.StatusUnprocessableEntity
+	}
+	showCode(h, w, t, v, data, code)
+}
+
+// showCode is show with the status code chosen by the caller.
+func showCode[T any](h *handler, w http.ResponseWriter, t *template.Template, v view, data T, code int) {
+	h.render(w, t, "layout", pageView[T]{view: v, Data: data}, code)
+}
+
+// noticeParam is the query parameter that names a notice.
+const noticeParam = "notice"
+
+// notice is a message a page shows after a change. A redirect names one by
+// its key, so an address never carries text to display.
+type notice struct {
+	key, text string
+	// warn marks a change that did not go all the way.
+	warn bool
+}
+
+// notices holds every notice by its key. newNotice fills it.
+var notices = map[string]notice{}
+
+func newNotice(key, text string) notice {
+	if _, taken := notices[key]; taken {
+		panic("ui: two notices have the key " + key)
+	}
+	n := notice{key: key, text: text}
+	notices[key] = n
+	return n
+}
+
+func newWarning(key, text string) notice {
+	n := newNotice(key, text)
+	n.warn = true
+	notices[key] = n
+	return n
+}
+
+//nolint:gosec // messages about passwords and tokens, not credentials
+var (
+	noticeUserCreated   = newNotice("created", "The user was created.")
+	noticeUserUpdated   = newNotice("updated", "The change was saved.")
+	noticePasswordReset = newNotice("password-reset", "The password was reset. The user was signed out everywhere, and their access tokens were revoked.")
+	noticeTokensRevoked = newNotice("tokens-revoked", "The user's access tokens were revoked.")
+	noticePassword      = newNotice("password", "Your password was changed. Your other browsers were signed out.")
+	noticeSessions      = newNotice("sessions", "Your other browsers were signed out.")
+	noticeTokenRevoked  = newNotice("token-revoked", "The access token was revoked.")
+	noticeCLIApproved   = newNotice("cli-approved", "The CLI is signed in. You can close this page.")
+	noticeCLIDenied     = newNotice("cli-denied", "The sign-in was denied. The CLI was not signed in.")
+
+	noticeConnectionAdded   = newNotice("connection-added", "The connection was added. Its tools are hidden until you turn them on.")
+	noticeConnectionRemoved = newNotice("connection-removed", "The connection was removed.")
+	noticeRefreshed         = newNotice("refreshed", "The tools were listed again.")
+	noticeCredentialSaved   = newNotice("credential-saved", "The credential was replaced.")
+	noticeModesSaved        = newNotice("modes-saved", "The modes were saved.")
+	noticeToolAccepted      = newNotice("tool-accepted", "The tool's new definition was accepted. Agents can call it again.")
+	noticeModesStale        = newWarning("modes-stale", "Some tools changed while you were looking and were left as they were. Read them again.")
+)
+
+// userText returns the text of an error written for the person using
+// toolrack, or "" when err is anything else and must stay in the log.
+func userText(err error) string {
+	var ue auth.UserError
+	if errors.As(err, &ue) {
+		return ue.Error()
+	}
+	var pe *auth.PasswordError
+	if errors.As(err, &pe) {
+		return pe.Error()
+	}
+	var ge gateway.UserError
+	if errors.As(err, &ge) {
+		return ge.Error()
+	}
+	return ""
+}
+
+// fail answers a request whose cause is not for the browser.
+func (h *handler) fail(w http.ResponseWriter, what string, err error) {
+	h.log.Error(what, "error", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
+// seeOther sends the browser to a path on this server. Callers pass a path
+// they built, or one that went through auth.SafeNext.
+func seeOther(w http.ResponseWriter, r *http.Request, to string) {
+	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // see above
+}
+
+// redirectNotice sends the browser to a path on this server, which shows n.
+func redirectNotice(w http.ResponseWriter, r *http.Request, to string, n notice) {
+	sep := "?"
+	if strings.Contains(to, "?") {
+		sep = "&"
+	}
+	seeOther(w, r, to+sep+noticeParam+"="+n.key)
+}
+
+// pathID reads a numeric id from the request's address.
+func pathID(r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(chi.URLParam(r, name), 10, 64)
+	return id, err == nil
+}
+
+// change is one change a form asks for, and how its request is answered.
+type change struct {
+	// what names the change in the log: "connection removed".
+	what string
+	// attrs are logged with a change that worked.
+	attrs []any
+	// again shows the page the form was on, with why the change was
+	// refused.
+	again func(problem string)
+	// to is where the browser goes when the change worked, to be shown
+	// notice.
+	to     string
+	notice notice
+}
+
+// settle answers a request for a change that ended with err: 404 when what
+// it was about is not there, or is not this person's; the page again when
+// the change was refused; and otherwise on to the next page.
+func (h *handler) settle(w http.ResponseWriter, r *http.Request, err error, c change) {
+	// Not found comes first: the auth package's is worded for a person too.
+	switch text := userText(err); {
+	case errors.Is(err, gateway.ErrNotFound), errors.Is(err, auth.ErrNotFound):
+		http.NotFound(w, r)
+	case text != "":
+		c.again(text)
+	case err != nil:
+		h.fail(w, "failed: "+c.what, err)
+	default:
+		h.log.Info(c.what, append([]any{"by", currentUser(r).Username}, c.attrs...)...)
+		redirectNotice(w, r, c.to, c.notice)
+	}
+}

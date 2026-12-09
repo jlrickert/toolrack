@@ -22,7 +22,11 @@ type galleryData struct {
 	Rows   []galleryRow
 	Pagers []pager
 	Steps  []galleryStep
-	Diff   []diffLine
+	Diff   diffTable
+	// Expires and Lifetime are the sample selects, and Filter the sample
+	// filter form.
+	Expires, Lifetime selectField
+	Filter            filterForm
 }
 
 var gallerySample = galleryData{
@@ -65,7 +69,14 @@ var gallerySample = galleryData{
 			State:     "skipped, because step 4 failed", StateClass: "warn",
 		},
 	},
-	Diff: []diffLine{
+	Expires: selectField{ID: "g-expires", Name: "expires", Label: "Expires", Hint: "A select takes its choices from Go.",
+		Options: options("90", "30", "in 30 days", "90", "in 90 days", "never", "never")},
+	Lifetime: selectField{ID: "g-lifetime", Name: "lifetime", Label: "Expires", Options: options("90", "90", "in 90 days")},
+	Filter: filterForm{
+		Action: GalleryPath, Label: "Username or name", Filtered: true,
+		Select: selectField{ID: "g-role", Name: "role", Label: "Role", Options: options("", "", "Any", "admin", "Administrator", "user", "User")},
+	},
+	Diff: diffTable{Label: "Sample change to CHANGELOG.md", Lines: []diffLine{
 		{"", "1", "1", " ", "# Changelog"},
 		{"", "2", "2", " ", ""},
 		{"del", "3", "", "-", "## Unreleased"},
@@ -73,11 +84,11 @@ var gallerySample = galleryData{
 		{"add", "", "4", "+", ""},
 		{"add", "", "5", "+", "- Lists can be filtered and paged."},
 		{"", "4", "6", " ", "- Access tokens can be revoked by an administrator."},
-	},
+	}},
 }
 
 func (h *handler) serveGallery(w http.ResponseWriter, r *http.Request) {
 	v := h.adminView(r, "Components", GalleryPath)
-	v.Data = gallerySample
-	h.render(w, h.gallery, "layout", v)
+	v.Crumb = &crumb{Title: "Development"}
+	show(h, w, h.t.gallery, v, gallerySample)
 }

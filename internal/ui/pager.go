@@ -69,3 +69,16 @@ func pageURL(path string, query url.Values, n int) string {
 	}
 	return path + "?" + q.Encode()
 }
+
+// fetchPage reads one page of a list through find, which returns the rows
+// at an offset and how many rows there are in all. A page past the end,
+// from an old link or a list that shrank, becomes the last one there is. It
+// returns the rows, the number of the page they are, and the total.
+func fetchPage[T any](page, perPage int, find func(limit, offset int) ([]T, int, error)) ([]T, int, int, error) {
+	rows, total, err := find(perPage, (page-1)*perPage)
+	if last := lastPage(total, perPage); err == nil && page > last {
+		page = last
+		rows, total, err = find(perPage, (page-1)*perPage)
+	}
+	return rows, page, total, err
+}

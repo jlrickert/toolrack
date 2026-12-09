@@ -1,10 +1,10 @@
 {{define "content"}}
 <header class="page-head">
   <div>
-    <p class="crumbs"><a href="/connections">Connections</a></p>
+    {{- template "crumbs" .}}
     <h1>{{.Data.C.Name}}</h1>
   </div>
-  <form method="post" action="/connections/{{.Data.C.ID}}/refresh">
+  <form method="post" action="{{.Data.C.URL}}/refresh">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit" class="button">List tools again</button>
   </form>
@@ -25,7 +25,7 @@
     <p class="hint">The last attempt to list this server's tools failed. Tools already turned on are still offered to agents, and a call to one fails until the server answers again.</p>
     {{- end}}
     <div class="actions">
-      {{- template "confirm" (dict "ID" "remove" "Class" "button quiet danger" "Open" "Remove" "Title" (print "Remove the connection " .Name "?") "Text" "Its tools disappear from your agents at once, and its credential is deleted. This cannot be undone." "Action" (print "/connections/" .ID "/remove") "CSRF" $.CSRF "Submit" "Remove connection" "Danger" true)}}
+      {{- template "confirm" (dict "ID" "remove" "Class" "button quiet danger" "Open" "Remove" "Title" (print "Remove the connection " .Name "?") "Text" "Its tools disappear from your agents at once, and its credential is deleted. This cannot be undone." "Action" (print .URL "/remove") "CSRF" $.CSRF "Submit" "Remove connection" "Danger" true)}}
     </div>
   </div>
 </section>
@@ -38,22 +38,14 @@
     <p>The server changed these tools after you turned them on. Agents cannot see or call them until you accept the new definition. Read it as you would a message from a stranger: it is the server's text, and an agent will read it too.</p>
     {{- range .Data.Changed}}
     <p><code>{{.Name}}</code> <span class="state warn">changed</span></p>
-    <div class="scroll" role="region" aria-label="What changed in {{.Name}}" tabindex="0">
-      <table class="diff">
-        <tbody>
-          {{- range .Diff}}
-          <tr{{if .Class}} class="{{.Class}}"{{end}}><td class="num">{{.Old}}</td><td class="num">{{.New}}</td><td>{{.Mark}}</td><td>{{.Text}}</td></tr>
-          {{- end}}
-        </tbody>
-      </table>
-    </div>
+    {{- template "diff" .Diff}}
     <div class="actions">
-      <form method="post" action="/connections/{{$.Data.C.ID}}/tools/{{.ID}}/accept">
+      <form method="post" action="{{.AcceptURL}}">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="hash" value="{{.Hash}}">
         <button type="submit" class="button">Accept the new definition</button>
       </form>
-      <form method="post" action="/connections/{{$.Data.C.ID}}/modes">
+      <form method="post" action="{{$.Data.C.URL}}/modes">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="mode-{{.ID}}" value="hidden">
         <input type="hidden" name="hash-{{.ID}}" value="{{.Hash}}">
@@ -68,27 +60,9 @@
 <section class="unit" id="tools">
   <div class="unit-label"><h2>Tools</h2><span class="count">{{.Data.Pager.Total}}</span></div>
   <div class="unit-body">
-    <search>
-      <form method="get" action="/connections/{{.Data.C.ID}}" class="filters">
-        {{- template "field" (dict "Name" "q" "Label" "Name or description" "Type" "search" "Value" .Data.Query "Autocomplete" "off")}}
-        <div class="field">
-          <label for="f-state">Show</label>
-          <select id="f-state" name="state">
-            <option value="">All</option>
-            <option value="direct"{{if eq .Data.State "direct"}} selected{{end}}>Direct</option>
-            <option value="hidden"{{if eq .Data.State "hidden"}} selected{{end}}>Hidden</option>
-            <option value="changed"{{if eq .Data.State "changed"}} selected{{end}}>Changed</option>
-            <option value="missing"{{if eq .Data.State "missing"}} selected{{end}}>Gone from the server</option>
-          </select>
-        </div>
-        <button type="submit" class="button quiet">Apply</button>
-        {{- if .Data.Filtered}}
-        <a href="/connections/{{.Data.C.ID}}">Clear</a>
-        {{- end}}
-      </form>
-    </search>
+    {{- template "filters" .Data.Filter}}
     {{- if .Data.Tools}}
-    <form method="post" action="/connections/{{.Data.C.ID}}/modes">
+    <form method="post" action="{{.Data.C.URL}}/modes">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="return" value="{{.Data.Return}}">
       <div class="scroll" role="region" aria-label="Tools" tabindex="0">
@@ -99,18 +73,14 @@
           <tbody>
             {{- range .Data.Tools}}
             <tr>
-              <td data-label="Tool"><code>{{.Name}}</code>{{if .Title}}<br>{{.Title}}{{end}}</td>
+              <th scope="row" data-label="Tool"><code>{{.Name}}</code>{{if .Title}}<br>{{.Title}}{{end}}</th>
               <td data-label="What the server says it does">{{.Description}}{{if .ReadOnly}} <span class="state">says it only reads</span>{{end}}</td>
               <td data-label="Mode">
                 {{- if .Missing}}<span class="state">gone from the server</span>
                 {{- else if .Unusable}}<span class="state err">cannot be offered</span> {{.Unusable}}
                 {{- else if .Changed}}<span class="state warn">changed</span> <a href="#changed">Read the change</a>
                 {{- else}}
-                <label class="visually-hidden" for="mode-{{.ID}}">Mode of {{.Name}}</label>
-                <select id="mode-{{.ID}}" name="mode-{{.ID}}">
-                  <option value="hidden"{{if eq .Mode "hidden"}} selected{{end}}>hidden</option>
-                  <option value="direct"{{if eq .Mode "direct"}} selected{{end}}>direct</option>
-                </select>
+                {{- template "select" .Mode}}
                 <input type="hidden" name="hash-{{.ID}}" value="{{.Hash}}">
                 {{- end -}}
               </td>
@@ -124,8 +94,8 @@
       </div>
     </form>
     {{- template "pager" .Data.Pager}}
-    {{- else if .Data.Filtered}}
-    <p class="empty">No tool matches. <a href="/connections/{{.Data.C.ID}}">Show every tool</a>.</p>
+    {{- else if .Data.Filter.Filtered}}
+    <p class="empty">No tool matches. <a href="{{.Data.C.URL}}">Show every tool</a>.</p>
     {{- else}}
     <p class="empty">No tools yet. When the server is reachable, list its tools again.</p>
     {{- end}}
@@ -138,18 +108,11 @@
   <div class="unit-body">
     <p>Replace how toolrack signs in to this server. The stored credential is never shown.</p>
     {{- if not .Data.CanStore}}
-    <p class="flash warn">This server cannot store credentials yet. Its administrator sets <code>TOOLRACK_SECRET_KEY</code> to change that.</p>
+    {{- template "no-credentials"}}
     {{- end}}
-    <form method="post" action="/connections/{{.Data.C.ID}}/credential" class="stack">
+    <form method="post" action="{{.Data.C.URL}}/credential" class="stack">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <div class="field">
-        <label for="f-auth">Credential</label>
-        <select id="f-auth" name="auth">
-          <option value="none"{{if eq .Data.C.AuthKind "none"}} selected{{end}}>None</option>
-          <option value="bearer"{{if eq .Data.C.AuthKind "bearer"}} selected{{end}}>A bearer token</option>
-          <option value="header"{{if eq .Data.C.AuthKind "header"}} selected{{end}}>A value in a header</option>
-        </select>
-      </div>
+      {{- template "select" .Data.Auth}}
       {{- template "field" (dict "Name" "header" "Label" "Header name (for a value in a header)" "Value" .Data.C.AuthHeader "Autocomplete" "off" "Capitalize" "none")}}
       {{- template "field" (dict "Name" "credential" "Label" "Token or value" "Type" "password" "Autocomplete" "off")}}
       <button type="submit" class="button quiet">Replace credential</button>

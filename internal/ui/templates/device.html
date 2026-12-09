@@ -1,10 +1,10 @@
 {{define "content"}}
-<main class="solo">
+<main class="solo" id="main" tabindex="-1">
   <h1>Sign in the CLI</h1>
   {{- template "flashes" .}}
   {{- if .Data.Pending}}
   <p>A <code>toolrack</code> command{{if .Data.Pending.ClientName}} on <strong>{{.Data.Pending.ClientName}}</strong>{{end}} is asking to sign in as <strong>{{.User.Username}}</strong>.</p>
-  <p class="secret" aria-label="Code">{{.Data.Pending.UserCode}}</p>
+  <p class="secret">{{.Data.Pending.UserCode}}</p>
   <p class="flash warn">Approve only if this is the code your terminal shows, and you started that command yourself. Whoever holds it will act as you. It cannot administer toolrack.</p>
   <form method="post" action="/device" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
