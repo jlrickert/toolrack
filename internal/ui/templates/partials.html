@@ -1,0 +1,59 @@
+{{/* Parts that more than one page shows. Unlike the components, each is
+     about one thing toolrack holds. */}}
+
+{{/* connections: Rows (connection rows); Address shows the address column. */}}
+{{define "connections"}}
+<div class="scroll" role="region" aria-label="Your connections" tabindex="0">
+  <table class="data collapse">
+    <thead>
+      <tr><th scope="col">Name</th>{{if .Address}}<th scope="col">Address</th>{{end}}<th scope="col">State</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Direct</th></tr>
+    </thead>
+    <tbody>
+      {{- range .Rows}}
+      <tr>
+        <th scope="row" data-label="Name"><a href="{{.URL}}"><code>{{.Name}}</code></a></th>
+        {{- if $.Address}}
+        <td data-label="Address"><code>{{.Address}}</code></td>
+        {{- end}}
+        <td data-label="State"><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></td>
+        <td data-label="Tools" class="num">{{.Tools}}</td>
+        <td data-label="Direct" class="num">{{.Direct}}</td>
+      </tr>
+      {{- end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{/* tokens: Rows (token rows, each with the address its revocation is
+     posted to) and CSRF. */}}
+{{define "tokens"}}
+<div class="scroll" role="region" aria-label="Access tokens" tabindex="0">
+  <table class="data collapse">
+    <thead>
+      <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Made by</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+    </thead>
+    <tbody>
+      {{- range .Rows}}
+      <tr>
+        <th scope="row" data-label="Name">{{.Name}}</th>
+        <td data-label="Token"><code>{{.Prefix}}…</code></td>
+        <td data-label="Made by">{{.Kind}}</td>
+        <td data-label="Created">{{.Created}}</td>
+        <td data-label="Last used">{{.LastUsed}}</td>
+        <td data-label="Expires">{{.Expires}}</td>
+        <td>
+          {{- template "confirm" (dict "ID" (print "revoke-" .ID) "Class" "link danger" "Open" "Revoke" "Title" (print "Revoke the token " .Name "?") "Text" "Anything that uses this token stops working at once. This cannot be undone." "Action" .RevokeURL "CSRF" $.CSRF "Submit" "Revoke token" "Danger" true)}}
+        </td>
+      </tr>
+      {{- end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{/* no-credentials: shown where a credential would be entered, on a server
+     that has no key to seal one with. */}}
+{{define "no-credentials"}}
+<p class="flash warn">This server cannot store credentials yet, so a connection can only be to a server that needs none. Its administrator sets <code>TOOLRACK_SECRET_KEY</code> to change that.</p>
+{{end}}

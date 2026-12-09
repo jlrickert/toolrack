@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"encoding/json"
+	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -39,11 +41,15 @@ func TestReadListing(t *testing.T) {
 		nil,
 		{Name: "", InputSchema: schema},
 		{Name: "line\nbreak", InputSchema: schema},
-		{Name: strings.Repeat("n", 257), InputSchema: schema},
+		{Name: strings.Repeat("n", maxStoredName+1), InputSchema: schema},
 		{Name: "big", Description: strings.Repeat("d", maxDescription+1), InputSchema: schema},
+		{Name: "long-title", Title: strings.Repeat("t", maxTitle+1), InputSchema: schema},
+		{Name: "bad-text", Description: "not \xff text", InputSchema: schema},
+		{Name: "bad-title", Title: "not \xff text", InputSchema: schema},
+		{Name: "bad-\xff-name", InputSchema: schema},
 		{Name: "b", InputSchema: nil},
 	})
-	require.Equal(t, 6, skipped)
+	require.Equal(t, 10, skipped)
 	require.Len(t, entries, 2)
 	require.Equal(t, "onetwo", entries[0].Description)
 	require.True(t, entries[0].readOnly)
@@ -59,3 +65,8 @@ func TestReadListing(t *testing.T) {
 	other.Description = "onetwo."
 	require.NotEqual(t, entries[0].hash(), other.hash())
 }
+
+// loopbackOnly lets a test reach the server it started.
+var loopbackOnly = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+
+func itoa(n int) string { return strconv.Itoa(n) }

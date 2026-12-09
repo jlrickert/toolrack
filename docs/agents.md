@@ -8,7 +8,7 @@ There are two ways to connect. Both act as you.
 
 For an agent that connects to MCP servers by address. Give it:
 
-- the address `https://mcp.example.com/api/mcp`, with your server's address in place of the example;
+- the address `https://mcp.example.com/api/v1/mcp`, with your server's address in place of the example;
 - an [access token](users.md#access-tokens), sent as a bearer token.
 
 Create the token on your **Account** page. The **Overview** page shows the address for your server. Many agents take both in a configuration like this:
@@ -18,7 +18,7 @@ Create the token on your **Account** page. The **Overview** page shows the addre
   "mcpServers": {
     "toolrack": {
       "type": "http",
-      "url": "https://mcp.example.com/api/mcp",
+      "url": "https://mcp.example.com/api/v1/mcp",
       "headers": { "Authorization": "Bearer ${TOOLRACK_TOKEN}" }
     }
   }
@@ -66,4 +66,5 @@ Changes take effect on the agent's next request. A tool you hide is gone from th
 | `toolrack is not signed in`                           | Run `toolrack login`, or create a new access token.                         |
 | `does not offer "gateway"`                            | The server is older than this feature. Upgrade `toolrackd`.                 |
 | `toolrack could not reach this tool's server`         | The connection's server is down or its credential stopped working. Press **List tools again** to see which. |
+| `This tool's server refused the call`                 | The server answered, and would not run the call. Most often the arguments are not what the tool expects. |
 | `This tool's server did not answer in time`           | The call took longer than 50 seconds. It may still have run.                |

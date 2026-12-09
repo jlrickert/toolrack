@@ -23,23 +23,7 @@
   <div class="unit-label"><h2>Connections</h2><span class="count">{{len .Data.Connections}}</span></div>
   <div class="unit-body">
     {{- if .Data.Connections}}
-    <div class="scroll" role="region" aria-label="Your connections" tabindex="0">
-      <table class="data collapse">
-        <thead>
-          <tr><th scope="col">Name</th><th scope="col">State</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Direct</th></tr>
-        </thead>
-        <tbody>
-          {{- range .Data.Connections}}
-          <tr>
-            <td data-label="Name"><a href="/connections/{{.ID}}"><code>{{.Name}}</code></a></td>
-            <td data-label="State"><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></td>
-            <td data-label="Tools" class="num">{{.Tools}}</td>
-            <td data-label="Direct" class="num">{{.Direct}}</td>
-          </tr>
-          {{- end}}
-        </tbody>
-      </table>
-    </div>
+    {{- template "connections" (dict "Rows" .Data.Connections)}}
     <p class="hint">Direct is how many of a connection's tools your agents can call now.</p>
     {{- else}}
     <p class="empty">No connections yet. <a href="/connections#new-connection">Add an MCP server</a>, then choose which of its tools your agents may call.</p>

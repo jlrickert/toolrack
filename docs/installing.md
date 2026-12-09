@@ -50,6 +50,15 @@ Every release has a `checksums.txt` listing the SHA-256 of each archive, and a `
 
 To download releases from a mirror, set `TOOLRACK_RELEASES_URL` to its address. The files must be laid out as they are on the releases page. A mirror cannot change what is accepted: the same signature is required.
 
+## Version and shell completion
+
+```sh
+toolrack version           # the installed version
+toolrack completion zsh    # a completion script; also bash, fish, and powershell
+```
+
+Homebrew installs the completion scripts for you. With a release archive, load the script the way your shell expects; `toolrack completion zsh --help` says how.
+
 ## Update notice
 
 When a newer release exists, `toolrack` says so in one line on standard error after a command finishes. To find out, it asks the releases page at most once a day and sends nothing but its own version.
@@ -79,7 +88,9 @@ toolrack server info --server https://mcp.example.com
 server:       https://mcp.example.com
 version:      1.2.3
 extensions:   none
-capabilities: none
+capabilities: device-login, gateway, tokens
 ```
+
+A capability names one thing the server lets `toolrack` do: `device-login` is `toolrack login`, `tokens` is access tokens, and `gateway` is `toolrack mcp`.
 
 `--json` prints the same as JSON. Set `TOOLRACK_SERVER` to avoid repeating `--server`; the default is `http://127.0.0.1:8080`.

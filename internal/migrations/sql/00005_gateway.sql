@@ -6,11 +6,11 @@ CREATE TABLE toolrack.connections (
     user_id        bigint      NOT NULL REFERENCES toolrack.users (id) ON DELETE CASCADE,
     -- The first part of every tool name an agent sees: <name>__<tool>.
     name           text        NOT NULL,
-    kind           text        NOT NULL CHECK (kind IN ('remote')),
+    kind           text        NOT NULL,
     address        text        NOT NULL,
     -- How the credential is sent: not at all, as a bearer token, or in the
     -- header named by auth_header.
-    auth_kind      text        NOT NULL DEFAULT 'none' CHECK (auth_kind IN ('none', 'bearer', 'header')),
+    auth_kind      text        NOT NULL DEFAULT 'none',
     auth_header    text        NOT NULL DEFAULT '',
     -- The credential, sealed with the key identified by key_id. Nothing
     -- returns it; see internal/secretbox.
@@ -21,7 +21,16 @@ CREATE TABLE toolrack.connections (
     -- a failure goes to the log, not here.
     listed_at      timestamptz,
     list_failed    boolean     NOT NULL DEFAULT false,
-    UNIQUE (user_id, name)
+    CONSTRAINT connections_user_name UNIQUE (user_id, name),
+    -- Constraints are named so a later migration can replace one.
+    CONSTRAINT connections_kind CHECK (kind IN ('remote')),
+    CONSTRAINT connections_auth_kind CHECK (auth_kind IN ('none', 'bearer', 'header')),
+    -- A header name exactly when the credential goes in a header.
+    CONSTRAINT connections_auth_header CHECK ((auth_kind = 'header') = (auth_header <> '')),
+    -- A key exactly when there is a credential, and no credential without
+    -- a way to send it.
+    CONSTRAINT connections_key CHECK ((credential IS NULL) = (key_id = '')),
+    CONSTRAINT connections_credential CHECK (auth_kind <> 'none' OR credential IS NULL)
 );
 
 -- The catalog: what each connection offered when it was last listed.
@@ -45,11 +54,12 @@ CREATE TABLE toolrack.tools (
     accepted_title       text  NOT NULL DEFAULT '',
     accepted_description text  NOT NULL DEFAULT '',
     accepted_schema      jsonb NOT NULL,
-    mode          text        NOT NULL DEFAULT 'hidden' CHECK (mode IN ('hidden', 'direct')),
+    mode          text        NOT NULL DEFAULT 'hidden',
     first_seen_at timestamptz NOT NULL DEFAULT now(),
     -- Set when the upstream stopped offering the tool.
     missing_at    timestamptz,
-    UNIQUE (connection_id, name)
+    CONSTRAINT tools_connection_name UNIQUE (connection_id, name),
+    CONSTRAINT tools_mode CHECK (mode IN ('hidden', 'direct'))
 );
 
 -- One row per call an agent made. No arguments and no results are kept.
@@ -63,12 +73,17 @@ CREATE TABLE toolrack.calls (
     args_hash     text        NOT NULL,
     -- 'ok', 'tool_error' (the upstream ran it and reported an error), or
     -- 'failed' (the upstream could not be reached or did not answer).
-    outcome       text        NOT NULL CHECK (outcome IN ('ok', 'tool_error', 'failed')),
+    outcome       text        NOT NULL,
     duration_ms   integer     NOT NULL,
-    called_at     timestamptz NOT NULL DEFAULT now()
+    called_at     timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT calls_outcome CHECK (outcome IN ('ok', 'tool_error', 'failed'))
 );
+-- Old records are removed by age.
 CREATE INDEX calls_called_at ON toolrack.calls (called_at);
+-- These two serve the foreign keys: removing a user or a connection must
+-- not read every call.
 CREATE INDEX calls_user_id ON toolrack.calls (user_id, called_at);
+CREATE INDEX calls_connection_id ON toolrack.calls (connection_id);
 
 -- +goose Down
 DROP TABLE toolrack.calls;

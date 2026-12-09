@@ -37,9 +37,7 @@ func (h *handler) loginProblem(w http.ResponseWriter, r *http.Request, err error
 		h.fail(w, "sign-in through the provider failed", err)
 		return
 	}
-	v := h.loginView(r, loginData{Next: "/"})
-	v.Error = text
-	h.renderStatus(w, h.acct.login, "layout", v, code)
+	h.renderLogin(w, r, loginData{Next: "/"}, text, code)
 }
 
 // serveOIDCLogin sends the browser to the provider.

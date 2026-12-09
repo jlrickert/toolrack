@@ -1,56 +1,19 @@
 package ui_test
 
 import (
-	"crypto/rand"
 	"net/http"
-	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
 	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
-	"github.com/jlrickert/toolrack/internal/netguard"
-	"github.com/jlrickert/toolrack/internal/secretbox"
 )
-
-var (
-	toolsMu  sync.Mutex
-	toolsFor = map[*authtest.Env]*gateway.Service{}
-)
-
-// tools returns the gateway of a test's environment: one that may reach the
-// test's own machine, with a key made for the test.
-func tools(t *testing.T, env *authtest.Env) *gateway.Service {
-	t.Helper()
-	toolsMu.Lock()
-	defer toolsMu.Unlock()
-	if svc, ok := toolsFor[env]; ok {
-		return svc
-	}
-	key := make([]byte, secretbox.KeySize)
-	_, err := rand.Read(key)
-	require.NoError(t, err)
-	box, err := secretbox.New(key, nil)
-	require.NoError(t, err)
-	svc := gateway.New(env.Pool, gateway.Options{
-		Box: box, Clock: env.Clock,
-		Guard: netguard.Guard{Allow: []netip.Prefix{netip.PrefixFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), 8)}},
-	})
-	toolsFor[env] = svc
-	t.Cleanup(func() {
-		svc.Close()
-		toolsMu.Lock()
-		delete(toolsFor, env)
-		toolsMu.Unlock()
-	})
-	return svc
-}
 
 var (
 	modeSelect = regexp.MustCompile(`<select id="mode-(\d+)" name="mode-\d+">`)
@@ -60,11 +23,12 @@ var (
 
 func TestConnectionsPages(t *testing.T) {
 	env := authtest.New(t)
-	env.User(t, "pat", false)
+	pat := env.User(t, "pat", false)
 	env.User(t, "root", true)
-	base := site(t, env)
+	svc := newGateway(t, env)
+	base := siteWith(t, env, svc)
 	upstream := mcptest.New(t)
-	upstream.Token = "upstream-secret-value"
+	upstream.RequireToken("upstream-secret-value")
 
 	// Not signed in: to the sign-in page.
 	resp, _ := newBrowser(t, base).get("/connections")
@@ -84,25 +48,27 @@ func TestConnectionsPages(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, resp.code)
 
 	// What is wrong is said, and what was typed comes back, except the credential.
-	resp, body = b.post("/connections", "csrf", csrf, "name", "Not A Name", "address", upstream.URL, "auth", "bearer", "credential", upstream.Token)
+	resp, body = b.post("/connections", "csrf", csrf, "name", "Not A Name", "address", upstream.URL, "auth", "bearer", "credential", upstream.Token())
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "lower-case letters and digits")
 	require.Contains(t, body, `value="Not A Name"`)
-	require.NotContains(t, body, upstream.Token)
+	require.NotContains(t, body, upstream.Token())
 
 	// Added, and its tools listed at once.
-	resp, _ = b.post("/connections", "csrf", csrf, "name", "test", "address", upstream.URL, "auth", "bearer", "credential", upstream.Token)
+	resp, _ = b.post("/connections", "csrf", csrf, "name", "test", "address", upstream.URL, "auth", "bearer", "credential", upstream.Token())
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	page := resp.header.Get("Location")
 	require.Regexp(t, `^/connections/\d+\?notice=connection-added$`, page)
 	page = page[:len(page)-len("?notice=connection-added")]
-	require.Equal(t, "Bearer "+upstream.Token, upstream.Header("Authorization"))
+	require.Equal(t, "Bearer "+upstream.Token(), upstream.Header("Authorization"))
 
 	resp, body = b.get(page)
 	require.Equal(t, http.StatusOK, resp.code)
+	require.Contains(t, body, `<a href="/connections" aria-current="true">Connections</a>`, "the rail marks the page above this one")
+	require.Contains(t, body, `<p class="crumbs"><a href="/connections">Connections</a></p>`)
 	require.Contains(t, body, `<span class="state ok">ready</span>`)
 	require.Contains(t, body, "a bearer token")
-	require.NotContains(t, body, upstream.Token, "a stored credential is never shown")
+	require.NotContains(t, body, upstream.Token(), "a stored credential is never shown")
 	require.Contains(t, body, "Returns what it is given.")
 	require.Len(t, modeSelect.FindAllString(body, -1), 4)
 	require.NotContains(t, body, `value="direct" selected`, "every tool starts hidden")
@@ -112,11 +78,10 @@ func TestConnectionsPages(t *testing.T) {
 	for _, m := range hashField.FindAllStringSubmatch(body, -1) {
 		hashes[m[1]] = m[2]
 	}
-	svc := tools(t, env)
-	conns, err := svc.Connections(t.Context(), 1)
+	conns, err := svc.Connections(t.Context(), pat.ID)
 	require.NoError(t, err)
 	require.Len(t, conns, 1)
-	all, _, err := svc.Tools(t.Context(), 1, conns[0].ID, gateway.ToolFilter{})
+	all, _, err := svc.Tools(t.Context(), pat.ID, conns[0].ID, gateway.ToolFilter{})
 	require.NoError(t, err)
 	var form []string
 	ids := map[string]string{}
@@ -169,7 +134,7 @@ func TestConnectionsPages(t *testing.T) {
 	// The overview says how to connect an agent, and the account page
 	// points there.
 	_, body = b.get("/")
-	require.Contains(t, body, base+"/api/mcp")
+	require.Contains(t, body, base+"/api/v1/mcp")
 	require.Contains(t, body, "toolrack mcp")
 	_, body = b.get("/account")
 	require.Contains(t, body, `href="/#agents"`)
@@ -283,20 +248,13 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 	env := authtest.New(t)
 	pat := env.User(t, "pat", false)
 	env.User(t, "sam", false)
-	base := site(t, env)
-	svc := tools(t, env)
+	svc := newGateway(t, env)
+	base := siteWith(t, env, svc)
 	ctx := t.Context()
 	upstream := mcptest.New(t)
 
-	c, err := svc.CreateConnection(ctx, pat.ID, gateway.NewConnection{Name: "notes", Address: upstream.URL, AuthKind: gateway.AuthNone})
-	require.NoError(t, err)
-	_, err = svc.Refresh(ctx, pat.ID, c.ID)
-	require.NoError(t, err)
-	all, _, err := svc.Tools(ctx, pat.ID, c.ID, gateway.ToolFilter{Query: "Returns"})
-	require.NoError(t, err)
-	require.Len(t, all, 1)
-	_, _, err = svc.SetModes(ctx, pat.ID, c.ID, []gateway.Seen{{ToolID: all[0].ID, Hash: all[0].Hash, Mode: gateway.ModeDirect}})
-	require.NoError(t, err)
+	c := gatewaytest.Connect(t, svc, pat.ID, "notes", upstream)
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
 	page := "/connections/" + strconv.FormatInt(c.ID, 10)
 
 	b := newBrowser(t, base)
@@ -308,7 +266,7 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 
 	// The server changes the tool that is on.
 	upstream.SetTool("echo", "Now does something else.")
-	_, err = svc.Refresh(ctx, pat.ID, c.ID)
+	_, err := svc.Refresh(ctx, pat.ID, c.ID)
 	require.NoError(t, err)
 	_, body = b.get("/")
 	require.Contains(t, body, `id="needs-you"`)
@@ -317,7 +275,7 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 	require.NotContains(t, body, "Now does something else.", "the overview does not repeat a server's text")
 
 	// The server goes away.
-	upstream.Token = "now-required"
+	upstream.RequireToken("now-required")
 	_, err = svc.Refresh(ctx, pat.ID, c.ID)
 	require.Error(t, err)
 	_, body = b.get("/")

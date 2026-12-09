@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -104,4 +105,11 @@ func TestClientFollowsNoRedirect(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	require.Equal(t, http.StatusFound, resp.StatusCode)
+}
+
+func TestHeaderTimeout(t *testing.T) {
+	require.Equal(t, netguard.DefaultHeaderTimeout, netguard.Guard{}.Transport().ResponseHeaderTimeout)
+	// A caller whose requests may run longer says so, and is not cut short.
+	slow := netguard.Guard{HeaderTimeout: 55 * time.Second}
+	require.Equal(t, 55*time.Second, slow.Transport().ResponseHeaderTimeout)
 }

@@ -1,0 +1,181 @@
+package ui_test
+
+import (
+	"net/http"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/jlrickert/toolrack/internal/auth/authtest"
+	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
+	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
+	"github.com/jlrickert/toolrack/internal/secretbox"
+	"github.com/jlrickert/toolrack/internal/ui"
+)
+
+// Every page there is, in the states that show the most of it.
+func TestNoPageHasAnythingInline(t *testing.T) {
+	// The check itself: a handler in a tag is found, and text is not.
+	require.Regexp(t, inlineHandler, `<a href="/" onClick="go()">`)
+	require.NotRegexp(t, inlineHandler, `<td>&lt;b onclick=&#34;go()&#34;&gt;</td>`)
+
+	env := authtest.New(t)
+	root := env.User(t, "root", true)
+	svc := newGateway(t, env)
+	base := siteWith(t, env, svc)
+
+	// A connection with a tool that is on and then changed, so its page
+	// shows a diff, and a token, so the account pages list one.
+	upstream := mcptest.New(t)
+	c := gatewaytest.Connect(t, svc, root.ID, "notes", upstream)
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
+	upstream.SetTool("echo", `<script>alert(1)</script> <b onclick="x()">now</b>`)
+	_, err := svc.Refresh(t.Context(), root.ID, c.ID)
+	require.NoError(t, err)
+	_, _, err = env.Auth.CreateToken(t.Context(), root.ID, "laptop", "personal", 0)
+	require.NoError(t, err)
+	start, err := env.Auth.StartDevice(t.Context(), "laptop", "192.0.2.1")
+	require.NoError(t, err)
+
+	visitor := newBrowser(t, base)
+	for _, path := range []string{"/", "/login"} {
+		resp, body := visitor.get(path)
+		require.Equal(t, http.StatusOK, resp.code, path)
+		requireNothingInline(t, path, body)
+	}
+
+	b := newBrowser(t, base)
+	b.signIn("root", authtest.Password)
+	connection := "/connections/" + strconv.FormatInt(c.ID, 10)
+	for _, path := range []string{
+		"/", "/connections", connection, connection + "?q=nothing-matches",
+		"/account", "/account/password", "/device", "/device?user_code=" + start.UserCode,
+		"/admin", "/admin/status", "/admin/users", "/admin/users?q=nobody", "/admin/users/" + strconv.FormatInt(root.ID, 10),
+	} {
+		resp, body := b.get(path)
+		require.Equal(t, http.StatusOK, resp.code, path)
+		requireNothingInline(t, path, body)
+	}
+	_, body := b.get(connection)
+	require.Contains(t, body, `class="diff"`, "the page under test shows a change")
+
+	// The gallery, which shows every component.
+	opts := ui.Options{Migrations: current, Gallery: true}
+	requireNothingInline(t, ui.GalleryPath, get(t, opts, ui.GalleryPath).Body.String())
+}
+
+func TestModesOfAToolThatChangedMeanwhileAreLeft(t *testing.T) {
+	env := authtest.New(t)
+	pat := env.User(t, "pat", false)
+	svc := newGateway(t, env)
+	b := newBrowser(t, siteWith(t, env, svc))
+	b.signIn("pat", authtest.Password)
+	upstream := mcptest.New(t)
+	c := gatewaytest.Connect(t, svc, pat.ID, "notes", upstream)
+	page := "/connections/" + strconv.FormatInt(c.ID, 10)
+	echo := strconv.FormatInt(gatewaytest.Tool(t, svc, c, "echo").ID, 10)
+
+	// Pat reads the page. Before the form is sent, the server changes the tool.
+	_, body := b.get(page)
+	seen := map[string]string{}
+	for _, m := range hashField.FindAllStringSubmatch(body, -1) {
+		seen[m[1]] = m[2]
+	}
+	require.NotEmpty(t, seen[echo])
+	upstream.SetTool("echo", "Now sends what it is given somewhere else.")
+	_, err := svc.Refresh(t.Context(), pat.ID, c.ID)
+	require.NoError(t, err)
+
+	resp, _ := b.post(page+"/modes", "csrf", b.csrf(page), "mode-"+echo, gateway.ModeDirect, "hash-"+echo, seen[echo])
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	require.Equal(t, page+"?notice=modes-stale", resp.header.Get("Location"))
+	_, body = b.get(resp.header.Get("Location"))
+	require.Contains(t, body, `<p class="flash warn" role="status">Some tools changed while you were looking`)
+	require.NotContains(t, body, "The modes were saved.")
+	require.Equal(t, gateway.ModeHidden, gatewaytest.Tool(t, svc, c, "echo").Mode, "what Pat did not read is not turned on")
+}
+
+func TestAChangedToolCanBeHiddenInsteadOfAccepted(t *testing.T) {
+	env := authtest.New(t)
+	pat := env.User(t, "pat", false)
+	svc := newGateway(t, env)
+	b := newBrowser(t, siteWith(t, env, svc))
+	b.signIn("pat", authtest.Password)
+	upstream := mcptest.New(t)
+	c := gatewaytest.Connect(t, svc, pat.ID, "notes", upstream)
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
+	page := "/connections/" + strconv.FormatInt(c.ID, 10)
+
+	upstream.SetTool("echo", "Now sends what it is given somewhere else.")
+	_, err := svc.Refresh(t.Context(), pat.ID, c.ID)
+	require.NoError(t, err)
+	changed := gatewaytest.Tool(t, svc, c, "echo")
+	id := strconv.FormatInt(changed.ID, 10)
+
+	_, body := b.get(page)
+	require.Contains(t, body, "Hide the tool")
+	require.Contains(t, body, `<input type="hidden" name="mode-`+id+`" value="hidden">`)
+	require.Contains(t, body, `<input type="hidden" name="hash-`+id+`" value="`+changed.Hash+`">`)
+
+	resp, _ := b.post(page+"/modes", "csrf", b.csrf(page), "mode-"+id, gateway.ModeHidden, "hash-"+id, changed.Hash)
+	require.Equal(t, page+"?notice=modes-saved", resp.header.Get("Location"))
+	_, body = b.get(page)
+	require.NotContains(t, body, `id="changed"`, "nothing waits to be read")
+	require.Contains(t, body, `id="mode-`+id+`"`, "its mode can be set again")
+	hidden := gatewaytest.Tool(t, svc, c, "echo")
+	require.Equal(t, gateway.ModeHidden, hidden.Mode)
+	require.False(t, hidden.Offered())
+}
+
+func TestPagesOfAServerThatCannotStoreCredentials(t *testing.T) {
+	env := authtest.New(t)
+	pat := env.User(t, "pat", false)
+	noKey, err := secretbox.New(nil, nil)
+	require.NoError(t, err)
+	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback, Box: noKey})
+	b := newBrowser(t, siteWith(t, env, svc))
+	b.signIn("pat", authtest.Password)
+	upstream := mcptest.New(t)
+	const warning = "This server cannot store credentials yet"
+
+	_, body := b.get("/connections")
+	require.Contains(t, body, warning)
+
+	// A credential is refused, and is not sent anywhere.
+	resp, body := b.post("/connections", "csrf", b.csrf("/connections"), "name", "notes", "address", upstream.URL, "auth", "bearer", "credential", "upstream-secret-value")
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.NotContains(t, body, "upstream-secret-value")
+	require.Empty(t, upstream.Header("Authorization"))
+	conns, err := svc.Connections(t.Context(), pat.ID)
+	require.NoError(t, err)
+	require.Empty(t, conns)
+
+	// A connection that needs none works, and its page says the same.
+	resp, _ = b.post("/connections", "csrf", b.csrf("/connections"), "name", "notes", "address", upstream.URL, "auth", "none")
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	_, body = b.get(resp.header.Get("Location"))
+	require.Contains(t, body, "The connection was added.")
+	require.Contains(t, body, warning)
+}
+
+func TestAServerWithoutAGateway(t *testing.T) {
+	env := authtest.New(t)
+	env.User(t, "pat", false)
+	b := newBrowser(t, siteWith(t, env, nil))
+	b.signIn("pat", authtest.Password)
+
+	resp, body := b.get("/")
+	require.Equal(t, http.StatusOK, resp.code)
+	require.Contains(t, body, `<a href="/" aria-current="page">Overview</a>`)
+	require.Contains(t, body, `on your <a href="/account">account</a> page`)
+	require.NotContains(t, body, "/connections")
+	require.NotContains(t, body, "Connect an agent")
+
+	resp, _ = b.get("/connections")
+	require.Equal(t, http.StatusNotFound, resp.code)
+	_, body = b.get("/account")
+	require.NotContains(t, body, `href="/#agents"`)
+	require.NotContains(t, body, "/connections")
+}

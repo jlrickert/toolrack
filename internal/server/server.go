@@ -1,8 +1,11 @@
 // Package server builds toolrackd's HTTP handler.
 //
 // It serves liveness (/healthz) and readiness (/readyz) itself. Everything
-// else, starting with the web interface in internal/ui, arrives through
-// Options.Mounts.
+// else (the web interface in internal/ui, the API in internal/api, and an
+// extension's routes) arrives through Options.Mounts, behind the middleware
+// in Options.Middleware. The handler recovers from a panic, sends the
+// security headers, refuses a request from another site that would change
+// state, and gives a request at most RequestTimeout.
 package server
 
 import (
@@ -14,6 +17,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
+
+// RequestTimeout is how long any one request may take. What a request waits
+// for has to give up sooner, and what waits for a request, later: a test in
+// pkg/daemon holds a tool call and the CLI to that.
+const RequestTimeout = 60 * time.Second
 
 // readyTimeout bounds one readiness check.
 const readyTimeout = 2 * time.Second
@@ -38,7 +46,7 @@ func New(opts Options) http.Handler {
 	// A HEAD request is answered by the matching GET route, without a body.
 	r.Use(middleware.GetHead)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(60 * time.Second))
+	r.Use(middleware.Timeout(RequestTimeout))
 	r.Use(securityHeaders)
 	// A browser on another site cannot make a request that changes state.
 	// Requests that no browser sent, such as the CLI's, carry neither header

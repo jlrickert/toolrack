@@ -54,7 +54,7 @@
         </thead>
         <tbody>
           {{- range .Sets}}
-          <tr><td><code>{{.Name}}</code></td><td class="num">{{.Version}}</td><td class="num">{{.Pending}}</td></tr>
+          <tr><th scope="row"><code>{{.Name}}</code></th><td class="num">{{.Version}}</td><td class="num">{{.Pending}}</td></tr>
           {{- end}}
         </tbody>
       </table>
@@ -77,7 +77,7 @@
         <tbody>
           {{- range .Extensions}}
           <tr>
-            <td><code>{{.Name}}</code></td>
+            <th scope="row"><code>{{.Name}}</code></th>
             <td>{{range $i, $p := .Pages}}{{if $i}}, {{end}}<a href="{{$p.URL}}">{{$p.Title}}</a>{{else}}none{{end}}</td>
           </tr>
           {{- end}}

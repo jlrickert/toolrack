@@ -1,31 +1,31 @@
-// Package ui serves toolrackd's web interface: a home page at /, the admin
-// pages under /admin, and the static files under /static.
+// Package ui serves toolrackd's web interface: the page at / that says what
+// toolrack is or, signed in, shows a person their overview; the pages where a
+// person keeps their account and their connections; the pages under /admin,
+// where the service is run; and the static files under /static.
 //
 // Pages are server-rendered html/template files, embedded in the binary.
 // htmx refreshes parts of a page; there is no build step. Every script and
 // stylesheet is a file under /static, because the Content-Security-Policy
-// toolrackd sends allows nothing inline.
+// toolrackd sends allows nothing inline. A page is built only from the
+// components the gallery shows (gallery.go).
 //
 // Everything under /admin, extension pages included, is for administrators.
-// The account pages need a signed-in user. internal/auth decides who a
-// request is from; this package only asks it.
+// A person's own pages need a browser session: an access token never
+// reaches them. internal/auth decides who a request is from; this package
+// only asks it.
+//
+// The files: ui.go mounts the routes; view.go holds what every page shares;
+// each of the others holds the pages its name says.
 package ui
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
-	"errors"
 	"html/template"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"regexp"
-	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -40,22 +40,11 @@ import (
 //go:embed templates/*.html
 var templateFS embed.FS
 
-//go:embed static
-var staticFS embed.FS
-
-// checkTimeout bounds the database checks behind one status render.
-const checkTimeout = 2 * time.Second
-
-// checkLifetime is how long a status check's result is reused. The status
-// page is polled by every open tab, so requests share one check instead of
-// each reaching the database.
-const checkLifetime = 2 * time.Second
-
-// timeLayout is how the status page prints a moment.
-const timeLayout = "2006-01-02 15:04:05 UTC"
-
-// GalleryPath is where the component gallery is served when it is on.
-const GalleryPath = "/admin/components"
+const (
+	adminPath = "/admin"
+	// GalleryPath is where the component gallery is served when it is on.
+	GalleryPath = adminPath + "/components"
+)
 
 // Page is an admin page contributed by an extension.
 type Page struct {
@@ -78,7 +67,7 @@ func ValidPagePath(path string) bool { return path == "" || pagePath.MatchString
 
 // URL returns the page's address.
 func (p Page) URL() string {
-	u := "/admin/ext/" + p.Extension
+	u := adminPath + "/ext/" + p.Extension
 	if p.Path != "" {
 		u += "/" + p.Path
 	}
@@ -122,73 +111,39 @@ type Options struct {
 	Gallery bool
 }
 
-// navGroup is a titled list of links in the rail.
-type navGroup struct {
-	Title string
-	Items []navItem
+// templates holds every page, each parsed with the layout and the shared
+// components.
+type templates struct {
+	home, overview, connections, connection     *template.Template
+	login, signedOut, device, password, account *template.Template
+	status, users, user, extension, gallery     *template.Template
 }
 
-type navItem struct{ Title, URL string }
-
-// view is what every template renders from.
-type view struct {
-	Title   string
-	Version string
-	// Nav is the rail. Empty on a page that is one narrow column: the home
-	// page, sign-in, and the pages a person passes through on the way in.
-	Nav []navGroup
-	// Foot is the rail's last list: the account, and the way between using
-	// toolrack and administering it.
-	Foot []navItem
-	// Active is the URL of the current rail entry.
-	Active string
-	// Crumb, Body: an extension page's breadcrumb and content.
-	Crumb string
-	Body  template.HTML
-	// User is who is signed in, or nil. CSRF is their session's token.
-	User *auth.User
-	CSRF string
-	// CanSignIn is false when the interface was built without accounts.
-	CanSignIn bool
-	// Notice, Warning, and Error are messages for the top of the page.
-	Notice, Warning, Error string
-	// Data is page-specific.
-	Data any
-}
-
-// extension is one row of the status page's extension table.
-type extension struct {
-	Name  string
-	Pages []Page
-}
-
-// status is the status page's data.
-type status struct {
-	Version   string
-	GoVersion string
-	Started   string
-	Uptime    string
-	Checked   string
-	DBReady   bool
-	// SetsKnown is false when the migration state could not be read.
-	SetsKnown  bool
-	Sets       []migrations.SetStatus
-	Pending    int
-	Extensions []extension
-	// Capabilities names what the server offers the CLI, sorted.
-	Capabilities []string
-	// Gateway is totals for the whole service, or nil when they are not
-	// known. They name no person, connection, or tool.
-	Gateway *gateway.Counts
-}
-
-// checks is the outcome of one round of database checks.
-type checks struct {
-	at        time.Time
-	dbReady   bool
-	setsKnown bool
-	sets      []migrations.SetStatus
-	pending   int
+func parseTemplates() templates {
+	parse := func(files ...string) *template.Template {
+		names := []string{"templates/layout.html", "templates/components.html", "templates/partials.html"}
+		for _, f := range files {
+			names = append(names, "templates/"+f)
+		}
+		return template.Must(template.New("layout").Funcs(funcs).ParseFS(templateFS, names...))
+	}
+	return templates{
+		home:        parse("home.html"),
+		overview:    parse("overview.html"),
+		connections: parse("connections.html"),
+		connection:  parse("connection.html"),
+		login:       parse("login.html"),
+		signedOut:   parse("signedout.html"),
+		device:      parse("device.html"),
+		password:    parse("password.html"),
+		account:     parse("account.html"),
+		// The status page holds the fragment that refreshes it.
+		status:    parse("status.html", "admin.html"),
+		users:     parse("users.html"),
+		user:      parse("user.html"),
+		extension: parse("page.html"),
+		gallery:   parse("gallery.html"),
+	}
 }
 
 type handler struct {
@@ -196,230 +151,87 @@ type handler struct {
 	log     *slog.Logger
 	clock   clock.Clock
 	started time.Time
+	t       templates
 	// etags maps a static file's path below /static/ to its entity tag.
 	etags map[string]string
+	// nav is the rail of the admin pages. exts and caps are what the status
+	// page lists.
+	nav  []navGroup
+	exts []extension
+	caps []string
 
-	// mu guards last, and serializes the checks so concurrent requests
-	// wait for one result instead of each running their own.
-	mu      sync.Mutex
-	checked bool
-	last    checks
-	nav     []navGroup
-	exts    []extension
-	caps    []string
-
-	home, admin, page, fragment, gallery *template.Template
-	conns, conn, overview                *template.Template
-	acct                                 accountTemplates
+	// mu guards last, and serializes the status checks so concurrent
+	// requests wait for one result instead of each running their own.
+	mu sync.Mutex
+	// last is the result of the latest checks, or nil before the first.
+	last *checks
 }
 
 // Mount returns a function that registers the interface's routes.
 func Mount(opts Options) func(chi.Router) {
-	h := &handler{opts: opts, log: opts.Logger, clock: clock.OrDefault(opts.Clock)}
+	h := &handler{opts: opts, log: opts.Logger, clock: clock.OrDefault(opts.Clock), t: parseTemplates()}
 	if h.log == nil {
 		h.log = slog.New(slog.DiscardHandler)
 	}
 	h.started = h.clock.Now()
 	h.caps = slices.Sorted(slices.Values(opts.Capabilities))
 
-	// Every page gets the layout and the shared components.
-	parse := func(files ...string) *template.Template {
-		files = append([]string{"templates/layout.html", "templates/components.html"}, files...)
-		return template.Must(template.New("layout").Funcs(funcs).ParseFS(templateFS, files...))
-	}
-	h.home = parse("templates/home.html")
-	h.overview = parse("templates/overview.html")
-	h.admin = parse("templates/status.html", "templates/admin.html")
-	h.page = parse("templates/page.html")
-	h.fragment = parse("templates/status.html")
-
-	h.nav = []navGroup{{Title: "Instance", Items: []navItem{{Title: "Status", URL: "/admin"}}}}
+	h.nav = []navGroup{{Title: "Instance", Items: []navItem{{Title: "Status", URL: adminPath}}}}
 	if opts.Auth != nil {
-		h.acct = parseAccountTemplates(parse)
-		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Users", URL: "/admin/users"})
-	}
-	if opts.Gateway != nil {
-		h.conns = parse("templates/connections.html")
-		h.conn = parse("templates/connection.html")
-	}
-	if opts.Gallery {
-		h.gallery = parse("templates/gallery.html")
+		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Users", URL: usersPath})
 	}
 	for _, name := range opts.Extensions {
 		ext := extension{Name: name}
+		group := navGroup{Title: name}
 		for _, p := range opts.Pages {
 			if p.Extension == name {
 				ext.Pages = append(ext.Pages, p)
+				group.Items = append(group.Items, navItem{Title: p.Title, URL: p.URL()})
 			}
 		}
 		h.exts = append(h.exts, ext)
-		if len(ext.Pages) == 0 {
-			continue
+		if len(group.Items) > 0 {
+			h.nav = append(h.nav, group)
 		}
-		group := navGroup{Title: name}
-		for _, p := range ext.Pages {
-			group.Items = append(group.Items, navItem{Title: p.Title, URL: p.URL()})
-		}
-		h.nav = append(h.nav, group)
 	}
 	if opts.Gallery {
 		h.nav = append(h.nav, navGroup{Title: "Development", Items: []navItem{{Title: "Components", URL: GalleryPath}}})
 	}
-
-	static, err := fs.Sub(staticFS, "static")
-	if err != nil {
-		// The directory is embedded at build time; this cannot fail.
-		panic(err)
-	}
-	files := http.StripPrefix("/static/", http.FileServerFS(static))
-	h.etags = staticETags(static)
+	static := h.staticFiles()
 
 	return func(r chi.Router) {
 		r.Get("/", h.serveHome)
+		r.Get("/static/*", static)
 		admin := r.With(auth.RequireAdmin)
-		admin.Get("/admin", h.serveAdmin)
-		admin.Get("/admin/status", h.serveStatus)
+		admin.Get(adminPath, h.serveAdmin)
+		admin.Get(statusPath, h.serveStatus)
 		for _, p := range opts.Pages {
-			admin.Get(p.URL(), h.servePage(p))
-		}
-		if opts.Auth != nil {
-			h.mountAccounts(r, admin)
-		}
-		if opts.Gateway != nil {
-			h.mountConnections(r)
+			admin.Get(p.URL(), h.serveExtensionPage(p))
 		}
 		if opts.Gallery {
 			admin.Get(GalleryPath, h.serveGallery)
 		}
-		r.Get("/static/*", func(w http.ResponseWriter, req *http.Request) {
-			// Files only: no directory listings.
-			if strings.HasSuffix(req.URL.Path, "/") {
-				http.NotFound(w, req)
-				return
+		if opts.Auth == nil {
+			return
+		}
+		h.mountSignIn(r)
+		h.mountUsers(admin)
+		// A browser session only. An agent's access token must not reach a
+		// person's password or tokens, approve a sign-in for another token,
+		// add a connection, read or replace a credential, or decide which
+		// tools it may call.
+		r.Group(func(r chi.Router) {
+			r.Use(auth.RequireSession)
+			h.mountAccount(r)
+			if opts.Gateway != nil {
+				h.mountConnections(r)
 			}
-			// The browser revalidates on every use, and the entity tag
-			// turns an unchanged file into a 304 with no body. Embedded
-			// files carry no modification time to compare instead.
-			w.Header().Set("Cache-Control", "no-cache")
-			if tag, ok := h.etags[strings.TrimPrefix(req.URL.Path, "/static/")]; ok {
-				w.Header().Set("ETag", tag)
-			}
-			files.ServeHTTP(w, req)
 		})
 	}
 }
 
-// staticETags returns an entity tag for every embedded static file, keyed by
-// its path. A tag is derived from the file's content, so it changes exactly
-// when the file does.
-func staticETags(static fs.FS) map[string]string {
-	tags := map[string]string{}
-	err := fs.WalkDir(static, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		data, err := fs.ReadFile(static, path)
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(data)
-		tags[path] = `"` + hex.EncodeToString(sum[:16]) + `"`
-		return nil
-	})
-	if err != nil {
-		// The files are embedded at build time; this cannot fail.
-		panic(err)
-	}
-	return tags
-}
-
-func (h *handler) view(r *http.Request, title string) view {
-	v := view{
-		Title:     title,
-		Version:   h.opts.Version,
-		CSRF:      auth.CSRFToken(r.Context()),
-		CanSignIn: h.opts.Auth != nil,
-		Notice:    notices[r.URL.Query().Get("notice")],
-		Warning:   warnings[r.URL.Query().Get("warning")],
-	}
-	if user, ok := auth.UserFrom(r.Context()); ok {
-		v.User = &user
-	}
-	return v
-}
-
-// userView is a view for a page where a person uses toolrack: their own
-// pages in the rail, and at its foot their account and, for an
-// administrator, the way to the pages that run the service.
-func (h *handler) userView(r *http.Request, title, active string) view {
-	v := h.view(r, title)
-	v.Active = active
-	pages := navGroup{Items: []navItem{{Title: "Overview", URL: "/"}}}
-	if h.opts.Gateway != nil {
-		pages.Items = append(pages.Items, navItem{Title: "Connections", URL: connectionsPath})
-	}
-	v.Nav = []navGroup{pages}
-	if h.opts.Auth != nil {
-		v.Foot = append(v.Foot, navItem{Title: "Account", URL: "/account"})
-	}
-	if v.User != nil && v.User.Admin() {
-		v.Foot = append(v.Foot, navItem{Title: "Administration", URL: "/admin"})
-	}
-	return v
-}
-
-// adminView is a view for a page under /admin, where the service is run:
-// the service's pages in the rail, and at its foot the way back. A person's
-// own pages are not listed here.
-func (h *handler) adminView(r *http.Request, title, active string) view {
-	v := h.view(r, title)
-	v.Active = active
-	v.Nav = h.nav
-	v.Foot = []navItem{{Title: "Back to toolrack", URL: "/"}}
-	return v
-}
-
-// funcs are the functions templates may call.
-var funcs = template.FuncMap{
-	// dict builds the argument of a shared component from name and value
-	// pairs: {{template "field" (dict "Name" "username" "Label" "Username")}}.
-	"dict": func(pairs ...any) (map[string]any, error) {
-		if len(pairs)%2 != 0 {
-			return nil, errors.New("dict: a name has no value")
-		}
-		m := make(map[string]any, len(pairs)/2)
-		for i := 0; i < len(pairs); i += 2 {
-			name, ok := pairs[i].(string)
-			if !ok {
-				return nil, errors.New("dict: a name is not a string")
-			}
-			m[name] = pairs[i+1]
-		}
-		return m, nil
-	},
-}
-
-func (h *handler) serveHome(w http.ResponseWriter, r *http.Request) {
-	// Signed in, the root is the person's overview. Otherwise it is the
-	// page that says what toolrack is.
-	if _, ok := auth.UserFrom(r.Context()); ok && h.opts.Auth != nil {
-		h.serveOverview(w, r)
-		return
-	}
-	h.render(w, h.home, "layout", h.view(r, "Home"))
-}
-
-func (h *handler) serveAdmin(w http.ResponseWriter, r *http.Request) {
-	v := h.adminView(r, "Status", "/admin")
-	v.Data = h.status(r.Context())
-	h.render(w, h.admin, "layout", v)
-}
-
-func (h *handler) serveStatus(w http.ResponseWriter, r *http.Request) {
-	h.render(w, h.fragment, "status", h.status(r.Context()))
-}
-
-func (h *handler) servePage(p Page) http.HandlerFunc {
+// serveExtensionPage shows an extension's page inside the admin layout.
+func (h *handler) serveExtensionPage(p Page) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := p.Body(r)
 		if err != nil {
@@ -429,95 +241,7 @@ func (h *handler) servePage(p Page) http.HandlerFunc {
 			return
 		}
 		v := h.adminView(r, p.Title, p.URL())
-		v.Crumb, v.Body = p.Extension, body
-		h.render(w, h.page, "layout", v)
+		v.Crumb = &crumb{Title: p.Extension}
+		show(h, w, h.t.extension, v, body)
 	}
-}
-
-// status gathers the status page's data. A failed check is logged and shown
-// as a state; its cause is never sent to the browser.
-func (h *handler) status(ctx context.Context) status {
-	c := h.check(ctx)
-	var totals *gateway.Counts
-	if h.opts.Gateway != nil && c.dbReady {
-		if counts, err := h.opts.Gateway.Counts(ctx); err != nil {
-			h.log.Error("counting connections failed", "error", err)
-		} else {
-			totals = &counts
-		}
-	}
-	return status{
-		Gateway:      totals,
-		Version:      h.opts.Version,
-		GoVersion:    runtime.Version(),
-		Started:      h.started.UTC().Format(timeLayout),
-		Uptime:       c.at.Sub(h.started).Truncate(time.Second).String(),
-		Checked:      c.at.UTC().Format(timeLayout),
-		DBReady:      c.dbReady,
-		SetsKnown:    c.setsKnown,
-		Sets:         c.sets,
-		Pending:      c.pending,
-		Extensions:   h.exts,
-		Capabilities: h.caps,
-	}
-}
-
-// check returns the database checks' result, running them only when the
-// last result is older than checkLifetime.
-func (h *handler) check(ctx context.Context) checks {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	now := h.clock.Now()
-	if h.checked && now.Sub(h.last.at) < checkLifetime {
-		return h.last
-	}
-
-	// Other requests reuse this result, so it must not fail just because
-	// the request that started it went away.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkTimeout)
-	defer cancel()
-
-	c := checks{at: now, dbReady: true}
-	if h.opts.Ready != nil {
-		if err := h.opts.Ready(ctx); err != nil {
-			h.log.Warn("status: readiness check failed", "error", err)
-			c.dbReady = false
-		}
-	}
-	if h.opts.Migrations != nil && c.dbReady {
-		sets, err := h.opts.Migrations(ctx)
-		if err != nil {
-			h.log.Warn("status: reading the migration state failed", "error", err)
-		} else {
-			c.setsKnown, c.sets = true, sets
-			for _, s := range sets {
-				c.pending += s.Pending
-			}
-		}
-	}
-	h.checked, h.last = true, c
-	return c
-}
-
-// render executes a template into a buffer first, so a failure produces a
-// clean 500 and never half a page.
-func (h *handler) render(w http.ResponseWriter, t *template.Template, name string, data any) {
-	h.renderStatus(w, t, name, data, http.StatusOK)
-}
-
-// renderStatus is render with a status code, for a page that reports a
-// refused form.
-func (h *handler) renderStatus(w http.ResponseWriter, t *template.Template, name string, data any, code int) {
-	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, name, data); err != nil {
-		h.log.Error("render failed", "template", name, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	// Pages show live state.
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_, _ = w.Write(buf.Bytes())
 }

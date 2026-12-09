@@ -21,6 +21,16 @@ A credential is sent only over `https`. The one exception is a server at an addr
 
 If the page says the server cannot store credentials yet, its administrator has not set `TOOLRACK_SECRET_KEY`. See [Configuration](configuration.md#the-key-for-stored-credentials).
 
+## Replacing a credential
+
+Open the connection and fill in **Credential** at the foot of its page: choose how toolrack signs in, enter the new token or value, and press **Replace credential**. Choosing **None** removes the stored one. The old credential is never shown, so there is nothing to copy from the page.
+
+Do this when a token expires or is rotated, and when the page says the credential can no longer be read. That happens when the server's key was replaced without the old one at hand.
+
+## Removing a connection
+
+Open the connection and press **Remove**. You are asked to confirm. Its tools disappear from your agents at once, its credential is deleted, and the modes you set are gone with it. Adding the same server again starts with every tool hidden.
+
 ## Which addresses can be reached
 
 toolrack refuses to connect to private, loopback, and link-local addresses, whatever name they hide behind, and it does not follow redirects. This keeps a connection from being pointed at the machine toolrack runs on or at the network around it.

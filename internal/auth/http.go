@@ -324,11 +324,16 @@ func wantsPage(r *http.Request) bool {
 // toLogin answers a request that needs someone to sign in first.
 func toLogin(w http.ResponseWriter, r *http.Request) {
 	if !wantsPage(r) {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		http.Error(w, "Sign in first: this needs an access token or a browser session.", http.StatusUnauthorized)
+		unauthorized(w)
 		return
 	}
 	redirect(w, r, LoginURL(r))
+}
+
+// unauthorized answers a program that is not signed in.
+func unauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	http.Error(w, "Sign in first: this needs an access token or a browser session.", http.StatusUnauthorized)
 }
 
 // tokenRefused is what a request authenticated by an access token is told
@@ -342,6 +347,20 @@ func RequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := UserFrom(r.Context()); !ok {
 			toLogin(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireUserNoRedirect is RequireUser for an endpoint only programs use,
+// such as the one agents call. Whatever the request says it accepts, a
+// caller that is not signed in gets 401 and is never sent to the sign-in
+// page, which a program cannot use.
+func RequireUserNoRedirect(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := UserFrom(r.Context()); !ok {
+			unauthorized(w)
 			return
 		}
 		next.ServeHTTP(w, r)

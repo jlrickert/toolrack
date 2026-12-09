@@ -12,20 +12,29 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jlrickert/toolrack/internal/gateway"
 )
 
 // DefaultServer is the server the CLI talks to when none is configured:
 // toolrackd's default listen address.
 const DefaultServer = "http://127.0.0.1:8080"
 
-// maxInfoBytes bounds a server description. A real one is far smaller.
-const maxInfoBytes = 1 << 20
+// maxAnswerBytes bounds a JSON answer other than MCP's. A real one is far
+// smaller.
+const maxAnswerBytes = 1 << 20
 
-// Client reads a server's description.
+// answerTimeout is how long the client waits for an answer other than
+// MCP's.
+const answerTimeout = 10 * time.Second
+
+// Client talks to a toolrack server: it reads the server's description,
+// signs a person in, and carries an agent's MCP messages.
 type Client struct {
 	// Server is the server's base URL, such as https://mcp.example.com.
 	Server string
-	// HTTP makes the requests. Nil means a client with a 10-second timeout.
+	// HTTP makes the requests. Nil means a client that waits answerTimeout
+	// for an answer, and MCPTimeout for an MCP answer.
 	HTTP *http.Client
 	// UserAgent is sent with each request when set.
 	UserAgent string
@@ -47,58 +56,84 @@ func (c *Client) endpoint(path string) (string, error) {
 	return strings.TrimRight(base.String(), "/") + path, nil
 }
 
-func (c *Client) http() *http.Client {
-	if c.HTTP != nil {
-		return c.HTTP
+// request is one request to the server.
+type request struct {
+	method, path string
+	// body is sent as contentType when not nil.
+	body        io.Reader
+	contentType string
+	// accept is what the answer may be.
+	accept string
+	// header holds any other headers to send.
+	header http.Header
+	// auth sends the access token, and turns a 401 into ErrNotSignedIn.
+	auth bool
+	// timeout is how long to wait when the client has no HTTP client of
+	// its own.
+	timeout time.Duration
+}
+
+// send makes one request. The caller closes the answer's body.
+func (c *Client) send(ctx context.Context, rq request) (*http.Response, error) {
+	endpoint, err := c.endpoint(rq.path)
+	if err != nil {
+		return nil, err
 	}
-	return &http.Client{Timeout: 10 * time.Second}
+	if rq.auth && c.Token == "" {
+		return nil, ErrNotSignedIn
+	}
+	req, err := http.NewRequestWithContext(ctx, rq.method, endpoint, rq.body)
+	if err != nil {
+		return nil, err
+	}
+	for name, values := range rq.header {
+		req.Header[name] = values
+	}
+	req.Header.Set("Accept", rq.accept)
+	if rq.body != nil {
+		req.Header.Set("Content-Type", rq.contentType)
+	}
+	if c.UserAgent != "" {
+		req.Header.Set("User-Agent", c.UserAgent)
+	}
+	if rq.auth {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	client := c.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: rq.timeout}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("reach the server at %s: %w", c.Server, err)
+	}
+	if rq.auth && resp.StatusCode == http.StatusUnauthorized {
+		_ = resp.Body.Close()
+		return nil, ErrNotSignedIn
+	}
+	return resp, nil
 }
 
 // call makes one request and decodes a JSON answer into out, when out is
 // not nil and the status is one of ok. It returns the status. form, when
 // not nil, is posted; auth sends the access token.
 func (c *Client) call(ctx context.Context, method, path string, form url.Values, auth bool, out any, ok ...int) (int, error) {
-	endpoint, err := c.endpoint(path)
+	rq := request{method: method, path: path, accept: "application/json", auth: auth, timeout: answerTimeout}
+	if form != nil {
+		rq.body, rq.contentType = strings.NewReader(form.Encode()), "application/x-www-form-urlencoded"
+	}
+	resp, err := c.send(ctx, rq)
 	if err != nil {
 		return 0, err
-	}
-	var body io.Reader
-	if form != nil {
-		body = strings.NewReader(form.Encode())
-	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Accept", "application/json")
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
-	if c.UserAgent != "" {
-		req.Header.Set("User-Agent", c.UserAgent)
-	}
-	if auth {
-		if c.Token == "" {
-			return 0, ErrNotSignedIn
-		}
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
-	resp, err := c.http().Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("reach the server at %s: %w", c.Server, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if auth && resp.StatusCode == http.StatusUnauthorized {
-		return resp.StatusCode, ErrNotSignedIn
-	}
-	if out != nil && slices.Contains(ok, resp.StatusCode) {
-		if err := json.NewDecoder(io.LimitReader(resp.Body, maxInfoBytes)).Decode(out); err != nil {
-			return resp.StatusCode, fmt.Errorf("the server at %s sent an answer this CLI cannot read: %w", c.Server, err)
-		}
-		return resp.StatusCode, nil
-	}
 	if !slices.Contains(ok, resp.StatusCode) {
 		return resp.StatusCode, fmt.Errorf("the server at %s answered %s", c.Server, resp.Status)
+	}
+	if out != nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswerBytes)).Decode(out); err != nil {
+			return resp.StatusCode, fmt.Errorf("the server at %s sent an answer this CLI cannot read: %w", c.Server, err)
+		}
 	}
 	return resp.StatusCode, nil
 }
@@ -144,41 +179,14 @@ func (c *Client) PollDevice(ctx context.Context, deviceCode string) (token, code
 
 // Info fetches the server's description.
 func (c *Client) Info(ctx context.Context) (ServerInfo, error) {
-	base, err := url.Parse(c.Server)
-	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
-		return ServerInfo{}, fmt.Errorf("server address %q is not an http or https URL", c.Server)
-	}
-	endpoint := strings.TrimRight(base.String(), "/") + ServerInfoPath
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return ServerInfo{}, err
-	}
-	req.Header.Set("Accept", "application/json")
-	if c.UserAgent != "" {
-		req.Header.Set("User-Agent", c.UserAgent)
-	}
-	client := c.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return ServerInfo{}, fmt.Errorf("reach the server at %s: %w", c.Server, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return ServerInfo{}, fmt.Errorf("the server at %s does not describe itself at %s: it is not a toolrack server, or it predates this command", c.Server, ServerInfoPath)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return ServerInfo{}, fmt.Errorf("the server at %s answered %s", c.Server, resp.Status)
-	}
 	var info ServerInfo
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxInfoBytes)).Decode(&info); err != nil {
-		return ServerInfo{}, fmt.Errorf("the server at %s sent a description this CLI cannot read: %w", c.Server, err)
-	}
-	if info.Name != "toolrack" {
+	status, err := c.call(ctx, http.MethodGet, ServerInfoPath, nil, false, &info, http.StatusOK)
+	switch {
+	case status == http.StatusNotFound:
+		return ServerInfo{}, fmt.Errorf("the server at %s does not describe itself at %s: it is not a toolrack server, or it predates this command", c.Server, ServerInfoPath)
+	case err != nil:
+		return ServerInfo{}, err
+	case info.Name != "toolrack":
 		return ServerInfo{}, fmt.Errorf("the server at %s is not a toolrack server", c.Server)
 	}
 	return info, nil
@@ -222,8 +230,14 @@ func (c *Client) Require(ctx context.Context, capability string) error {
 	}
 }
 
-// maxMCPAnswer bounds one MCP answer from the server.
-const maxMCPAnswer = 64 << 20
+// maxMCPAnswer bounds one MCP answer from the server: the largest answer an
+// upstream server may give, with room for the server writing it out again.
+const maxMCPAnswer = 2 * gateway.MaxResponse
+
+// MCPTimeout is how long the client waits for one MCP answer. It is longer
+// than the server allows any request (server.RequestTimeout), so the
+// server's own answer about a slow tool arrives before the client gives up.
+const MCPTimeout = 90 * time.Second
 
 // ProtocolVersionHeader carries the MCP version a client and the server
 // agreed on.
@@ -234,42 +248,30 @@ const ProtocolVersionHeader = "Mcp-Protocol-Version"
 // that expects no answer gets status 202 and no body. version is the MCP
 // version agreed on, once there is one.
 func (c *Client) MCP(ctx context.Context, message []byte, version string) (int, []byte, error) {
-	endpoint, err := c.endpoint(MCPPath)
-	if err != nil {
-		return 0, nil, err
-	}
-	if c.Token == "" {
-		return 0, nil, ErrNotSignedIn
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(message))
-	if err != nil {
-		return 0, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	if c.UserAgent != "" {
-		req.Header.Set("User-Agent", c.UserAgent)
+	rq := request{
+		method: http.MethodPost, path: MCPPath,
+		body: bytes.NewReader(message), contentType: "application/json",
+		accept: "application/json, text/event-stream",
+		header: http.Header{}, auth: true, timeout: MCPTimeout,
 	}
 	if version != "" {
-		req.Header.Set(ProtocolVersionHeader, version)
+		rq.header.Set(ProtocolVersionHeader, version)
 	}
-	client := c.HTTP
-	if client == nil {
-		// A tool call may take as long as the server lets it.
-		client = &http.Client{Timeout: 90 * time.Second}
+	resp, err := c.send(ctx, rq)
+	if errors.Is(err, ErrNotSignedIn) {
+		return http.StatusUnauthorized, nil, err
 	}
-	resp, err := client.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("reach the server at %s: %w", c.Server, err)
+		return 0, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusUnauthorized {
-		return resp.StatusCode, nil, ErrNotSignedIn
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMCPAnswer))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMCPAnswer+1))
 	if err != nil {
 		return resp.StatusCode, nil, fmt.Errorf("read the answer from %s: %w", c.Server, err)
+	}
+	if len(body) > maxMCPAnswer {
+		// Part of an answer is not JSON an agent can read.
+		return resp.StatusCode, nil, fmt.Errorf("the answer from %s is too large", c.Server)
 	}
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		body = nil

@@ -1,0 +1,213 @@
+package gateway
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/jlrickert/toolrack/internal/netguard"
+)
+
+// Connection is a source of tools that one user owns.
+type Connection struct {
+	ID      int64
+	UserID  int64
+	Name    string
+	Address string
+	// AuthKind is how the credential is sent, and AuthHeader the header's
+	// name when AuthKind is AuthHeader. The credential itself is not here.
+	AuthKind, AuthHeader string
+	// HasCredential reports whether one is stored.
+	HasCredential bool
+	// ListedAt is when the tools were last listed, or nil. ListFailed says
+	// that attempt did not work.
+	ListedAt   *time.Time
+	ListFailed bool
+	// Tools counts the tools the server offers; Direct, those of them an
+	// agent sees (Tool.Offered); Changed, those held until their owner
+	// accepts a new definition.
+	Tools, Direct, Changed int
+}
+
+// NewConnection describes a connection to add.
+type NewConnection struct {
+	Name, Address string
+	// Credential is how to sign in to the server. The zero value means the
+	// server needs none.
+	Credential Credential
+}
+
+// canUse is the one place that says which connections a user may use: the
+// ones they own. It is a condition on toolrack.connections aliased c, with
+// the user as parameter $1.
+const canUse = `c.user_id = $1`
+
+// selectConnections reads connections, aliased c, with their tools counted.
+const selectConnections = `SELECT c.id, c.user_id, c.name, c.address, c.auth_kind, c.auth_header,
+		c.credential IS NOT NULL, c.listed_at, c.list_failed, n.tools, n.direct, n.changed
+	FROM toolrack.connections c
+	CROSS JOIN LATERAL (SELECT
+			count(*) FILTER (WHERE ` + sqlPresent + `) AS tools,
+			count(*) FILTER (WHERE ` + sqlOffered + `) AS direct,
+			count(*) FILTER (WHERE ` + sqlChanged + `) AS changed
+		FROM toolrack.tools t WHERE t.connection_id = c.id) n`
+
+func scanConnection(row pgx.CollectableRow) (Connection, error) {
+	var c Connection
+	err := row.Scan(&c.ID, &c.UserID, &c.Name, &c.Address, &c.AuthKind, &c.AuthHeader,
+		&c.HasCredential, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Changed)
+	return c, err
+}
+
+// Connections lists a user's connections by name.
+func (s *Service) Connections(ctx context.Context, userID int64) ([]Connection, error) {
+	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` ORDER BY c.name`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: list connections: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, scanConnection)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: list connections: %w", err)
+	}
+	return out, nil
+}
+
+// Connection returns one of a user's connections, or ErrNotFound.
+func (s *Service) Connection(ctx context.Context, userID, connectionID int64) (Connection, error) {
+	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` AND c.id = $2`, userID, connectionID)
+	if err != nil {
+		return Connection{}, fmt.Errorf("gateway: read connection %d: %w", connectionID, err)
+	}
+	c, err := pgx.CollectExactlyOneRow(rows, scanConnection)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Connection{}, ErrNotFound
+	}
+	if err != nil {
+		return Connection{}, fmt.Errorf("gateway: read connection %d: %w", connectionID, err)
+	}
+	return c, nil
+}
+
+var connectionName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// checkName reports whether name can be a connection's name.
+func checkName(name string) error {
+	switch {
+	case !connectionName.MatchString(name) || len(name) > maxNameLen:
+		return UserError(fmt.Sprintf("A connection's name is lower-case letters and digits, in groups joined by single hyphens, at most %d characters.", maxNameLen))
+	case name == ReservedName:
+		return UserError("That name is kept for toolrack's own tools. Choose another.")
+	}
+	return nil
+}
+
+// checkAddress reports whether address can be a connection's, in words for
+// the person who typed it.
+func checkAddress(address string) error {
+	if len(address) > maxAddressLen {
+		return UserError("The address is too long.")
+	}
+	_, err := netguard.CheckURL(address)
+	var problem netguard.URLProblem
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &problem) && problem == netguard.HasUserinfo:
+		return UserError("The address must not contain a username or password; enter the credential in its own field.")
+	case errors.As(err, &problem) && problem == netguard.HasFragment:
+		return UserError("The address must not contain a fragment (the part after #).")
+	}
+	return UserError("The address must be an http or https URL, such as https://mcp.example.com/mcp.")
+}
+
+// CreateConnection adds a connection for a user. It does not reach the
+// server; call Refresh to list its tools.
+func (s *Service) CreateConnection(ctx context.Context, userID int64, n NewConnection) (Connection, error) {
+	n.Name = strings.TrimSpace(n.Name)
+	n.Address = strings.TrimSpace(n.Address)
+	if err := checkName(n.Name); err != nil {
+		return Connection{}, err
+	}
+	if err := checkAddress(n.Address); err != nil {
+		return Connection{}, err
+	}
+	cred, err := s.checkCredential(n.Credential, n.Address)
+	if err != nil {
+		return Connection{}, err
+	}
+	id, err := s.insertConnection(ctx, userID, n.Name, n.Address, cred)
+	if err != nil {
+		return Connection{}, err
+	}
+	return s.Connection(ctx, userID, id)
+}
+
+// insertConnection stores a checked connection and its sealed credential,
+// and returns its id. It holds a user to MaxConnections.
+func (s *Service) insertConnection(ctx context.Context, userID int64, name, address string, cred Credential) (int64, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("gateway: add a connection: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Serialize a user's additions, so the limit holds.
+	var count int
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM toolrack.users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+		return 0, fmt.Errorf("gateway: add a connection: %w", err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM toolrack.connections WHERE user_id = $1`, userID).Scan(&count); err != nil {
+		return 0, fmt.Errorf("gateway: add a connection: %w", err)
+	}
+	if count >= MaxConnections {
+		return 0, UserError(fmt.Sprintf("You have %d connections, which is the most one person can have. Remove one first.", MaxConnections))
+	}
+
+	var id int64
+	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (user_id, name, kind, address, auth_kind, auth_header)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, userID, name, kindRemote, address, cred.Kind, cred.Header).Scan(&id)
+	if isUnique(err) {
+		return 0, UserError("You already have a connection with that name. Choose another.")
+	}
+	if err != nil {
+		return 0, fmt.Errorf("gateway: add a connection: %w", err)
+	}
+	if cred.Value != "" {
+		// The sealed value is bound to the row, so it needs the row's id.
+		sealed, keyID, err := s.box.Seal(cred.Value, binding(id, userID))
+		if err != nil {
+			return 0, fmt.Errorf("gateway: seal the credential of connection %d: %w", id, err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE toolrack.connections SET credential = $2, key_id = $3 WHERE id = $1`, id, sealed, keyID); err != nil {
+			return 0, fmt.Errorf("gateway: add a connection: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("gateway: add a connection: %w", err)
+	}
+	return id, nil
+}
+
+// RemoveConnection deletes a connection and its tools.
+func (s *Service) RemoveConnection(ctx context.Context, userID, connectionID int64) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM toolrack.connections c WHERE `+canUse+` AND c.id = $2`, userID, connectionID)
+	if err != nil {
+		return fmt.Errorf("gateway: remove connection %d: %w", connectionID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	s.drop(connectionID)
+	return nil
+}
+
+func isUnique(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505"
+}

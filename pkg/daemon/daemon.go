@@ -184,7 +184,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				cfg.Listen = addr
 			}
 			if cfg.DatabaseURL.Empty() {
-				return fmt.Errorf("set %s (or %s_FILE): toolrackd needs a PostgreSQL database", config.EnvDatabaseURL, config.EnvDatabaseURL)
+				return fmt.Errorf("%w: toolrackd needs a PostgreSQL database", errNoDatabase())
 			}
 			sets, err := migrationSets(exts)
 			if err != nil {
@@ -224,7 +224,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				return err
 			}
 			if !box.HasKey() {
-				log.Warn("connections cannot store credentials: set " + config.EnvSecretKey + " (or its _FILE form) to 32 random bytes in base64")
+				log.Warn("connections cannot store credentials: set " + config.EnvSecretKey + " (or its _FILE form) to " + keyAdvice)
 			}
 			tools := gateway.New(pool, gateway.Options{
 				Box: box, Guard: netguard.Guard{Allow: cfg.UpstreamAllow},
