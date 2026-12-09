@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,6 +28,117 @@ type Client struct {
 	HTTP *http.Client
 	// UserAgent is sent with each request when set.
 	UserAgent string
+	// Token is the access token sent with requests that act as a user. It
+	// is never sent when reading the server's description.
+	Token string
+}
+
+// ErrNotSignedIn means the server refused a request for lack of a valid
+// access token.
+var ErrNotSignedIn = errors.New("not signed in")
+
+// endpoint returns the address of path on the server.
+func (c *Client) endpoint(path string) (string, error) {
+	base, err := url.Parse(c.Server)
+	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
+		return "", fmt.Errorf("server address %q is not an http or https URL", c.Server)
+	}
+	return strings.TrimRight(base.String(), "/") + path, nil
+}
+
+func (c *Client) http() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return &http.Client{Timeout: 10 * time.Second}
+}
+
+// call makes one request and decodes a JSON answer into out, when out is
+// not nil and the status is one of ok. It returns the status. form, when
+// not nil, is posted; auth sends the access token.
+func (c *Client) call(ctx context.Context, method, path string, form url.Values, auth bool, out any, ok ...int) (int, error) {
+	endpoint, err := c.endpoint(path)
+	if err != nil {
+		return 0, err
+	}
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Accept", "application/json")
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if c.UserAgent != "" {
+		req.Header.Set("User-Agent", c.UserAgent)
+	}
+	if auth {
+		if c.Token == "" {
+			return 0, ErrNotSignedIn
+		}
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("reach the server at %s: %w", c.Server, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if auth && resp.StatusCode == http.StatusUnauthorized {
+		return resp.StatusCode, ErrNotSignedIn
+	}
+	if out != nil && slices.Contains(ok, resp.StatusCode) {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, maxInfoBytes)).Decode(out); err != nil {
+			return resp.StatusCode, fmt.Errorf("the server at %s sent an answer this CLI cannot read: %w", c.Server, err)
+		}
+		return resp.StatusCode, nil
+	}
+	if !slices.Contains(ok, resp.StatusCode) {
+		return resp.StatusCode, fmt.Errorf("the server at %s answered %s", c.Server, resp.Status)
+	}
+	return resp.StatusCode, nil
+}
+
+// Whoami asks the server who the access token belongs to.
+func (c *Client) Whoami(ctx context.Context) (Whoami, error) {
+	var who Whoami
+	_, err := c.call(ctx, http.MethodGet, WhoamiPath, nil, true, &who, http.StatusOK)
+	return who, err
+}
+
+// RevokeToken ends the access token this client presents.
+func (c *Client) RevokeToken(ctx context.Context) error {
+	_, err := c.call(ctx, http.MethodDelete, TokenPath, nil, true, nil, http.StatusNoContent)
+	return err
+}
+
+// StartDevice begins a sign-in that a person approves in a browser.
+// clientName is what to call this machine on the approval page.
+func (c *Client) StartDevice(ctx context.Context, clientName string) (DeviceAuthorization, error) {
+	var start DeviceAuthorization
+	_, err := c.call(ctx, http.MethodPost, DeviceAuthorizationPath, url.Values{"client_name": {clientName}}, false, &start, http.StatusOK)
+	if err == nil && (start.DeviceCode == "" || start.UserCode == "" || start.VerificationURI == "") {
+		err = fmt.Errorf("the server at %s sent an incomplete answer", c.Server)
+	}
+	return start, err
+}
+
+// PollDevice asks once whether a sign-in was approved. It returns the
+// access token, or the answer's error code ("authorization_pending",
+// "slow_down", "access_denied", "expired_token") with an empty token.
+func (c *Client) PollDevice(ctx context.Context, deviceCode string) (token, code string, err error) {
+	var answer DeviceToken
+	form := url.Values{"grant_type": {DeviceGrantType}, "device_code": {deviceCode}}
+	if _, err := c.call(ctx, http.MethodPost, DeviceTokenPath, form, false, &answer, http.StatusOK, http.StatusBadRequest); err != nil {
+		return "", "", err
+	}
+	if answer.AccessToken == "" && answer.Error == "" {
+		return "", "", fmt.Errorf("the server at %s sent an incomplete answer", c.Server)
+	}
+	return answer.AccessToken, answer.Error, nil
 }
 
 // Info fetches the server's description.

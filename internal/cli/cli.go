@@ -9,6 +9,8 @@ package cli
 import (
 	"io"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -45,6 +47,9 @@ type Options struct {
 	// GOOS and GOARCH select the release build to install. Empty means the
 	// ones this binary was built for.
 	GOOS, GOARCH string
+	// PollInterval overrides how often `login` asks whether the sign-in was
+	// approved. Zero means what the server says.
+	PollInterval time.Duration
 }
 
 // app is what the commands share.
@@ -83,7 +88,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 
 	versionCmd := boot.VersionCmd("toolrack", version)
 	versionCmd.Annotations = map[string]string{quietAnnotation: "true"}
-	root.AddCommand(a.mcpCmd(), a.serverCmd(), a.updateCmd(), versionCmd)
+	root.AddCommand(a.mcpCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.updateCmd(), versionCmd)
 	return root
 }
 
@@ -93,7 +98,8 @@ func (a *app) client() *api.Client {
 	if server == "" {
 		server = toolkit.GetDefault(a.rt.Env(), EnvServer, api.DefaultServer)
 	}
-	return &api.Client{Server: server, UserAgent: a.userAgent()}
+	server = strings.TrimRight(server, "/")
+	return &api.Client{Server: server, UserAgent: a.userAgent(), Token: a.token(server)}
 }
 
 func (a *app) userAgent() string { return "toolrack/" + a.version }
