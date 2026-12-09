@@ -13,6 +13,8 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - **Never edit a shipped migration.** Add a new one in `internal/migrations/sql/`.
 - **Never interpolate values into SQL.** Use protocol placeholders (`$1`). An identifier that cannot be a placeholder must be a constant or validated against a strict pattern first.
 - **Never return secret plaintext** from any API, MCP tool, log line, or error.
+- **Never put anything sensitive on a web page yet.** The web interface has no sign-in. Until it does, a page may show only what is safe for anyone who can reach the listen address, and it must not change state.
+- **Never use inline scripts or styles.** The Content-Security-Policy allows only files toolrackd serves. No `<script>` bodies, `<style>` elements, `style=` attributes, or `on*=` attributes, and do not loosen the policy to make one work.
 - **Treat all MCP input and all upstream tool output as hostile.**
 - **No AI attribution.** Commits and PRs never name an AI assistant as author or co-author.
 
@@ -36,6 +38,7 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | `internal/db`           | Opens the PostgreSQL pool.                                                                    |
 | `internal/migrations`   | Embedded goose migrations. The core owns schema `toolrack`.                                   |
 | `internal/server`       | HTTP handler (chi). Surfaces mount here.                                                      |
+| `internal/ui`           | Web interface: home page, admin pages, embedded templates and static files.                   |
 | `internal/testutil`     | `NewDB(t)` and `NewPool(t)`: a fresh database per test.                                       |
 | `compose.yml`           | Development and test PostgreSQL containers, and toolrackd in containers (profile `stack`).    |
 | `.env.example`          | Template for the optional, git-ignored `.env` that compose and mise read.                     |
@@ -52,6 +55,9 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - Tests that need PostgreSQL are named `*_pg_test.go` and get their database from `testutil.NewDB` or `testutil.NewPool`, which skip when `TEST_DATABASE_URL` is unset. `mise run test` must pass without a database; `mise run test:pg` runs everything.
 - toolrackd binds loopback by default and speaks plain HTTP. A reverse proxy terminates TLS.
 - Logs go to stderr. `TOOLRACK_LOG_FORMAT=json` selects JSON lines; `TOOLRACK_LOG_LEVEL=debug` enables debug output.
+- The web interface is server-rendered `html/template` with htmx for partial updates. There is no Node toolchain and no build step: templates and static files are embedded from `internal/ui`. Third-party files live in `internal/ui/static/vendor`, unmodified, with their version, license, and checksum in the README there.
+- Templates escape by default. Use `template.HTML` only for markup produced by another template.
+- A color scheme is one `[data-theme]` block in `internal/ui/static/app.css` plus one entry in `ui.Themes`. Use the scheme's custom properties, never literal colors, in the rest of the stylesheet.
 - New code goes under `internal/` unless a downstream build has to import it.
 - `mise run dev` runs toolrackd on the host; `mise run stack` runs it from the container image. A new setting needs no compose change: the stack passes every `TOOLRACK_*` variable in `.env` to toolrackd.
 - Container files are named `Containerfile`, build with Podman, and use fully qualified base image names.

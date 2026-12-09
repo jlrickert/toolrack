@@ -2,7 +2,8 @@
 //
 // It is one of toolrack's two extension points (the other is pkg/client). A
 // downstream build calls Main with its own extensions to produce a toolrackd
-// that carries extra database migrations, HTTP routes, and commands:
+// that carries extra database migrations, HTTP routes, admin pages, and
+// commands:
 //
 //	func main() { os.Exit(daemon.Main(version, myExtension{})) }
 //
@@ -30,6 +31,7 @@ import (
 	"github.com/jlrickert/toolrack/internal/db"
 	"github.com/jlrickert/toolrack/internal/migrations"
 	"github.com/jlrickert/toolrack/internal/server"
+	"github.com/jlrickert/toolrack/internal/ui"
 )
 
 // Extension adds behavior to toolrackd at build time.
@@ -63,6 +65,8 @@ type Env struct {
 	DB *pgxpool.Pool
 	// Logger is toolrackd's logger, tagged with the extension's name.
 	Logger *slog.Logger
+	// Admin adds the extension's pages to the admin interface at /admin.
+	Admin *Admin
 }
 
 // Main runs toolrackd with the given extensions and returns the process exit code.
@@ -87,7 +91,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, exts ...Extension) *cobra.C
 	root.SetOut(streams.Out)
 	root.SetErr(streams.Err)
 
-	root.AddCommand(serveCmd(rt, exts), migrateCmd(rt, exts), boot.VersionCmd("toolrackd", version))
+	root.AddCommand(serveCmd(rt, version, exts), migrateCmd(rt, exts), boot.VersionCmd("toolrackd", version))
 	for _, ext := range exts {
 		root.AddCommand(ext.Commands(rt)...)
 	}
@@ -131,7 +135,7 @@ func migrationSets(exts []Extension) ([]migrations.Set, error) {
 	return sets, nil
 }
 
-func serveCmd(rt *toolkit.Runtime, exts []Extension) *cobra.Command {
+func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Command {
 	var addr string
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -170,16 +174,35 @@ func serveCmd(rt *toolkit.Runtime, exts []Extension) *cobra.Command {
 				return fmt.Errorf("the database schema is out of date (pending: %s): run `toolrackd migrate up`", strings.Join(pending, ", "))
 			}
 
-			mounts := make([]func(chi.Router), 0, len(exts))
+			mounts := make([]func(chi.Router), 0, len(exts)+1)
 			names := make([]string, 0, len(exts))
+			admin := &adminRegistry{}
 			for _, ext := range exts {
-				env := Env{DB: pool, Logger: log.With("extension", ext.Name())}
+				env := Env{
+					DB:     pool,
+					Logger: log.With("extension", ext.Name()),
+					Admin:  &Admin{ext: ext.Name(), reg: admin},
+				}
 				if err := ext.Init(ctx, env); err != nil {
 					return fmt.Errorf("extension %s: init: %w", ext.Name(), err)
 				}
 				mounts = append(mounts, ext.Routes)
 				names = append(names, ext.Name())
 			}
+			admin.sealed = true
+
+			// The web interface mounts first; extension routes follow.
+			mounts = append([]func(chi.Router){ui.Mount(ui.Options{
+				Version:    version,
+				Extensions: names,
+				Pages:      admin.pages,
+				Ready:      pool.Ping,
+				Migrations: func(ctx context.Context) ([]migrations.SetStatus, error) {
+					return migrations.Status(ctx, pool, sets...)
+				},
+				Logger: log,
+				Clock:  rt.Clock(),
+			})}, mounts...)
 
 			srv := &http.Server{
 				Handler:           server.New(server.Options{Logger: log, Ready: pool.Ping, Mounts: mounts}),

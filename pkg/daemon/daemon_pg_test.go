@@ -126,6 +126,25 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, "fake route: 0 things", body)
 
+	// The web interface: home, the admin status page, and the extension's page.
+	code, body = get("/")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, body, `href="/admin"`)
+
+	code, body = get("/admin")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, body, "<td>test</td>")
+	require.Contains(t, body, `<a href="/admin/ext/fake/things">Fake things</a>`)
+	require.Contains(t, body, `<span class="state ok">current</span>`)
+
+	code, body = get("/admin/ext/fake/things")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, body, "<p>fake page body</p>")
+	require.Contains(t, body, `aria-current="page">Fake things</a>`)
+
+	require.Error(t, ext.env.Admin.AddPage(daemon.AdminPage{Path: "late", Title: "Late", Body: nil}),
+		"pages cannot be added once serve is running")
+
 	cancel()
 	select {
 	case err := <-done:

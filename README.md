@@ -8,7 +8,7 @@ Toolrack is a multi-user gateway for MCP servers. Agents connect to toolrack ins
 - **Raise when needed.** Direct access can be granted temporarily.
 - **Built for teams.** Roles, policies, and groups govern access. Integration with an OpenID Connect provider such as Keycloak, and with OpenBao for secrets, is optional.
 
-> **Status:** early scaffold. The binaries start and the daemon connects to its database. Nothing above is built yet.
+> **Status:** early scaffold. The binaries start, and the daemon connects to its database and serves a status page. Nothing above is built yet.
 
 ## Binaries
 
@@ -35,6 +35,8 @@ mise run stack        # the same as dev, with toolrackd in a container too
 mise run stack:logs   # follow the containerized toolrackd's logs
 mise run stack:down   # stop every container; the database volume is kept
 ```
+
+Either way, open `http://127.0.0.1:8080` for the [web interface](docs/web-interface.md).
 
 `mise run dev` runs toolrackd on your machine with `go run`. `mise run stack` builds the container image and runs the migrations and toolrackd in containers next to PostgreSQL. Both use the same development database and the same port, so run one at a time.
 

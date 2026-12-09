@@ -1,7 +1,8 @@
 // Package server builds toolrackd's HTTP handler.
 //
-// Today it serves only liveness (/healthz) and readiness (/readyz). The
-// gateway's surfaces mount here as they are built.
+// It serves liveness (/healthz) and readiness (/readyz) itself. Everything
+// else, starting with the web interface in internal/ui, arrives through
+// Options.Mounts.
 package server
 
 import (
