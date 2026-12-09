@@ -84,3 +84,11 @@ run = "podman compose --profile test --profile stack down"
 [tasks.image]
 description = "Build the container image with Podman"
 run = "podman build --file Containerfile --tag localhost/toolrack:dev ."
+
+[tasks."release:keygen"]
+description = "Create the release signing key: writes the public half to internal/update/release.pub and prints the private half once"
+run = "go run ./scripts/releasekey keygen"
+
+[tasks."release:snapshot"]
+description = "Build a local snapshot release into ./dist, signed with a throwaway key"
+run = 'RELEASE_SIGNING_KEY="$(go run ./scripts/releasekey keygen -private-only)" HOMEBREW_TAP_GITHUB_TOKEN=unused goreleaser release --snapshot --clean'

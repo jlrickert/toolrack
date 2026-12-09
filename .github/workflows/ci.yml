@@ -58,3 +58,26 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose --profile stack down --volumes
+
+  release-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Make a throwaway signing key
+        run: echo "RELEASE_SIGNING_KEY=$(go run ./scripts/releasekey keygen -private-only)" >> "$GITHUB_ENV"
+      - name: Build a snapshot release
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean
+        env:
+          # Nothing is published from a snapshot; the template only needs a value.
+          HOMEBREW_TAP_GITHUB_TOKEN: unused
+      - name: Check that the snapshot is signed
+        run: test -s dist/checksums.txt.sig

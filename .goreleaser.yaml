@@ -29,5 +29,39 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# `toolrack update` installs a release only when checksums.txt carries a
+# signature from the key in internal/update/release.pub. A snapshot build is
+# signed with whatever key it is given, so it can be tried without the real one.
+signs:
+  - id: checksums
+    artifacts: checksum
+    cmd: go
+    args:
+      - run
+      - ./scripts/releasekey
+      - sign
+      - "-match-embedded={{ not .IsSnapshot }}"
+      - "${artifact}"
+      - "${signature}"
+    signature: "${artifact}.sig"
+
+brews:
+  - ids: [toolrack]
+    name: toolrack
+    repository:
+      owner: jlrickert
+      name: homebrew-formulae
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Formula
+    homepage: "https://github.com/jlrickert/toolrack"
+    description: "Multi-user MCP gateway with direct and draft tool access"
+    license: "Apache-2.0"
+    install: |
+      bin.install "toolrack"
+      bin.install "toolrackd"
+      generate_completions_from_executable(bin/"toolrack", "completion")
+    test: |
+      system "#{bin}/toolrack", "--version"
+
 changelog:
   disable: true
