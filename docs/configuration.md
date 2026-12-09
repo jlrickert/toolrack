@@ -12,6 +12,14 @@
 
 `toolrackd` speaks plain HTTP. Put a reverse proxy in front of it to terminate TLS.
 
+The `toolrack` command-line tool reads these:
+
+| Variable                   | Default                 | Meaning                                                                       |
+| -------------------------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `TOOLRACK_SERVER`          | `http://127.0.0.1:8080` | Address of the server `toolrack` talks to. `--server` overrides it.           |
+| `TOOLRACK_NO_UPDATE_CHECK` | unset                   | Set to anything to stop `toolrack` from mentioning newer releases.            |
+| `TOOLRACK_RELEASES_URL`    | the releases page       | A mirror for `toolrack update`. See [Installing and updating](installing.md). |
+
 ## Database
 
 `toolrackd` stores its state in PostgreSQL and does not start without it.
@@ -78,3 +86,7 @@ To change the defaults, copy `.env.example` to `.env` and edit it. Compose reads
 | -------------- | --------------------------------------------------------------------------------------------------- |
 | `GET /healthz` | Liveness. Returns `200` when the process is serving HTTP. It does not touch the database.           |
 | `GET /readyz`  | Readiness. Returns `200` when the database answers and `503` when it does not. The cause is logged. |
+
+## Server description
+
+`GET /api/v1/server` returns the server's version, its extensions, and the capabilities it offers, as JSON. `toolrack server info` prints it. It needs no sign-in and holds nothing the status page does not show. See [which versions work together](installing.md#which-versions-work-together).
