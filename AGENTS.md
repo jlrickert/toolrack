@@ -18,7 +18,8 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - **Never return secret plaintext** from any API, MCP tool, log line, or error.
 - **Never serve an admin page without `auth.RequireAdmin`.** Everything under `/admin` is for administrators, extension pages included. A page for any signed-in user sits behind `auth.RequireUser`. Only the home page, sign-in, the health endpoints, `/api/v1/server`, and `/static` answer anyone.
 - **Never change state on a GET.** A change is a POST from a form that carries the session's CSRF token (the hidden `csrf` field; htmx sends the `X-CSRF-Token` header by itself). Do not exempt a route from the token or from the cross-origin check.
-- **Never store a secret a client presents.** A session cookie is stored only as its SHA-256, and a password only as an Argon2id hash. Nothing reads either back.
+- **Never let an access token administer.** A request authenticated by a token is refused by `auth.RequireAdmin` and `auth.RequireSession`, whoever owns the token. Anything that changes who can do what (users, passwords, tokens, approving a sign-in, and later policies, raises, and draft approval) sits behind one of those two, never behind `auth.RequireUser` alone.
+- **Never store a secret a client presents.** A session cookie, an access token, and a device code are stored only as SHA-256, and a password only as an Argon2id hash. Nothing reads any of them back, and a new token is shown once, in the response that made it.
 - **Never let a sign-in failure say why.** An unknown username, a wrong password, and a disabled account get the same message and take about as long.
 - **Never show an error's text to a browser unless it is an `auth.UserError` or `*auth.PasswordError`.** Those are written for the person; everything else goes to the log and the page says "internal error".
 - **Never remove the last administrator.** Changes to the administrator grant or the disabled state go through `auth.Service`, which keeps one enabled administrator.
@@ -40,9 +41,9 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | `cmd/toolrackd`         | Daemon entrypoint. A few lines that call `pkg/daemon`.                                        |
 | `cmd/toolrack`          | CLI and stdio MCP server entrypoint. A few lines that call `internal/cli`.                    |
 | `pkg/daemon`            | Assembles toolrackd: root command, `serve`, `migrate`, `user`, the `Extension` interface. Public API. |
-| `internal/cli`          | Assembles the CLI: root command, `mcp`, `server`, `update`, and the update notice.            |
-| `internal/api`          | The server description at `/api/v1/server`, its client, and the capability rules.             |
-| `internal/auth`         | Accounts, passwords, browser sessions, and the middleware that says who a request is from.    |
+| `internal/cli`          | Assembles the CLI: root command, `mcp`, `server`, `login`, `logout`, `whoami`, `update`, and the update notice. |
+| `internal/api`          | The HTTP API the CLI uses: server description, whoami, CLI sign-in; its client; capability rules. |
+| `internal/auth`         | Accounts, passwords, sessions, access tokens, CLI sign-in, and the middleware that says who a request is from. |
 | `internal/update`       | Finds, verifies, and installs releases for `toolrack update`. Holds the release public key.   |
 | `internal/boot`         | Process setup both binaries share: runtime, logger, signals.                                  |
 | `internal/config`       | Environment configuration (`TOOLRACK_*`).                                                     |
