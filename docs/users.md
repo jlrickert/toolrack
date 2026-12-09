@@ -44,7 +44,7 @@ After five failed sign-ins for one username from one address within ten minutes,
 
 `/account` shows your username and role, lets you change your password, and lists the browsers you are signed in on. From there you can sign out all the others.
 
-A session lasts 14 days from its last use.
+A session lasts 14 days from its last use, and at most 30 days in all. After that you sign in again.
 
 ## Managing users
 
@@ -90,4 +90,4 @@ Set `TOOLRACK_BASE_URL` to the address people use, such as `https://mcp.example.
 Two things to know about the proxy:
 
 - It must pass the `Host` header through unchanged. toolrack refuses a form posted from another site by comparing the browser's `Origin` with `Host`.
-- toolrack counts failed sign-ins by the address of the connection it receives, which behind a proxy is the proxy's. The limit then applies per username, not per client. Rate-limit `/login` at the proxy as well if you expose toolrack to the internet.
+- Set `TOOLRACK_TRUSTED_PROXIES` to the proxy's address, or to a range such as `198.51.100.0/24`; separate several with commas. toolrack counts failed sign-ins per username and client address. Without this setting every client appears to come from the proxy, and a few wrong passwords for a username lock that username out for everyone. With it, toolrack takes the client's address from the `X-Forwarded-For` header, and only when the connection comes from a listed address. The proxy must set that header itself, or append to it; most do by default.

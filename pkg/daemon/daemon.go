@@ -205,12 +205,16 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				return fmt.Errorf("the database schema is out of date (pending: %s): run `toolrackd migrate up`", strings.Join(pending, ", "))
 			}
 
-			accounts, err := auth.New(pool, auth.Options{BaseURL: cfg.BaseURL, Clock: rt.Clock(), Logger: log})
+			accounts, err := auth.New(pool, auth.Options{BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies, Clock: rt.Clock(), Logger: log})
 			if err != nil {
 				return err
 			}
 			if err := bootstrapAdmin(ctx, accounts, cfg, log); err != nil {
 				return err
+			}
+			if strings.HasPrefix(cfg.BaseURL, "https://") && len(cfg.TrustedProxies) == 0 {
+				log.Warn("failed sign-ins are counted by the address of the connection, which behind a reverse proxy is the proxy's: set " +
+					config.EnvTrustedProxies + " to the proxy's address")
 			}
 
 			mounts := make([]func(chi.Router), 0, len(exts)+2)

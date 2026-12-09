@@ -33,19 +33,21 @@ func userCmd(rt *toolkit.Runtime) *cobra.Command {
 	// run opens the database and hands fn the accounts service.
 	run := func(fn func(ctx context.Context, cmd *cobra.Command, svc *auth.Service, args []string) error) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, args []string) error {
-			cfg, err := config.Load(rt)
+			// Only the database settings: this is the way back in, so no
+			// other setting may be able to stop it.
+			cfg, err := config.LoadDatabase(rt)
 			if err != nil {
 				return err
 			}
-			if cfg.DatabaseURL.Empty() {
+			if cfg.URL.Empty() {
 				return fmt.Errorf("set %s (or %s_FILE)", config.EnvDatabaseURL, config.EnvDatabaseURL)
 			}
-			pool, err := db.Open(cmd.Context(), cfg.DatabaseURL.Reveal())
+			pool, err := db.Open(cmd.Context(), cfg.URL.Reveal())
 			if err != nil {
 				return err
 			}
 			defer pool.Close()
-			svc, err := auth.New(pool, auth.Options{BaseURL: cfg.BaseURL, Clock: rt.Clock(), Logger: rt.Logger()})
+			svc, err := auth.New(pool, auth.Options{Clock: rt.Clock(), Logger: rt.Logger()})
 			if err != nil {
 				return err
 			}

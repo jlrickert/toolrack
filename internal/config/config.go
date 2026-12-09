@@ -8,6 +8,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"strings"
 
@@ -29,6 +30,9 @@ const (
 const (
 	// EnvBaseURL is the address people reach toolrack at.
 	EnvBaseURL = "TOOLRACK_BASE_URL"
+	// EnvTrustedProxies lists the reverse proxies whose X-Forwarded-For
+	// header is believed: addresses or CIDR ranges, separated by commas.
+	EnvTrustedProxies = "TOOLRACK_TRUSTED_PROXIES"
 	// EnvBootstrapUser and EnvBootstrapPassword create the first
 	// administrator when no user exists. The password also has a _FILE form.
 	EnvBootstrapUser     = "TOOLRACK_BOOTSTRAP_ADMIN_USER"
@@ -48,6 +52,10 @@ type Config struct {
 	// BaseURL is the public address, such as https://mcp.example.com. Empty
 	// means toolrack is reached over plain http at its listen address.
 	BaseURL string
+	// TrustedProxies are the reverse proxies in front of toolrackd. Only a
+	// connection from one of them may say, in X-Forwarded-For, which client
+	// it is forwarding for.
+	TrustedProxies []netip.Prefix
 	// BootstrapUser and BootstrapPassword describe the first administrator.
 	// `serve` uses them only while no user exists.
 	BootstrapUser     string
@@ -57,16 +65,9 @@ type Config struct {
 // Load reads the configuration from rt's environment. Secret variables are
 // removed from the environment once read.
 func Load(rt *toolkit.Runtime) (*Config, error) {
-	dbURL, err := loadSecret(rt, EnvDatabaseURL)
+	database, err := LoadDatabase(rt)
 	if err != nil {
 		return nil, err
-	}
-	migrateURL, err := loadSecret(rt, EnvMigrateDatabaseURL)
-	if err != nil {
-		return nil, err
-	}
-	if migrateURL.Empty() {
-		migrateURL = dbURL
 	}
 	bootstrapPassword, err := loadSecret(rt, EnvBootstrapPassword)
 	if err != nil {
@@ -79,14 +80,66 @@ func Load(rt *toolkit.Runtime) (*Config, error) {
 			return nil, fmt.Errorf("config: %s must be an http or https address without a path, such as https://mcp.example.com", EnvBaseURL)
 		}
 	}
+	proxies, err := parseProxies(rt.Get(EnvTrustedProxies))
+	if err != nil {
+		return nil, err
+	}
 	return &Config{
 		Listen:             toolkit.GetDefault(rt.Env(), "TOOLRACK_LISTEN", DefaultListen),
-		DatabaseURL:        dbURL,
-		MigrateDatabaseURL: migrateURL,
+		DatabaseURL:        database.URL,
+		MigrateDatabaseURL: database.MigrateURL,
 		BaseURL:            baseURL,
+		TrustedProxies:     proxies,
 		BootstrapUser:      strings.TrimSpace(rt.Get(EnvBootstrapUser)),
 		BootstrapPassword:  bootstrapPassword,
 	}, nil
+}
+
+// Database is the part of the configuration that says where the database
+// is. A command that only works on the database loads this and nothing
+// else, so a mistake in a setting it does not use cannot stop it.
+type Database struct {
+	// URL is the connection toolrackd serves from; MigrateURL is the one
+	// `migrate` uses, which falls back to URL. Either is empty when unset.
+	URL, MigrateURL Secret
+}
+
+// LoadDatabase reads the database settings from rt's environment and
+// removes them from it.
+func LoadDatabase(rt *toolkit.Runtime) (Database, error) {
+	dbURL, err := loadSecret(rt, EnvDatabaseURL)
+	if err != nil {
+		return Database{}, err
+	}
+	migrateURL, err := loadSecret(rt, EnvMigrateDatabaseURL)
+	if err != nil {
+		return Database{}, err
+	}
+	if migrateURL.Empty() {
+		migrateURL = dbURL
+	}
+	return Database{URL: dbURL, MigrateURL: migrateURL}, nil
+}
+
+// parseProxies reads a comma-separated list of addresses and CIDR ranges.
+func parseProxies(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, item := range strings.Split(list, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if addr, err := netip.ParseAddr(item); err == nil {
+			out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
+			continue
+		}
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil {
+			return nil, fmt.Errorf("config: %s: %q is not an address or a CIDR range such as 198.51.100.0/24", EnvTrustedProxies, item)
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
 }
 
 // loadSecret reads the secret called name. The file named by name_FILE wins;

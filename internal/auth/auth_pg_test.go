@@ -295,6 +295,18 @@ func TestSessionsExpireSlideAndEnd(t *testing.T) {
 	e.Clock.Advance(15 * 24 * time.Hour)
 	require.Equal(t, "hello stranger", b.get("/open").Body.String())
 
+	// Use does not keep a session alive for ever: thirty days after it was
+	// opened it ends, though it was used two days before.
+	b = signIn(t, e, "ada")
+	for range 3 {
+		e.Clock.Advance(9 * 24 * time.Hour)
+		require.Equal(t, "hello ada", b.get("/open").Body.String())
+	}
+	e.Clock.Advance(2 * 24 * time.Hour)
+	require.Equal(t, "hello ada", b.get("/open").Body.String())
+	e.Clock.Advance(2 * 24 * time.Hour)
+	require.Equal(t, "hello stranger", b.get("/open").Body.String())
+
 	// Disabling a user signs them out at once.
 	b = signIn(t, e, "ada")
 	require.Equal(t, "hello ada", b.get("/open").Body.String())

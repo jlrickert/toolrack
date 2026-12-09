@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -100,15 +101,44 @@ func (s *Service) ClearSessionCookie(w http.ResponseWriter) {
 	})
 }
 
-// RemoteAddr returns the client's address without the port, for throttling.
-// It is the address of the connection. toolrackd does not trust forwarding
-// headers, which any client can set.
-func RemoteAddr(r *http.Request) string {
+// ClientAddr returns the client's address without the port, for throttling.
+//
+// It is the address of the connection, unless that is a trusted proxy. A
+// trusted proxy's X-Forwarded-For header is then read from the right, past
+// any further trusted proxies, to the first address that is not one: the
+// client as the outermost trusted proxy saw it. Anything left of that came
+// from the client and is not believed. A header from a connection that is
+// not a trusted proxy is ignored, since any client can send one.
+func (s *Service) ClientAddr(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if peer, err := netip.ParseAddr(host); err != nil || !s.trustedProxy(peer) {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		if !s.trustedProxy(hop) {
+			return hop.Unmap().String()
+		}
 	}
 	return host
+}
+
+// trustedProxy reports whether addr is one of the configured proxies.
+func (s *Service) trustedProxy(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	for _, p := range s.trusted {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // safeMethod reports whether a request method must not change state.

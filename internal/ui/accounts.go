@@ -108,7 +108,7 @@ func (h *handler) postLogin(w http.ResponseWriter, r *http.Request) {
 	username := r.PostFormValue("username")
 	next := auth.SafeNext(r.PostFormValue("next"))
 
-	value, err := h.opts.Auth.Login(r.Context(), username, r.PostFormValue("password"), auth.RemoteAddr(r))
+	value, err := h.opts.Auth.Login(r.Context(), username, r.PostFormValue("password"), h.opts.Auth.ClientAddr(r))
 	if text := userText(err); text != "" {
 		v := h.view(r, "Sign in")
 		v.Error = text

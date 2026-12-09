@@ -8,6 +8,7 @@
 | `TOOLRACK_MIGRATE_DATABASE_URL` | the database URL | PostgreSQL connection used only by `toolrackd migrate`.               |
 | `TOOLRACK_LISTEN`               | `127.0.0.1:8080` | Address the HTTP server binds. `toolrackd serve --addr` overrides it. |
 | `TOOLRACK_BASE_URL`             | none             | Public address, such as `https://mcp.example.com`. See [Users](users.md#behind-a-reverse-proxy). |
+| `TOOLRACK_TRUSTED_PROXIES`      | none             | Addresses or ranges of the reverse proxies in front of toolrackd, separated by commas, such as `198.51.100.0/24`. See [Users](users.md#behind-a-reverse-proxy). |
 | `TOOLRACK_BOOTSTRAP_ADMIN_USER` | none             | Username of the first administrator. Used only while no user exists.  |
 | `TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD` | none         | Temporary password of the first administrator. Also has a `_FILE` form. |
 | `TOOLRACK_LOG_FORMAT`           | text             | Set to `json` for JSON log lines.                                     |

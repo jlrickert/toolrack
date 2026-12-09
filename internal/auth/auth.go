@@ -22,8 +22,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -61,6 +63,10 @@ const (
 	// sessionLifetime is how long a session lasts without use. Each use
 	// extends it.
 	sessionLifetime = 14 * 24 * time.Hour
+	// sessionMaxAge is how long a session lasts however much it is used.
+	// After it the person signs in again, so an account that has since lost
+	// its password or its rights does not keep a session alive by using it.
+	sessionMaxAge = 30 * 24 * time.Hour
 	// sessionTouch is how stale last_seen_at may get before a request
 	// writes to the session row. It keeps reads from becoming writes.
 	sessionTouch = time.Hour
@@ -117,6 +123,10 @@ type Options struct {
 	// BaseURL is the address people reach toolrack at. An https address
 	// makes cookies Secure and host-bound.
 	BaseURL string
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header
+	// ClientAddr believes. Empty means none: the client is whoever opened
+	// the connection.
+	TrustedProxies []netip.Prefix
 	// Clock tells the time. Nil means the system clock.
 	Clock clock.Clock
 	// Logger receives security events. Nil discards them.
@@ -133,7 +143,12 @@ type Service struct {
 	log     *slog.Logger
 	hash    HashParams
 	secure  bool
+	trusted []netip.Prefix
 	limiter *limiter
+	// hashSlots bounds how many password hashes are computed at once. Each
+	// takes the memory the cost settings name, so without a bound a burst of
+	// sign-in attempts would take that much memory each.
+	hashSlots chan struct{}
 	// dummyHash is verified against when a username is unknown, so that an
 	// unknown user costs a sign-in attempt as much as a wrong password.
 	dummyHash string
@@ -141,7 +156,8 @@ type Service struct {
 
 // New returns a Service backed by pool.
 func New(pool *pgxpool.Pool, opts Options) (*Service, error) {
-	s := &Service{pool: pool, clock: clock.OrDefault(opts.Clock), log: opts.Logger, hash: opts.Hash}
+	s := &Service{pool: pool, clock: clock.OrDefault(opts.Clock), log: opts.Logger, hash: opts.Hash, trusted: opts.TrustedProxies}
+	s.hashSlots = make(chan struct{}, max(2, runtime.GOMAXPROCS(0)))
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
@@ -163,6 +179,33 @@ func New(pool *pgxpool.Pool, opts Options) (*Service, error) {
 	s.dummyHash = dummy
 	return s, nil
 }
+
+// hashNew hashes a new password, waiting for a free slot.
+func (s *Service) hashNew(ctx context.Context, password string) (string, error) {
+	select {
+	case s.hashSlots <- struct{}{}:
+		defer func() { <-s.hashSlots }()
+		return hashPassword(password, s.hash)
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// verify checks password against a stored hash, waiting for a free slot. It
+// reports whether they match and whether the hash should be replaced.
+func (s *Service) verify(ctx context.Context, encoded, password string) (ok, stale bool, err error) {
+	select {
+	case s.hashSlots <- struct{}{}:
+		defer func() { <-s.hashSlots }()
+		ok, stale = verifyPassword(encoded, password, s.hash)
+		return ok, stale, nil
+	case <-ctx.Done():
+		return false, false, ctx.Err()
+	}
+}
+
+// maxSessionAge is how long a session opened by method may last.
+func maxSessionAge(string) time.Duration { return sessionMaxAge }
 
 var usernameRule = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
@@ -230,7 +273,7 @@ func (s *Service) createUser(ctx context.Context, n NewUser, onlyIfNone bool) (U
 		if err := checkPassword(username, n.Password); err != nil {
 			return User{}, err
 		}
-		h, err := hashPassword(n.Password, s.hash)
+		h, err := s.hashNew(ctx, n.Password)
 		if err != nil {
 			return User{}, err
 		}
@@ -375,7 +418,7 @@ func (s *Service) SetPassword(ctx context.Context, id int64, password string, mu
 	if err := checkPassword(u.Username, password); err != nil {
 		return err
 	}
-	hash, err := hashPassword(password, s.hash)
+	hash, err := s.hashNew(ctx, password)
 	if err != nil {
 		return err
 	}
@@ -408,7 +451,11 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, current, nex
 	// A user without a password (provider sign-in only) may set a first one
 	// without proving an old one; the session already proves who they are.
 	if stored != nil {
-		if ok, _ := verifyPassword(*stored, current, s.hash); !ok {
+		ok, _, err := s.verify(ctx, *stored, current)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			return &PasswordError{"The current password is not correct."}
 		}
 		if current == next {
@@ -418,7 +465,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, current, nex
 	if err := checkPassword(username, next); err != nil {
 		return err
 	}
-	hash, err := hashPassword(next, s.hash)
+	hash, err := s.hashNew(ctx, next)
 	if err != nil {
 		return err
 	}
@@ -464,7 +511,10 @@ func (s *Service) Login(ctx context.Context, username, password, remoteAddr stri
 	}
 	// Always verify something, so an unknown user takes as long as a wrong
 	// password.
-	ok, stale := verifyPassword(hash, password, s.hash)
+	ok, stale, err := s.verify(ctx, hash, password)
+	if err != nil {
+		return "", err
+	}
 	if !usable || !ok {
 		s.limiter.fail(key)
 		s.log.Warn("sign-in failed", "username", username, "remote", remoteAddr)
@@ -474,7 +524,7 @@ func (s *Service) Login(ctx context.Context, username, password, remoteAddr stri
 
 	if stale {
 		// The cost settings were raised since this hash was made.
-		if fresh, err := hashPassword(password, s.hash); err == nil {
+		if fresh, err := s.hashNew(ctx, password); err == nil {
 			_, _ = s.pool.Exec(ctx, `UPDATE toolrack.users SET password_hash = $2 WHERE id = $1`, id, fresh)
 		}
 	}
@@ -494,7 +544,7 @@ func (s *Service) OpenSession(ctx context.Context, userID int64, method string) 
 	}
 	now := s.clock.Now()
 	_, err = s.pool.Exec(ctx, `INSERT INTO toolrack.sessions (id_hash, user_id, csrf_token, method, created_at, last_seen_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $5, $6)`, digest(id), userID, csrf, method, now, now.Add(sessionLifetime))
+		VALUES ($1, $2, $3, $4, $5, $5, $6)`, digest(id), userID, csrf, method, now, now.Add(min(sessionLifetime, maxSessionAge(method))))
 	if err != nil {
 		return "", err
 	}
@@ -504,8 +554,8 @@ func (s *Service) OpenSession(ctx context.Context, userID int64, method string) 
 }
 
 // session returns the session and user for a cookie value, or ErrNotFound
-// when the session does not exist, has expired, or belongs to a disabled
-// user.
+// when the session does not exist, has expired, is older than a session may
+// get, or belongs to a disabled user.
 func (s *Service) session(ctx context.Context, cookie string) (Session, User, error) {
 	if cookie == "" {
 		return Session{}, User{}, ErrNotFound
@@ -527,8 +577,16 @@ func (s *Service) session(ctx context.Context, cookie string) (Session, User, er
 	if err != nil {
 		return Session{}, User{}, err
 	}
+	oldest := sess.CreatedAt.Add(maxSessionAge(sess.Method))
+	if !now.Before(oldest) {
+		_, _ = s.pool.Exec(ctx, `DELETE FROM toolrack.sessions WHERE id_hash = $1`, sess.idHash)
+		return Session{}, User{}, ErrNotFound
+	}
 	if now.Sub(sess.LastSeen) > sessionTouch {
-		sess.LastSeen, sess.ExpiresAt = now, now.Add(sessionLifetime)
+		sess.LastSeen = now
+		if sess.ExpiresAt = now.Add(sessionLifetime); sess.ExpiresAt.After(oldest) {
+			sess.ExpiresAt = oldest
+		}
 		_, _ = s.pool.Exec(ctx, `UPDATE toolrack.sessions SET last_seen_at = $2, expires_at = $3 WHERE id_hash = $1`,
 			sess.idHash, sess.LastSeen, sess.ExpiresAt)
 	}

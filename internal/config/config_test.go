@@ -100,6 +100,42 @@ func TestDatabaseURLFileErrors(t *testing.T) {
 	require.ErrorContains(t, err, "empty")
 }
 
+func TestLoadDatabaseReadsNothingElse(t *testing.T) {
+	rt := newRuntime(t)
+	require.NoError(t, rt.Set(config.EnvDatabaseURL, testURL))
+	require.NoError(t, rt.Set(config.EnvBaseURL, "not an address"))
+
+	db, err := config.LoadDatabase(rt)
+	require.NoError(t, err)
+	require.Equal(t, testURL, db.URL.Reveal())
+	require.Equal(t, testURL, db.MigrateURL.Reveal(), "the migrate URL falls back to the runtime URL")
+	require.Empty(t, rt.Get(config.EnvDatabaseURL), "the secret is removed from the environment")
+
+	_, err = config.Load(rt)
+	require.ErrorContains(t, err, config.EnvBaseURL)
+}
+
+func TestTrustedProxies(t *testing.T) {
+	rt := newRuntime(t)
+	cfg, err := config.Load(rt)
+	require.NoError(t, err)
+	require.Empty(t, cfg.TrustedProxies)
+
+	require.NoError(t, rt.Set(config.EnvTrustedProxies, " 198.51.100.77/24, 192.0.2.7 ,, 2001:db8::/32"))
+	cfg, err = config.Load(rt)
+	require.NoError(t, err)
+	got := make([]string, 0, len(cfg.TrustedProxies))
+	for _, p := range cfg.TrustedProxies {
+		got = append(got, p.String())
+	}
+	require.Equal(t, []string{"198.51.100.0/24", "192.0.2.7/32", "2001:db8::/32"}, got)
+
+	require.NoError(t, rt.Set(config.EnvTrustedProxies, "198.51.100.0/24, proxy.example.internal"))
+	_, err = config.Load(rt)
+	require.ErrorContains(t, err, config.EnvTrustedProxies)
+	require.ErrorContains(t, err, "proxy.example.internal")
+}
+
 func TestSecretNeverPrintsItsValue(t *testing.T) {
 	s := config.NewSecret(testURL)
 	cfg := &config.Config{DatabaseURL: s}

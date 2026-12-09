@@ -60,6 +60,26 @@ func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
 	require.Equal(t, "core: version 2, 0 pending\n", out.String())
 }
 
+// migrate and the user commands read the database settings and nothing else,
+// so a mistake in a setting only serve uses cannot stop them.
+func TestDatabaseCommandsIgnoreOtherSettings(t *testing.T) {
+	url := testutil.NewDB(t)
+	for _, args := range [][]string{{"migrate", "up"}, {"user", "list"}} {
+		root, _, rt := newRoot(t)
+		require.NoError(t, rt.Set("TOOLRACK_DATABASE_URL", url))
+		require.NoError(t, rt.Set("TOOLRACK_BASE_URL", "not an address"))
+		require.NoError(t, rt.Set("TOOLRACK_TRUSTED_PROXIES", "nonsense"))
+		root.SetArgs(args)
+		require.NoError(t, root.ExecuteContext(t.Context()), args)
+	}
+
+	root, _, rt := newRoot(t)
+	require.NoError(t, rt.Set("TOOLRACK_DATABASE_URL", url))
+	require.NoError(t, rt.Set("TOOLRACK_BASE_URL", "not an address"))
+	root.SetArgs([]string{"serve", "--addr", "127.0.0.1:0"})
+	require.ErrorContains(t, root.ExecuteContext(t.Context()), "TOOLRACK_BASE_URL")
+}
+
 func TestServeRefusesAnOutOfDateSchema(t *testing.T) {
 	url := testutil.NewDB(t)
 
