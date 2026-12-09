@@ -43,6 +43,12 @@ func (e *fakeExt) Init(_ context.Context, env daemon.Env) error {
 	if env.Admin == nil {
 		return nil
 	}
+	if err := env.Capabilities.Add("things"); err != nil {
+		return err
+	}
+	if err := env.Capabilities.Retire("old-things"); err != nil {
+		return err
+	}
 	return env.Admin.AddPage(daemon.AdminPage{
 		Path:  "things",
 		Title: "Fake things",

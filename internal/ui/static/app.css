@@ -403,6 +403,17 @@ code {
   margin: 10px 12px;
 }
 
+.panel > ul.names {
+  margin: 0;
+  padding: 6px 12px;
+  list-style: none;
+  font-family: var(--mono);
+}
+
+.panel > ul.names > li {
+  padding: 2px 0;
+}
+
 table.data {
   width: 100%;
   border-collapse: collapse;
