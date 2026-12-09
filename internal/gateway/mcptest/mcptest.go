@@ -110,6 +110,12 @@ func New(t testing.TB) *Server {
 	return s
 }
 
+// ServeStdio serves MCP on the program's standard input and output until
+// ctx ends or the input does. It is how a relay reaches a server it starts.
+func (s *Server) ServeStdio(ctx context.Context) error {
+	return s.mcp.Run(ctx, &mcp.StdioTransport{})
+}
+
 // RequireToken makes every request from now on carry token as its bearer
 // token. Empty means none is required, which is how a server starts.
 func (s *Server) RequireToken(token string) {
