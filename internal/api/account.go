@@ -36,6 +36,9 @@ const (
 	// CapTokens: requests can carry an access token, and WhoamiPath and
 	// TokenPath exist.
 	CapTokens = "tokens"
+	// CapOIDCLogin: people can sign in through an OpenID Connect provider.
+	// A server lists it only when that is configured.
+	CapOIDCLogin = "oidc-login"
 )
 
 // maxFormBytes bounds a posted form.

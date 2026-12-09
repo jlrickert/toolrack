@@ -791,3 +791,18 @@ td form {
     padding-bottom: 8px;
   }
 }
+
+/* Sign-in through a provider */
+
+.or {
+  max-width: none;
+  margin: 16px 0 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--fg-faint);
+}
+
+a.button.wide {
+  display: block;
+  text-align: center;
+}

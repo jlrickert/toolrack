@@ -8,6 +8,8 @@ toolrack has user accounts. A person signs in on the web interface with a userna
 | A signed-in user     | Their own account page.                                         |
 | An administrator     | Everything under `/admin`, including the pages extensions add.  |
 
+People can also sign in through an OpenID Connect provider, when one is configured. See [Single sign-on](oidc.md).
+
 The `toolrack` command-line tool, scripts, and agents do not sign in with a password. They present an [access token](#access-tokens).
 
 ## The first administrator
@@ -46,7 +48,7 @@ After five failed sign-ins for one username from one address within ten minutes,
 
 `/account` shows your username and role, lets you change your password, and lists the browsers you are signed in on. From there you can sign out all the others.
 
-A session lasts 14 days from its last use, and at most 30 days in all. After that you sign in again.
+A session lasts 14 days from its last use, and at most 30 days in all. After that you sign in again. A session opened through [single sign-on](oidc.md) lasts at most 24 hours.
 
 ## Signing in the CLI
 

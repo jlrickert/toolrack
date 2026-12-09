@@ -33,17 +33,18 @@ var notices = map[string]string{
 
 // accountTemplates holds the pages that exist only with sign-in.
 type accountTemplates struct {
-	login, password, account, users, user, device *template.Template
+	login, password, account, users, user, device, signedOut *template.Template
 }
 
 func parseAccountTemplates(parse func(files ...string) *template.Template) accountTemplates {
 	return accountTemplates{
-		login:    parse("templates/layout.html", "templates/login.html"),
-		password: parse("templates/layout.html", "templates/password.html"),
-		account:  parse("templates/layout.html", "templates/account.html"),
-		users:    parse("templates/layout.html", "templates/users.html"),
-		user:     parse("templates/layout.html", "templates/user.html"),
-		device:   parse("templates/layout.html", "templates/device.html"),
+		login:     parse("templates/layout.html", "templates/login.html"),
+		password:  parse("templates/layout.html", "templates/password.html"),
+		account:   parse("templates/layout.html", "templates/account.html"),
+		users:     parse("templates/layout.html", "templates/users.html"),
+		user:      parse("templates/layout.html", "templates/user.html"),
+		device:    parse("templates/layout.html", "templates/device.html"),
+		signedOut: parse("templates/layout.html", "templates/signedout.html"),
 	}
 }
 
@@ -53,6 +54,10 @@ func (h *handler) mountAccounts(r, admin chi.Router) {
 	r.Get(auth.LoginPath, h.serveLogin)
 	r.Post(auth.LoginPath, h.postLogin)
 	r.Post("/logout", h.postLogout)
+	if h.opts.OIDC != nil {
+		r.Get(auth.OIDCLoginPath, h.serveOIDCLogin)
+		r.Get(auth.OIDCCallbackPath, h.serveOIDCCallback)
+	}
 
 	r.Group(func(r chi.Router) {
 		// A browser session only: an access token must not reach a person's
@@ -106,7 +111,22 @@ func seeOther(w http.ResponseWriter, r *http.Request, to string) {
 
 // Sign-in and sign-out.
 
-type loginData struct{ Next, Username string }
+type loginData struct {
+	Next, Username string
+	// OIDCURL and OIDCLabel are the link to the provider, when there is one.
+	OIDCURL, OIDCLabel string
+}
+
+// loginView is the sign-in page, with the provider's button when sign-in
+// through a provider is on.
+func (h *handler) loginView(r *http.Request, data loginData) view {
+	v := h.view(r, "Sign in")
+	if h.opts.OIDC != nil {
+		data.OIDCURL, data.OIDCLabel = oidcLoginURL(data.Next), h.opts.OIDCLabel
+	}
+	v.Data = data
+	return v
+}
 
 func (h *handler) serveLogin(w http.ResponseWriter, r *http.Request) {
 	next := auth.SafeNext(r.URL.Query().Get("next"))
@@ -114,9 +134,7 @@ func (h *handler) serveLogin(w http.ResponseWriter, r *http.Request) {
 		seeOther(w, r, next)
 		return
 	}
-	v := h.view(r, "Sign in")
-	v.Data = loginData{Next: next}
-	h.render(w, h.acct.login, "layout", v)
+	h.render(w, h.acct.login, "layout", h.loginView(r, loginData{Next: next}))
 }
 
 func (h *handler) postLogin(w http.ResponseWriter, r *http.Request) {
@@ -126,9 +144,8 @@ func (h *handler) postLogin(w http.ResponseWriter, r *http.Request) {
 
 	value, err := h.opts.Auth.Login(r.Context(), username, r.PostFormValue("password"), h.opts.Auth.ClientAddr(r))
 	if text := userText(err); text != "" {
-		v := h.view(r, "Sign in")
+		v := h.loginView(r, loginData{Next: next, Username: username})
 		v.Error = text
-		v.Data = loginData{Next: next, Username: username}
 		code := http.StatusUnauthorized
 		if errors.Is(err, auth.ErrThrottled) {
 			code = http.StatusTooManyRequests
@@ -148,15 +165,32 @@ func (h *handler) postLogin(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, next)
 }
 
+type signedOutData struct {
+	// ProviderLogout is where the person can end their session at the
+	// provider, when they signed in through it.
+	ProviderLogout string
+}
+
 func (h *handler) postLogout(w http.ResponseWriter, r *http.Request) {
-	if sess, ok := auth.SessionFrom(r.Context()); ok {
+	sess, signedIn := auth.SessionFrom(r.Context())
+	if signedIn {
 		if err := h.opts.Auth.CloseSession(r.Context(), sess); err != nil {
 			h.fail(w, "sign-out failed", err)
 			return
 		}
 	}
 	h.opts.Auth.ClearSessionCookie(w)
-	seeOther(w, r, auth.LoginPath)
+	if !signedIn || sess.Method != auth.MethodOIDC || h.opts.OIDC == nil {
+		seeOther(w, r, auth.LoginPath)
+		return
+	}
+	// The provider's own session is offered as a link on a page of ours,
+	// not as a redirect: this response answers a form post, and the
+	// Content-Security-Policy keeps a form from ending up on another site.
+	v := h.view(r, "Signed out")
+	v.User, v.CSRF = nil, ""
+	v.Data = signedOutData{ProviderLogout: h.opts.OIDC.LogoutURL(r.Context())}
+	h.render(w, h.acct.signedOut, "layout", v)
 }
 
 // The signed-in user's own account.
