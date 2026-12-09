@@ -45,7 +45,7 @@ func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, c := range list {
-			row := connectionRowOf(c)
+			row := connectionRowOf(c, h.opts.Gateway.Online(c))
 			data.Connections = append(data.Connections, row)
 			switch {
 			case c.Changed == 1:

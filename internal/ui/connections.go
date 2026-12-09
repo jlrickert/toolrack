@@ -34,6 +34,8 @@ const (
 func (h *handler) mountConnections(r chi.Router) {
 	r.Get(connectionsPath, h.serveConnections)
 	r.Post(connectionsPath, h.postConnection)
+	r.Post(relayAddPath, h.postRelayConnection)
+	r.Post(relayDisconnectPath, h.postRelayDisconnect)
 	r.Get(connectionsPath+"/{id}", h.serveConnection)
 	r.Post(connectionsPath+"/{id}/refresh", h.postConnectionRefresh)
 	r.Post(connectionsPath+"/{id}/credential", h.postConnectionCredential)
@@ -41,6 +43,12 @@ func (h *handler) mountConnections(r chi.Router) {
 	r.Post(connectionsPath+"/{id}/modes", h.postConnectionModes)
 	r.Post(connectionsPath+"/{id}/tools/{tool}/accept", h.postToolAccept)
 }
+
+// Where an offered server is added, and where a relay is disconnected.
+const (
+	relayAddPath        = connectionsPath + "/relay"
+	relayDisconnectPath = relayAddPath + "/disconnect"
+)
 
 func connectionURL(id int64) string {
 	return connectionsPath + "/" + strconv.FormatInt(id, 10)
@@ -50,21 +58,39 @@ func connectionURL(id int64) string {
 type connectionRow struct {
 	gateway.Connection
 	URL string
-	// State is "ready", "unreachable", or "not listed yet".
+	// State is "ready", "unreachable", "relay offline", or "not listed yet".
 	State, StateClass string
 	Listed            string
 	// Credential says how the credential is sent, never what it is.
 	Credential string
+	// Relayed says the server is on its owner's machine, behind a relay,
+	// and Offline that the relay is not connected just now.
+	Relayed, Offline bool
+	// RemoveText is what removing the connection will do.
+	RemoveText string
 }
 
-func connectionRowOf(c gateway.Connection) connectionRow {
-	row := connectionRow{Connection: c, URL: connectionURL(c.ID), State: "not listed yet", Listed: "never", Credential: "none"}
+// connectionRowOf describes a connection. online says whether it can be
+// used right now, which only a relay connection can fail.
+func connectionRowOf(c gateway.Connection, online bool) connectionRow {
+	row := connectionRow{
+		Connection: c, URL: connectionURL(c.ID), State: "not listed yet", Listed: "never", Credential: "none",
+		Relayed:    c.Kind == gateway.KindRelay,
+		RemoveText: "Its tools disappear from your agents at once, and its credential is deleted. This cannot be undone.",
+	}
+	if row.Relayed {
+		row.RemoveText = "Its tools disappear from your agents at once. Nothing on your machine changes, and the relay will offer the server again."
+	}
 	if c.ListedAt != nil {
 		row.Listed = c.ListedAt.UTC().Format(timeLayout)
 		row.State, row.StateClass = "ready", "ok"
 		if c.ListFailed {
 			row.State, row.StateClass = "unreachable", "err"
 		}
+	}
+	if !online {
+		// Not a fault to mend: the machine is off, or the relay is.
+		row.Offline, row.State, row.StateClass = true, "relay offline", ""
 	}
 	switch c.AuthKind {
 	case gateway.AuthBearer:
@@ -100,8 +126,25 @@ type connectionForm struct {
 	Auth                  selectField
 }
 
+// relayRow is a connected relay as the page shows it.
+type relayRow struct {
+	Name, Since string
+	Offers      []offerRow
+}
+
+// offerRow is a server a relay offers: the connection that uses it, or the
+// form that adds one.
+type offerRow struct {
+	Relay, Server string
+	// ConnectionName and ConnectionURL are set when it has been added.
+	ConnectionName, ConnectionURL string
+	// FieldID is the id of the name field in the form that adds it.
+	FieldID string
+}
+
 type connectionsData struct {
 	Connections []connectionRow
+	Relays      []relayRow
 	Form        connectionForm
 	// CanStore is false when the server has no key to seal a credential.
 	CanStore bool
@@ -113,9 +156,25 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, form
 		h.fail(w, "listing connections failed", err)
 		return
 	}
+	relays, err := h.opts.Gateway.Relays(r.Context(), currentUser(r).ID)
+	if err != nil {
+		h.fail(w, "listing relays failed", err)
+		return
+	}
 	data := connectionsData{Form: form, CanStore: h.opts.Gateway.CanStoreCredentials()}
 	for _, c := range list {
-		data.Connections = append(data.Connections, connectionRowOf(c))
+		data.Connections = append(data.Connections, connectionRowOf(c, h.opts.Gateway.Online(c)))
+	}
+	for _, info := range relays {
+		row := relayRow{Name: info.Name, Since: info.Since.UTC().Format(timeLayout)}
+		for _, o := range info.Offers {
+			offer := offerRow{Relay: info.Name, Server: o.Server, ConnectionName: o.ConnectionName, FieldID: "add-" + info.Name + "-" + o.Server}
+			if o.ConnectionID != 0 {
+				offer.ConnectionURL = connectionURL(o.ConnectionID)
+			}
+			row.Offers = append(row.Offers, offer)
+		}
+		data.Relays = append(data.Relays, row)
 	}
 	v := h.userView(r, "Connections", connectionsPath)
 	v.Error = problem
@@ -143,6 +202,41 @@ func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 	c, err := h.opts.Gateway.CreateConnection(r.Context(), user.ID, gateway.NewConnection{
 		Name: form.Name, Address: form.Address, Credential: credential,
 	})
+	h.added(w, r, c, err, form)
+}
+
+// postRelayConnection adds a connection to a server one of the person's
+// relays offers. Like every change here it needs a browser session: a relay
+// offers, and only its owner adds.
+func (h *handler) postRelayConnection(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	c, err := h.opts.Gateway.AddRelayConnection(r.Context(), currentUser(r).ID,
+		strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("relay"), r.PostFormValue("server"))
+	h.added(w, r, c, err, connectionForm{Auth: credentialField("", authHint)})
+}
+
+func (h *handler) postRelayDisconnect(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	name := r.PostFormValue("relay")
+	err := h.opts.Gateway.DisconnectRelay(currentUser(r).ID, name)
+	if errors.Is(err, gateway.ErrNotFound) {
+		// It left by itself meanwhile, which is what was asked for.
+		err = nil
+	}
+	h.settle(w, r, err, change{
+		what:  "relay disconnected",
+		attrs: []any{"relay", name},
+		again: func(problem string) {
+			h.renderConnections(w, r, connectionForm{Auth: credentialField("", authHint)}, problem)
+		},
+		to: connectionsPath, notice: noticeRelayDisconnected,
+	})
+}
+
+// added answers a posted new connection: on to its page with its tools
+// listed, or the connections page again with what was wrong.
+func (h *handler) added(w http.ResponseWriter, r *http.Request, c gateway.Connection, err error, form connectionForm) {
+	user := currentUser(r)
 	added := change{
 		what:  "connection added",
 		attrs: []any{"connection", c.ID},
@@ -257,7 +351,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 		return
 	}
 
-	row := connectionRowOf(c)
+	row := connectionRowOf(c, h.opts.Gateway.Online(c))
 	filter := url.Values{"q": {query}, "state": {state}}
 	data := connectionData{
 		C: row,
