@@ -25,8 +25,8 @@ type AdminPage struct {
 	// only files it serves itself. An error produces a generic 500 page and
 	// goes to the log.
 	//
-	// toolrackd has no sign-in yet, so a page must show only what is safe
-	// for anyone who can reach the listen address.
+	// Only a signed-in administrator reaches a page. UserFrom on the
+	// request's context says which one.
 	Body func(r *http.Request) (template.HTML, error)
 }
 

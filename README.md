@@ -44,7 +44,7 @@ mise run stack:logs   # follow the containerized toolrackd's logs
 mise run stack:down   # stop every container; the database volume is kept
 ```
 
-Either way, open `http://127.0.0.1:8080` for the [web interface](docs/web-interface.md).
+Either way, open `http://127.0.0.1:8080` for the [web interface](docs/web-interface.md). On a new database, sign in as `admin` with the password `toolrack-dev-admin`, and choose your own when asked. [Users and sign-in](docs/users.md) covers accounts.
 
 `mise run dev` runs toolrackd on your machine with `go run`. `mise run stack` builds the container image and runs the migrations and toolrackd in containers next to PostgreSQL. Both use the same development database and the same port, so run one at a time.
 

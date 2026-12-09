@@ -26,18 +26,20 @@ func migrateCmd(rt *toolkit.Runtime, exts []Extension) *cobra.Command {
 	// run opens the pool and hands it to fn with the build's migration sets.
 	run := func(fn func(ctx context.Context, pool *pgxpool.Pool, sets []migrations.Set, out io.Writer) error) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, _ []string) error {
-			cfg, err := config.Load(rt)
+			// Only the database settings: a mistake in a setting `serve`
+			// uses must not keep the schema from being migrated.
+			cfg, err := config.LoadDatabase(rt)
 			if err != nil {
 				return err
 			}
-			if cfg.MigrateDatabaseURL.Empty() {
+			if cfg.MigrateURL.Empty() {
 				return fmt.Errorf("set %s or %s (or their _FILE forms) to run migrations", config.EnvMigrateDatabaseURL, config.EnvDatabaseURL)
 			}
 			sets, err := migrationSets(exts)
 			if err != nil {
 				return err
 			}
-			pool, err := db.Open(cmd.Context(), cfg.MigrateDatabaseURL.Reveal())
+			pool, err := db.Open(cmd.Context(), cfg.MigrateURL.Reveal())
 			if err != nil {
 				return err
 			}

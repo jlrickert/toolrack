@@ -5,6 +5,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +23,9 @@ func run(t *testing.T, ctx context.Context, url string, exts []daemon.Extension,
 	t.Helper()
 	root, out, rt := newRoot(t, exts...)
 	require.NoError(t, rt.Set("TOOLRACK_DATABASE_URL", url))
+	// Used by serve only, and only while the database has no user.
+	require.NoError(t, rt.Set("TOOLRACK_BOOTSTRAP_ADMIN_USER", "root"))
+	require.NoError(t, rt.Set("TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD", "first password here"))
 	root.SetArgs(args)
 	err := root.ExecuteContext(ctx)
 	return out.String(), err
@@ -30,16 +37,16 @@ func TestMigrateUpAndStatus(t *testing.T) {
 
 	out, err := run(t, t.Context(), url, exts, "migrate", "status")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 0, 1 pending\nfake: version 0, 1 pending\n", out)
+	require.Equal(t, "core: version 0, 2 pending\nfake: version 0, 1 pending\n", out)
 
 	out, err = run(t, t.Context(), url, exts, "migrate", "up")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 1, 0 pending\nfake: version 1, 0 pending\n", out)
+	require.Equal(t, "core: version 2, 0 pending\nfake: version 1, 0 pending\n", out)
 
 	// Applying again changes nothing.
 	out, err = run(t, t.Context(), url, exts, "migrate", "up")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 1, 0 pending\nfake: version 1, 0 pending\n", out)
+	require.Equal(t, "core: version 2, 0 pending\nfake: version 1, 0 pending\n", out)
 }
 
 func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
@@ -50,7 +57,27 @@ func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
 	require.NoError(t, rt.Set("TOOLRACK_MIGRATE_DATABASE_URL", url))
 	root.SetArgs([]string{"migrate", "up"})
 	require.NoError(t, root.ExecuteContext(t.Context()))
-	require.Equal(t, "core: version 1, 0 pending\n", out.String())
+	require.Equal(t, "core: version 2, 0 pending\n", out.String())
+}
+
+// migrate and the user commands read the database settings and nothing else,
+// so a mistake in a setting only serve uses cannot stop them.
+func TestDatabaseCommandsIgnoreOtherSettings(t *testing.T) {
+	url := testutil.NewDB(t)
+	for _, args := range [][]string{{"migrate", "up"}, {"user", "list"}} {
+		root, _, rt := newRoot(t)
+		require.NoError(t, rt.Set("TOOLRACK_DATABASE_URL", url))
+		require.NoError(t, rt.Set("TOOLRACK_BASE_URL", "not an address"))
+		require.NoError(t, rt.Set("TOOLRACK_TRUSTED_PROXIES", "nonsense"))
+		root.SetArgs(args)
+		require.NoError(t, root.ExecuteContext(t.Context()), args)
+	}
+
+	root, _, rt := newRoot(t)
+	require.NoError(t, rt.Set("TOOLRACK_DATABASE_URL", url))
+	require.NoError(t, rt.Set("TOOLRACK_BASE_URL", "not an address"))
+	root.SetArgs([]string{"serve", "--addr", "127.0.0.1:0"})
+	require.ErrorContains(t, root.ExecuteContext(t.Context()), "TOOLRACK_BASE_URL")
 }
 
 func TestServeRefusesAnOutOfDateSchema(t *testing.T) {
@@ -77,11 +104,13 @@ func TestServeFailsWhenTheDatabaseIsUnreachable(t *testing.T) {
 	require.NotContains(t, err.Error(), "hunter2")
 }
 
+var csrfField = regexp.MustCompile(`name="csrf" value="([0-9a-f]+)"`)
+
 func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
-	url := testutil.NewDB(t)
+	dbURL := testutil.NewDB(t)
 	ext := newFakeExt()
 	exts := []daemon.Extension{ext}
-	_, err := run(t, t.Context(), url, exts, "migrate", "up")
+	_, err := run(t, t.Context(), dbURL, exts, "migrate", "up")
 	require.NoError(t, err)
 
 	// Reserve a free loopback port, then release it for serve to bind.
@@ -95,14 +124,35 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := run(t, ctx, url, exts, "serve", "--addr", addr)
+		_, err := run(t, ctx, dbURL, exts, "serve", "--addr", addr)
 		done <- err
 	}()
 
+	// One browser for the whole test: it keeps the session cookie and does
+	// not follow redirects.
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// do returns the status and where the answer points.
+	do := func(method, path string, form url.Values) (int, string) {
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req, err := http.NewRequestWithContext(context.Background(), method, "http://"+addr+path, body)
+		require.NoError(t, err)
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		return resp.StatusCode, resp.Header.Get("Location")
+	}
 	get := func(path string) (int, string) {
 		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+path, nil)
 		require.NoError(t, err)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return 0, ""
 		}
@@ -126,11 +176,32 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, "fake route: 0 things", body)
 
-	// The web interface: home, the admin status page, and the extension's page.
+	// Nobody is signed in: the home page offers sign-in, and the admin
+	// pages, the extension's included, send the browser there.
 	code, body = get("/")
 	require.Equal(t, http.StatusOK, code)
-	require.Contains(t, body, `href="/admin"`)
+	require.Contains(t, body, `href="/login"`)
+	for _, path := range []string{"/admin", "/admin/ext/fake/things", "/fake/mine"} {
+		code, to := do(http.MethodGet, path, nil)
+		require.Equal(t, http.StatusSeeOther, code, path)
+		require.Contains(t, to, "/login?next=", path)
+	}
 
+	// The first administrator comes from the environment and must choose a
+	// password before anything else.
+	code, _ = do(http.MethodPost, "/login", url.Values{"username": {"root"}, "password": {"first password here"}})
+	require.Equal(t, http.StatusSeeOther, code)
+	_, to := do(http.MethodGet, "/admin", nil)
+	require.Equal(t, "/account/password", to)
+	_, body = get("/account/password")
+	token := csrfField.FindStringSubmatch(body)
+	require.NotNil(t, token)
+	_, to = do(http.MethodPost, "/account/password", url.Values{
+		"csrf": {token[1]}, "current": {"first password here"}, "new": {"second password here"}, "confirm": {"second password here"},
+	})
+	require.Equal(t, "/account?notice=password", to)
+
+	// Signed in as an administrator: the status page and the extension's page.
 	code, body = get("/admin")
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, body, "<td>test</td>")
@@ -142,13 +213,26 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.Contains(t, body, "<p>fake page body</p>")
 	require.Contains(t, body, `aria-current="page">Fake things</a>`)
 
+	// An extension's own route can ask who is signed in.
+	code, body = get("/fake/mine")
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, "root admin=true", body)
+
 	require.Error(t, ext.env.Admin.AddPage(daemon.AdminPage{Path: "late", Title: "Late", Body: nil}),
 		"pages cannot be added once serve is running")
 
-	// The server describes itself to the CLI, extension capabilities included.
-	code, body = get("/api/v1/server")
-	require.Equal(t, http.StatusOK, code)
-	require.JSONEq(t, `{"name":"toolrack","version":"test","extensions":["fake"],"capabilities":["fake.things"],"retired":["fake.old-things"]}`, body)
+	// The server describes itself to the CLI, extension capabilities
+	// included, without sign-in.
+	anon := &http.Client{}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+"/api/v1/server", nil)
+	require.NoError(t, err)
+	described, err := anon.Do(req)
+	require.NoError(t, err)
+	info, err := io.ReadAll(described.Body)
+	require.NoError(t, described.Body.Close())
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, described.StatusCode)
+	require.JSONEq(t, `{"name":"toolrack","version":"test","extensions":["fake"],"capabilities":["fake.things"],"retired":["fake.old-things"]}`, string(info))
 	code, body = get("/admin")
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, body, "<li>fake.things</li>")

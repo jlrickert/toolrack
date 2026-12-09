@@ -26,6 +26,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jlrickert/toolrack/internal/api"
+	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/boot"
 	"github.com/jlrickert/toolrack/internal/config"
 	"github.com/jlrickert/toolrack/internal/db"
@@ -69,6 +70,9 @@ type Env struct {
 	Admin *Admin
 	// Capabilities declares what the extension lets the toolrack CLI do.
 	Capabilities *Capabilities
+	// Auth guards the extension's own routes. UserFrom tells a handler who
+	// a request is from.
+	Auth *Auth
 }
 
 // Main runs toolrackd with the given extensions and returns the process exit code.
@@ -93,7 +97,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, exts ...Extension) *cobra.C
 	root.SetOut(streams.Out)
 	root.SetErr(streams.Err)
 
-	root.AddCommand(serveCmd(rt, version, exts), migrateCmd(rt, exts), boot.VersionCmd("toolrackd", version))
+	root.AddCommand(serveCmd(rt, version, exts), migrateCmd(rt, exts), userCmd(rt), boot.VersionCmd("toolrackd", version))
 	for _, ext := range exts {
 		root.AddCommand(ext.Commands(rt)...)
 	}
@@ -137,6 +141,31 @@ func migrationSets(exts []Extension) ([]migrations.Set, error) {
 	return sets, nil
 }
 
+// bootstrapAdmin creates the first administrator from the environment when
+// no user exists. Once any user exists the settings are ignored, so leaving
+// them set does not bring a deleted password back.
+func bootstrapAdmin(ctx context.Context, accounts *auth.Service, cfg *config.Config, log *slog.Logger) error {
+	has, err := accounts.HasUsers(ctx)
+	if err != nil {
+		return err
+	}
+	if has {
+		return nil
+	}
+	if cfg.BootstrapUser == "" && cfg.BootstrapPassword.Empty() {
+		log.Warn("no user exists, so nobody can sign in: set " + config.EnvBootstrapUser + " and " +
+			config.EnvBootstrapPassword + " (or its _FILE form) and restart, or run `toolrackd user create --admin`")
+		return nil
+	}
+	if cfg.BootstrapUser == "" || cfg.BootstrapPassword.Empty() {
+		return fmt.Errorf("set both %s and %s (or its _FILE form) to create the first administrator", config.EnvBootstrapUser, config.EnvBootstrapPassword)
+	}
+	if _, err := accounts.Bootstrap(ctx, cfg.BootstrapUser, cfg.BootstrapPassword.Reveal()); err != nil {
+		return fmt.Errorf("create the first administrator: %w", err)
+	}
+	return nil
+}
+
 func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Command {
 	var addr string
 	cmd := &cobra.Command{
@@ -176,6 +205,18 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				return fmt.Errorf("the database schema is out of date (pending: %s): run `toolrackd migrate up`", strings.Join(pending, ", "))
 			}
 
+			accounts, err := auth.New(pool, auth.Options{BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies, Clock: rt.Clock(), Logger: log})
+			if err != nil {
+				return err
+			}
+			if err := bootstrapAdmin(ctx, accounts, cfg, log); err != nil {
+				return err
+			}
+			if strings.HasPrefix(cfg.BaseURL, "https://") && len(cfg.TrustedProxies) == 0 {
+				log.Warn("failed sign-ins are counted by the address of the connection, which behind a reverse proxy is the proxy's: set " +
+					config.EnvTrustedProxies + " to the proxy's address")
+			}
+
 			mounts := make([]func(chi.Router), 0, len(exts)+2)
 			names := make([]string, 0, len(exts))
 			admin := &adminRegistry{}
@@ -186,6 +227,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 					Logger:       log.With("extension", ext.Name()),
 					Admin:        &Admin{ext: ext.Name(), reg: admin},
 					Capabilities: &Capabilities{ext: ext.Name(), reg: caps},
+					Auth:         &Auth{},
 				}
 				if err := ext.Init(ctx, env); err != nil {
 					return fmt.Errorf("extension %s: init: %w", ext.Name(), err)
@@ -212,12 +254,18 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				Migrations: func(ctx context.Context) ([]migrations.SetStatus, error) {
 					return migrations.Status(ctx, pool, sets...)
 				},
+				Auth:   accounts,
 				Logger: log,
 				Clock:  rt.Clock(),
 			})}, mounts...)
 
 			srv := &http.Server{
-				Handler:           server.New(server.Options{Logger: log, Ready: pool.Ping, Mounts: mounts}),
+				Handler: server.New(server.Options{
+					Logger:     log,
+					Ready:      pool.Ping,
+					Middleware: []func(http.Handler) http.Handler{accounts.Middleware},
+					Mounts:     mounts,
+				}),
 				ReadHeaderTimeout: 10 * time.Second,
 				ReadTimeout:       30 * time.Second,
 				IdleTimeout:       120 * time.Second,

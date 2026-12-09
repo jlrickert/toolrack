@@ -2,10 +2,15 @@
 
 `toolrackd` serves a small web interface on its listen address, `http://127.0.0.1:8080` by default.
 
-| Address  | What it shows                                                                                          |
-| -------- | ------------------------------------------------------------------------------------------------------ |
-| `/`      | The home page, with a link to the admin pages.                                                         |
-| `/admin` | Instance status: version, start time, database readiness, migration state, and the build's extensions. |
+| Address        | Who can open it  | What it shows                                                                                          |
+| -------------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
+| `/`            | Anyone           | The home page.                                                                                         |
+| `/login`       | Anyone           | Sign-in.                                                                                               |
+| `/account`     | Signed-in users  | Your username and role, your password, and the browsers you are signed in on.                          |
+| `/admin`       | Administrators   | Instance status: version, start time, database readiness, migration state, and the build's extensions. |
+| `/admin/users` | Administrators   | The user accounts, and the form that creates one.                                                      |
+
+[Users and sign-in](users.md) covers accounts, the first administrator, and passwords.
 
 The status page refreshes itself every five seconds. If the database stops answering, the page says so; the cause is written to the `toolrackd` log, not to the page.
 
@@ -13,8 +18,6 @@ The status page refreshes itself every five seconds. If the database stops answe
 
 The menu in the top bar switches the color scheme: Kanagawa Wave (the default), Kanagawa Dragon, Kanagawa Lotus (light), Gruvbox Dark, and Tokyo Night. The choice is stored in your browser, so it applies to that browser only.
 
-## No sign-in yet
+## Reaching it from elsewhere
 
-The interface has no sign-in. Anyone who can reach the listen address can open it. Today it shows only the status described above, and it cannot change anything.
-
-`toolrackd` listens on loopback by default. If you bind it to another address or publish it through a reverse proxy, restrict access to `/admin` at the proxy until sign-in exists.
+`toolrackd` listens on loopback by default and speaks plain HTTP. To publish it, put a reverse proxy with TLS in front and set `TOOLRACK_BASE_URL`; see [Behind a reverse proxy](users.md#behind-a-reverse-proxy).

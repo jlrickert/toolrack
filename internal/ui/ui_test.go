@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -16,16 +17,82 @@ import (
 	"github.com/jlrickert/cli-toolkit/clock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/migrations"
 	"github.com/jlrickert/toolrack/internal/ui"
 )
+
+// asAdmin returns a context that carries a signed-in administrator, which
+// every page under /admin requires.
+func asAdmin(t *testing.T) context.Context {
+	t.Helper()
+	return auth.WithUser(t.Context(), auth.User{ID: 1, Username: "root", IsAdmin: true})
+}
+
+// getAs requests path as user, or as nobody when user is nil.
+func getAs(t *testing.T, opts ui.Options, user *auth.User, path string, header ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := chi.NewRouter()
+	ui.Mount(opts)(r)
+	ctx := t.Context()
+	if user != nil {
+		ctx = auth.WithUser(ctx, *user)
+	}
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAdminPagesAreForAdministrators(t *testing.T) {
+	opts := ui.Options{
+		Extensions: []string{"billing"},
+		Pages: []ui.Page{{Extension: "billing", Path: "invoices", Title: "Invoices", Body: func(*http.Request) (template.HTML, error) {
+			return "<p>three invoices</p>", nil
+		}}},
+		Migrations: current,
+	}
+	plain := &auth.User{ID: 2, Username: "sam"}
+	for _, path := range []string{"/admin", "/admin/status", "/admin/ext/billing/invoices"} {
+		// Nobody signed in: sent to sign in, and back here afterwards.
+		rec := getAs(t, opts, nil, path)
+		require.Equal(t, http.StatusSeeOther, rec.Code, path)
+		require.Equal(t, "/login?next="+url.QueryEscape(path), rec.Header().Get("Location"), path)
+		require.NotContains(t, rec.Body.String(), "three invoices", path)
+
+		// Signed in, but not an administrator: refused.
+		rec = getAs(t, opts, plain, path)
+		require.Equal(t, http.StatusForbidden, rec.Code, path)
+		require.NotContains(t, rec.Body.String(), "three invoices", path)
+	}
+
+	// A page fragment cannot follow a redirect into a whole page, so htmx is
+	// told to navigate instead.
+	rec := getAs(t, opts, nil, "/admin/status", "HX-Request", "true")
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Equal(t, "/login", rec.Header().Get("HX-Redirect"))
+}
+
+func TestHomeShowsWhoIsSignedIn(t *testing.T) {
+	// Nobody: no admin link to tempt them.
+	body := getAs(t, ui.Options{}, nil, "/").Body.String()
+	require.NotContains(t, body, `<a href="/admin"`)
+
+	body = getAs(t, ui.Options{}, &auth.User{ID: 2, Username: "sam", DisplayName: "Sam <b>"}, "/").Body.String()
+	require.Contains(t, body, `<a href="/account">Sam &lt;b&gt;</a>`)
+	require.NotContains(t, body, `<a href="/admin"`)
+	require.Contains(t, body, `action="/logout"`)
+}
 
 func get(t *testing.T, opts ui.Options, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	r := chi.NewRouter()
 	ui.Mount(opts)(r)
 	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+	r.ServeHTTP(rec, httptest.NewRequestWithContext(asAdmin(t), http.MethodGet, path, nil))
 	return rec
 }
 
@@ -77,7 +144,7 @@ func TestAdminStatus(t *testing.T) {
 	clk.Advance(90 * time.Second)
 
 	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/admin", nil))
+	r.ServeHTTP(rec, httptest.NewRequestWithContext(asAdmin(t), http.MethodGet, "/admin", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	body := rec.Body.String()
@@ -109,7 +176,7 @@ func TestStatusChecksAreShared(t *testing.T) {
 	})(r)
 	load := func(path string) string {
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		r.ServeHTTP(rec, httptest.NewRequestWithContext(asAdmin(t), http.MethodGet, path, nil))
 		require.Equal(t, http.StatusOK, rec.Code)
 		return rec.Body.String()
 	}
@@ -211,7 +278,7 @@ func TestStaticFiles(t *testing.T) {
 	require.Equal(t, "no-cache", first.Header().Get("Cache-Control"))
 	r := chi.NewRouter()
 	ui.Mount(ui.Options{})(r)
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/app.css", nil)
+	req := httptest.NewRequestWithContext(asAdmin(t), http.MethodGet, "/static/app.css", nil)
 	req.Header.Set("If-None-Match", tag)
 	again := httptest.NewRecorder()
 	r.ServeHTTP(again, req)

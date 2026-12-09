@@ -1,0 +1,54 @@
+{{define "content"}}
+<p class="crumbs">admin</p>
+<h1>Users</h1>
+{{- if .Notice}}
+<p class="flash ok" role="status">{{.Notice}}</p>
+{{- end}}
+{{- if .Error}}
+<p class="flash err" role="alert">{{.Error}}</p>
+{{- end}}
+<div class="panels">
+  <section class="panel wide">
+    <h2>Accounts</h2>
+    <table class="data">
+      <thead>
+        <tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Signs in with</th><th scope="col">State</th></tr>
+      </thead>
+      <tbody>
+        {{- range .Data.Users}}
+        <tr>
+          <td><a href="/admin/users/{{.ID}}">{{.Username}}</a></td>
+          <td>{{.DisplayName}}</td>
+          <td>{{if .Admin}}administrator{{else}}user{{end}}</td>
+          <td>{{if .HasPassword}}password{{else}}provider{{end}}</td>
+          <td>
+            {{- if .Disabled}}<span class="state err">disabled</span>
+            {{- else if .MustChangePassword}}<span class="state warn">must change password</span>
+            {{- else}}<span class="state ok">active</span>{{end -}}
+          </td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>New user</h2>
+    <form method="post" action="/admin/users" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Username
+        <input type="text" name="username" value="{{.Data.Form.Username}}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+      </label>
+      <label>Name (optional)
+        <input type="text" name="display_name" value="{{.Data.Form.DisplayName}}" autocomplete="off">
+      </label>
+      <label>Temporary password
+        <input type="password" name="password" autocomplete="new-password" minlength="{{.Data.MinLen}}" required>
+        <small>At least {{.Data.MinLen}} characters. The user chooses their own at first sign-in.</small>
+      </label>
+      <label class="check"><input type="checkbox" name="admin" value="1"{{if .Data.Form.Admin}} checked{{end}}> Administrator</label>
+      <button type="submit" class="button">Create user</button>
+    </form>
+  </section>
+</div>
+{{end}}

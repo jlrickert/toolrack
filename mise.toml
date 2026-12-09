@@ -6,6 +6,10 @@ golangci-lint = "2"
 [[env]]
 TOOLRACK_LISTEN = "127.0.0.1:8080"
 TOOLRACK_DATABASE_URL = "postgres://toolrack:toolrack@127.0.0.1:56432/toolrack?sslmode=disable"
+# The first administrator of a new development database. The password is
+# temporary: toolrackd makes you choose your own at the first sign-in.
+TOOLRACK_BOOTSTRAP_ADMIN_USER = "admin"
+TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD = "toolrack-dev-admin"
 
 # Optional overrides from a git-ignored .env (see .env.example). Loaded last, so it wins.
 [[env]]

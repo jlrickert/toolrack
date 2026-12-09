@@ -2,8 +2,9 @@
 
 This directory holds user-facing documentation: how to install, configure, and use toolrack.
 
-Toolrack is an early scaffold. The daemon starts, connects to its database, and serves a status page; the gateway itself is not built yet.
+Toolrack is an early scaffold. The daemon starts, connects to its database, has user accounts with sign-in, and serves a status page; the gateway itself is not built yet.
 
 - [Installing and updating](installing.md): Homebrew, release archives, `toolrack update`, and which versions work together.
 - [Configuration](configuration.md): environment variables, the database, and health endpoints.
-- [Web interface](web-interface.md): the home page, the admin status page, and color schemes.
+- [Users and sign-in](users.md): accounts, the first administrator, passwords, and `toolrackd user`.
+- [Web interface](web-interface.md): the pages, who can open each, and color schemes.
