@@ -56,3 +56,20 @@ func TestReadyz(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	require.Equal(t, "not ready\n", rec.Body.String(), "the cause is not sent to the client")
 }
+
+func TestHeadIsAnsweredLikeGet(t *testing.T) {
+	h := server.New(server.Options{Mounts: []func(chi.Router){
+		func(r chi.Router) {
+			r.Get("/extra", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("extra")) })
+		},
+	}})
+	// Health checkers and proxies often probe with HEAD.
+	for _, path := range []string{"/healthz", "/readyz", "/extra"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodHead, path, nil))
+		require.Equal(t, http.StatusOK, rec.Code, path)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/healthz", nil))
+	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+}
