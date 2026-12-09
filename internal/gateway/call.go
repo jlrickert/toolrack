@@ -18,8 +18,8 @@ import (
 // that it did. tokenID is the access token the agent used, or zero.
 //
 // The result is the server's own, passed on as it came. When the server
-// could not be reached or did not answer in time, the result is a tool
-// error in toolrack's words, and the cause goes to the log. A failed call
+// could not be reached, did not answer in time, or refused the call, the
+// result is a tool error in toolrack's words, and the cause goes to the log. A failed call
 // is not tried again: nothing says whether the server ran it.
 func (s *Service) Call(ctx context.Context, userID, tokenID int64, fullName string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	args = bytes.TrimSpace(args)
@@ -51,9 +51,13 @@ func (s *Service) Call(ctx context.Context, userID, tokenID int64, fullName stri
 	case callErr != nil:
 		outcome = outcomeFailed
 		s.log.Warn("gateway: a call failed", "connection", t.ConnectionID, "tool", t.ID, "error", callErr)
+		// In toolrack's words: what the server said is its own text.
 		text := "toolrack could not reach this tool's server."
-		if timedOut(callErr) {
+		switch {
+		case timedOut(callErr):
 			text = "This tool's server did not answer in time. The call may or may not have run."
+		case refused(callErr):
+			text = "This tool's server refused the call. Check the arguments against the tool's description."
 		}
 		result = &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 	case result.IsError:

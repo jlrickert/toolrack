@@ -66,4 +66,5 @@ Changes take effect on the agent's next request. A tool you hide is gone from th
 | `toolrack is not signed in`                           | Run `toolrack login`, or create a new access token.                         |
 | `does not offer "gateway"`                            | The server is older than this feature. Upgrade `toolrackd`.                 |
 | `toolrack could not reach this tool's server`         | The connection's server is down or its credential stopped working. Press **List tools again** to see which. |
+| `This tool's server refused the call`                 | The server answered, and would not run the call. Most often the arguments are not what the tool expects. |
 | `This tool's server did not answer in time`           | The call took longer than 50 seconds. It may still have run.                |

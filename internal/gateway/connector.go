@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jlrickert/toolrack/internal/netguard"
@@ -54,6 +55,13 @@ func unusable(err error) bool {
 func timedOut(err error) bool {
 	var netErr net.Error
 	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
+}
+
+// refused reports whether err is the server's answer that it will not run
+// the request, as it gives for arguments it does not accept.
+func refused(err error) bool {
+	var answer *jsonrpc.Error
+	return errors.As(err, &answer)
 }
 
 // The session cache.

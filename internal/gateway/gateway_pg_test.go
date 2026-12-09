@@ -173,6 +173,16 @@ func TestToolsStartHiddenAndCallsAreTheOwners(t *testing.T) {
 	require.True(t, res.IsError)
 	require.Equal(t, "it failed", text(t, res))
 
+	// The upstream refuses the call, here for an argument it requires. The
+	// agent is told so, and not in the upstream's words.
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "change")
+	res, err = svc.Call(ctx, pat.ID, 0, "test__change", nil)
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	require.Contains(t, text(t, res), "refused the call")
+	require.NotContains(t, text(t, res), "text is required")
+	gatewaytest.SetMode(t, svc, c, gateway.ModeHidden, "change")
+
 	// The upstream does not answer: a tool error in toolrack's words, in time.
 	start := time.Now()
 	res, err = svc.Call(ctx, pat.ID, 0, "test__hang", nil)
@@ -193,11 +203,11 @@ func TestToolsStartHiddenAndCallsAreTheOwners(t *testing.T) {
 		got = append(got, tool+" "+outcome)
 	}
 	require.NoError(t, rows.Err())
-	require.Equal(t, []string{"echo ok", "fail tool_error", "hang failed"}, got)
+	require.Equal(t, []string{"echo ok", "fail tool_error", "change failed", "hang failed"}, got)
 
 	counts, err := svc.Counts(ctx)
 	require.NoError(t, err)
-	require.Equal(t, gateway.Counts{Connections: 1, Tools: 4, Calls: 3}, counts)
+	require.Equal(t, gateway.Counts{Connections: 1, Tools: 4, Calls: 4}, counts)
 
 	// Removing the connection takes its tools along.
 	require.NoError(t, svc.RemoveConnection(ctx, pat.ID, c.ID))
