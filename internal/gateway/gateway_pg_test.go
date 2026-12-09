@@ -369,6 +369,25 @@ func TestCredentialIsSealedAndBoundToItsRow(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// A credential is sealed to its row: the person and the connection. The two
+// ids are counted separately, and a new database starts both at one, so this
+// uses a person and a connection whose ids differ.
+func TestCredentialEnteredWithTheConnectionOpens(t *testing.T) {
+	env := authtest.New(t)
+	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
+	env.User(t, "sam", false)
+	env.User(t, "lee", false)
+	pat := env.User(t, "pat", false)
+	upstream := mcptest.New(t)
+	upstream.RequireToken("upstream-secret-value")
+
+	first := gatewaytest.Connect(t, svc, pat.ID, "first", upstream)
+	second := gatewaytest.Connect(t, svc, pat.ID, "second", upstream)
+	require.NotEqual(t, pat.ID, first.ID)
+	require.NotEqual(t, pat.ID, second.ID)
+	require.Equal(t, "Bearer upstream-secret-value", upstream.Header("Authorization"))
+}
+
 func TestPrivateAddressesAreRefused(t *testing.T) {
 	env := authtest.New(t)
 	svc := gatewaytest.New(t, env, gateway.Options{})

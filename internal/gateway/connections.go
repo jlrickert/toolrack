@@ -180,7 +180,7 @@ func (s *Service) insertConnection(ctx context.Context, userID int64, name, addr
 	}
 	if cred.Value != "" {
 		// The sealed value is bound to the row, so it needs the row's id.
-		sealed, keyID, err := s.box.Seal(cred.Value, binding(id, userID))
+		sealed, keyID, err := s.box.Seal(cred.Value, binding(userID, id))
 		if err != nil {
 			return 0, fmt.Errorf("gateway: seal the credential of connection %d: %w", id, err)
 		}
