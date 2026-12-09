@@ -1,0 +1,110 @@
+// Package netguard makes the HTTP client toolrackd uses for addresses its
+// users supply, such as a connection's MCP server.
+//
+// A user must not be able to point toolrackd at the operator's own network.
+// The client refuses loopback, private, link-local, and other non-public
+// addresses unless the operator has allowed them. The check is made on the
+// address actually dialed, after the name is resolved, so a name that
+// resolves to a private address is refused as well. It follows no redirects
+// and uses no proxy.
+package netguard
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"syscall"
+	"time"
+)
+
+// ErrRefused means an address is one toolrackd does not connect to.
+var ErrRefused = errors.New("the address is not a public one, and this server does not connect to it")
+
+// shared is the carrier-grade NAT range, which is not public either.
+var shared = netip.MustParsePrefix("100.64.0.0/10")
+
+// Guard decides which addresses may be dialed.
+type Guard struct {
+	// Allow lists addresses and ranges that are permitted although they are
+	// not public.
+	Allow []netip.Prefix
+}
+
+// Allowed reports whether addr may be dialed.
+func (g Guard) Allowed(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	for _, p := range g.Allow {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return addr.IsValid() &&
+		!addr.IsUnspecified() &&
+		!addr.IsLoopback() &&
+		!addr.IsPrivate() &&
+		!addr.IsLinkLocalUnicast() &&
+		!addr.IsLinkLocalMulticast() &&
+		!addr.IsInterfaceLocalMulticast() &&
+		!addr.IsMulticast() &&
+		!shared.Contains(addr)
+}
+
+// CheckURL reports whether address is one a person may enter: an http or
+// https URL with a host and no credentials in it. It does not resolve the
+// name; the client checks what it dials.
+func CheckURL(address string) (*url.URL, error) {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, errors.New("the address must be an http or https URL, such as https://mcp.example.com/mcp")
+	}
+	if u.User != nil {
+		return nil, errors.New("the address must not contain a username or password; enter the credential in its own field")
+	}
+	if u.Fragment != "" {
+		return nil, errors.New("the address must not contain a fragment (the part after #)")
+	}
+	return u, nil
+}
+
+// control runs on each connection just before it is made, with the address
+// the name resolved to.
+func (g Guard) control(_, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return fmt.Errorf("netguard: %w", err)
+	}
+	if !g.Allowed(ap.Addr()) {
+		return ErrRefused
+	}
+	return nil
+}
+
+// Transport returns an HTTP transport that dials only allowed addresses.
+func (g Guard) Transport() *http.Transport {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: g.control}
+	return &http.Transport{
+		// No proxy: the check is on the address dialed, and with a proxy
+		// that would be the proxy's.
+		Proxy:                 nil,
+		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          32,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+	}
+}
+
+// Client returns an HTTP client that dials only allowed addresses and does
+// not follow redirects: a redirect is returned to the caller as the answer.
+func (g Guard) Client() *http.Client {
+	return &http.Client{
+		Transport: g.Transport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
