@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +98,8 @@ type Options struct {
 	Version string
 	// Extensions names the build's extensions, in registration order.
 	Extensions []string
+	// Capabilities names what the server offers the CLI.
+	Capabilities []string
 	// Pages are the extensions' admin pages. The caller has validated them.
 	Pages []Page
 	// Ready reports whether the database answers. Nil means always ready.
@@ -153,6 +156,8 @@ type status struct {
 	Sets       []migrations.SetStatus
 	Pending    int
 	Extensions []extension
+	// Capabilities names what the server offers the CLI, sorted.
+	Capabilities []string
 }
 
 // checks is the outcome of one round of database checks.
@@ -179,6 +184,7 @@ type handler struct {
 	last    checks
 	nav     []navGroup
 	exts    []extension
+	caps    []string
 
 	home, admin, page, fragment *template.Template
 }
@@ -190,6 +196,7 @@ func Mount(opts Options) func(chi.Router) {
 		h.log = slog.New(slog.DiscardHandler)
 	}
 	h.started = h.clock.Now()
+	h.caps = slices.Sorted(slices.Values(opts.Capabilities))
 
 	parse := func(files ...string) *template.Template {
 		return template.Must(template.ParseFS(templateFS, files...))
@@ -319,16 +326,17 @@ func (h *handler) servePage(p Page) http.HandlerFunc {
 func (h *handler) status(ctx context.Context) status {
 	c := h.check(ctx)
 	return status{
-		Version:    h.opts.Version,
-		GoVersion:  runtime.Version(),
-		Started:    h.started.UTC().Format(timeLayout),
-		Uptime:     c.at.Sub(h.started).Truncate(time.Second).String(),
-		Checked:    c.at.UTC().Format(timeLayout),
-		DBReady:    c.dbReady,
-		SetsKnown:  c.setsKnown,
-		Sets:       c.sets,
-		Pending:    c.pending,
-		Extensions: h.exts,
+		Version:      h.opts.Version,
+		GoVersion:    runtime.Version(),
+		Started:      h.started.UTC().Format(timeLayout),
+		Uptime:       c.at.Sub(h.started).Truncate(time.Second).String(),
+		Checked:      c.at.UTC().Format(timeLayout),
+		DBReady:      c.dbReady,
+		SetsKnown:    c.setsKnown,
+		Sets:         c.sets,
+		Pending:      c.pending,
+		Extensions:   h.exts,
+		Capabilities: h.caps,
 	}
 }
 

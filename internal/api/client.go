@@ -1,0 +1,110 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+)
+
+// DefaultServer is the server the CLI talks to when none is configured:
+// toolrackd's default listen address.
+const DefaultServer = "http://127.0.0.1:8080"
+
+// maxInfoBytes bounds a server description. A real one is far smaller.
+const maxInfoBytes = 1 << 20
+
+// Client reads a server's description.
+type Client struct {
+	// Server is the server's base URL, such as https://mcp.example.com.
+	Server string
+	// HTTP makes the requests. Nil means a client with a 10-second timeout.
+	HTTP *http.Client
+	// UserAgent is sent with each request when set.
+	UserAgent string
+}
+
+// Info fetches the server's description.
+func (c *Client) Info(ctx context.Context) (ServerInfo, error) {
+	base, err := url.Parse(c.Server)
+	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
+		return ServerInfo{}, fmt.Errorf("server address %q is not an http or https URL", c.Server)
+	}
+	endpoint := strings.TrimRight(base.String(), "/") + ServerInfoPath
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return ServerInfo{}, err
+	}
+	req.Header.Set("Accept", "application/json")
+	if c.UserAgent != "" {
+		req.Header.Set("User-Agent", c.UserAgent)
+	}
+	client := c.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("reach the server at %s: %w", c.Server, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return ServerInfo{}, fmt.Errorf("the server at %s does not describe itself at %s: it is not a toolrack server, or it predates this command", c.Server, ServerInfoPath)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return ServerInfo{}, fmt.Errorf("the server at %s answered %s", c.Server, resp.Status)
+	}
+	var info ServerInfo
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxInfoBytes)).Decode(&info); err != nil {
+		return ServerInfo{}, fmt.Errorf("the server at %s sent a description this CLI cannot read: %w", c.Server, err)
+	}
+	if info.Name != "toolrack" {
+		return ServerInfo{}, fmt.Errorf("the server at %s is not a toolrack server", c.Server)
+	}
+	return info, nil
+}
+
+// MissingCapabilityError says that a server does not offer what a CLI
+// feature needs, and which side has to change.
+type MissingCapabilityError struct {
+	// Capability is the name the feature needs.
+	Capability string
+	// Retired is true when the server offered the capability once and has
+	// dropped it, which means this CLI is the side that is out of date.
+	Retired bool
+	// Server is the server's address, and Version what it reports.
+	Server, Version string
+}
+
+func (e *MissingCapabilityError) Error() string {
+	if e.Retired {
+		return fmt.Sprintf("this toolrack is too old for the server at %s: the server no longer offers %q. Update toolrack (`toolrack update`)", e.Server, e.Capability)
+	}
+	return fmt.Sprintf("the server at %s (version %s) does not offer %q: it needs an upgrade, or it is built without that feature", e.Server, e.Version, e.Capability)
+}
+
+// Require returns nil when the server offers the capability, and a
+// *MissingCapabilityError when it does not. A command that depends on a
+// server feature calls it before using the feature.
+func (c *Client) Require(ctx context.Context, capability string) error {
+	info, err := c.Info(ctx)
+	if err != nil {
+		return err
+	}
+	if info.Offers(capability) {
+		return nil
+	}
+	return &MissingCapabilityError{
+		Capability: capability,
+		Retired:    slices.Contains(info.Retired, capability),
+		Server:     c.Server,
+		Version:    info.Version,
+	}
+}

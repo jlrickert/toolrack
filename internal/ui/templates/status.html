@@ -72,6 +72,19 @@
     <p>This build has no extensions.</p>
     {{- end}}
   </section>
+
+  <section class="panel">
+    <h2>Capabilities</h2>
+    {{- if .Capabilities}}
+    <ul class="names">
+      {{- range .Capabilities}}
+      <li>{{.}}</li>
+      {{- end}}
+    </ul>
+    {{- else}}
+    <p>This server offers the CLI nothing yet.</p>
+    {{- end}}
+  </section>
 </div>
 
 <p class="checked">checked {{.Checked}} · refreshes every 5 s</p>

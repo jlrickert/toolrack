@@ -145,6 +145,15 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.Error(t, ext.env.Admin.AddPage(daemon.AdminPage{Path: "late", Title: "Late", Body: nil}),
 		"pages cannot be added once serve is running")
 
+	// The server describes itself to the CLI, extension capabilities included.
+	code, body = get("/api/v1/server")
+	require.Equal(t, http.StatusOK, code)
+	require.JSONEq(t, `{"name":"toolrack","version":"test","extensions":["fake"],"capabilities":["fake.things"],"retired":["fake.old-things"]}`, body)
+	code, body = get("/admin")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, body, "<li>fake.things</li>")
+	require.ErrorContains(t, ext.env.Capabilities.Add("late"), "Init")
+
 	cancel()
 	select {
 	case err := <-done:

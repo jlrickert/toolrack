@@ -1,9 +1,8 @@
 // Package daemon assembles toolrackd.
 //
-// It is one of toolrack's two extension points (the other is pkg/client). A
-// downstream build calls Main with its own extensions to produce a toolrackd
-// that carries extra database migrations, HTTP routes, admin pages, and
-// commands:
+// It is toolrack's extension point. A downstream build calls Main with its
+// own extensions to produce a toolrackd that carries extra database
+// migrations, HTTP routes, admin pages, capabilities, and commands:
 //
 //	func main() { os.Exit(daemon.Main(version, myExtension{})) }
 //
@@ -26,6 +25,7 @@ import (
 	"github.com/jlrickert/cli-toolkit/toolkit"
 	"github.com/spf13/cobra"
 
+	"github.com/jlrickert/toolrack/internal/api"
 	"github.com/jlrickert/toolrack/internal/boot"
 	"github.com/jlrickert/toolrack/internal/config"
 	"github.com/jlrickert/toolrack/internal/db"
@@ -67,6 +67,8 @@ type Env struct {
 	Logger *slog.Logger
 	// Admin adds the extension's pages to the admin interface at /admin.
 	Admin *Admin
+	// Capabilities declares what the extension lets the toolrack CLI do.
+	Capabilities *Capabilities
 }
 
 // Main runs toolrackd with the given extensions and returns the process exit code.
@@ -174,14 +176,16 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				return fmt.Errorf("the database schema is out of date (pending: %s): run `toolrackd migrate up`", strings.Join(pending, ", "))
 			}
 
-			mounts := make([]func(chi.Router), 0, len(exts)+1)
+			mounts := make([]func(chi.Router), 0, len(exts)+2)
 			names := make([]string, 0, len(exts))
 			admin := &adminRegistry{}
+			caps := newCapabilityRegistry()
 			for _, ext := range exts {
 				env := Env{
-					DB:     pool,
-					Logger: log.With("extension", ext.Name()),
-					Admin:  &Admin{ext: ext.Name(), reg: admin},
+					DB:           pool,
+					Logger:       log.With("extension", ext.Name()),
+					Admin:        &Admin{ext: ext.Name(), reg: admin},
+					Capabilities: &Capabilities{ext: ext.Name(), reg: caps},
 				}
 				if err := ext.Init(ctx, env); err != nil {
 					return fmt.Errorf("extension %s: init: %w", ext.Name(), err)
@@ -189,14 +193,22 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				mounts = append(mounts, ext.Routes)
 				names = append(names, ext.Name())
 			}
-			admin.sealed = true
+			admin.sealed, caps.sealed = true, true
 
-			// The web interface mounts first; extension routes follow.
-			mounts = append([]func(chi.Router){ui.Mount(ui.Options{
-				Version:    version,
-				Extensions: names,
-				Pages:      admin.pages,
-				Ready:      pool.Ping,
+			// The core's routes mount first; extension routes follow.
+			describe := api.Mount(api.ServerInfo{
+				Name:         "toolrack",
+				Version:      version,
+				Extensions:   names,
+				Capabilities: caps.offered,
+				Retired:      caps.retired,
+			})
+			mounts = append([]func(chi.Router){describe, ui.Mount(ui.Options{
+				Version:      version,
+				Extensions:   names,
+				Capabilities: caps.offered,
+				Pages:        admin.pages,
+				Ready:        pool.Ping,
 				Migrations: func(ctx context.Context) ([]migrations.SetStatus, error) {
 					return migrations.Status(ctx, pool, sets...)
 				},
