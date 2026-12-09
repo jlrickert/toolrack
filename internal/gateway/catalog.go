@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -70,6 +71,12 @@ func (t Tool) Unusable() string {
 func (t Tool) Offered() bool {
 	return t.Mode == ModeDirect && !t.Changed() && !t.Missing() && t.Unusable() == ""
 }
+
+// sqlOffered is Offered as a condition on toolrack.tools aliased t joined
+// to toolrack.connections aliased c. A test holds the two to each other.
+const sqlOffered = `t.mode = 'direct' AND t.hash = t.accepted_hash AND t.missing_at IS NULL
+	AND (c.name || '` + Separator + `' || t.name) ~ '^[A-Za-z0-9_.-]{1,128}$'
+	AND jsonb_typeof(t.input_schema) = 'object' AND t.input_schema->>'type' = 'object'`
 
 // objectSchema reports whether schema is a JSON object whose type is
 // "object", which is what a tool's arguments must be.
@@ -163,6 +170,8 @@ type Refreshed struct {
 const (
 	errRefusedAddress = UserError("That address is not one this server may reach. Its administrator decides which private addresses are allowed.")
 	errUnreachable    = UserError("The server could not be reached, or did not answer as an MCP server. Check the address and the credential.")
+	// errUnreadableCredential is for a stored credential that did not open.
+	errUnreadableCredential = UserError("This connection's credential can no longer be read. Enter it again.")
 )
 
 // Refresh lists a connection's tools again and brings the catalog up to
@@ -175,32 +184,98 @@ func (s *Service) Refresh(ctx context.Context, userID, connectionID int64) (Refr
 	return s.refresh(ctx, connectionID)
 }
 
-// refreshQuietly is Refresh for when the server itself says its tools
-// changed. Nobody is waiting for the answer.
-func (s *Service) refreshQuietly(connectionID int64) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*s.listTimeout)
+// noticeGap is the least time between two listings a server asked for by
+// saying its tools changed.
+const noticeGap = 5 * time.Second
+
+// noticed is called when a connection's server says its tools changed.
+// Nobody is waiting for the answer, and the server may say so as often as
+// it likes: one listing runs at a time for a connection, one more is
+// remembered while it does, and the rest are dropped.
+func (s *Service) noticed(connectionID int64) {
+	s.mu.Lock()
+	if _, running := s.relisting[connectionID]; running {
+		s.relisting[connectionID] = true
+		s.mu.Unlock()
+		return
+	}
+	s.relisting[connectionID] = false
+	s.mu.Unlock()
+
+	started := s.spawn(func() {
+		for {
+			s.relist(connectionID)
+			s.mu.Lock()
+			again := s.relisting[connectionID]
+			if again {
+				s.relisting[connectionID] = false
+			} else {
+				delete(s.relisting, connectionID)
+			}
+			s.mu.Unlock()
+			if !again {
+				return
+			}
+			select {
+			case <-s.ctx.Done():
+				s.mu.Lock()
+				delete(s.relisting, connectionID)
+				s.mu.Unlock()
+				return
+			case <-time.After(noticeGap):
+			}
+		}
+	})
+	if !started {
+		s.mu.Lock()
+		delete(s.relisting, connectionID)
+		s.mu.Unlock()
+	}
+}
+
+// relist lists a connection's tools over the session that carried the
+// notice, which stays open.
+func (s *Service) relist(connectionID int64) {
+	ctx, cancel := context.WithTimeout(s.ctx, 2*s.listTimeout)
 	defer cancel()
-	// The session that carried the notice stays open.
-	if _, err := s.list(ctx, connectionID, false); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	_, err := s.list(ctx, connectionID, false)
+	// No row means the connection was removed meanwhile.
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) && s.ctx.Err() == nil {
 		s.log.Warn("gateway: listing tools after a change notice failed", "connection", connectionID, "error", err)
 	}
 }
 
+// refresh lists a connection's tools over a new session. When the server
+// or the stored credential is what failed, the connection is marked and
+// the error is in words for its owner. Any other failure is toolrackd's
+// own and is returned as it is.
 func (s *Service) refresh(ctx context.Context, connectionID int64) (Refreshed, error) {
 	r, err := s.list(ctx, connectionID, true)
 	if err == nil {
 		return r, nil
 	}
-	s.log.Warn("gateway: listing tools failed", "connection", connectionID, "error", err)
-	if _, dbErr := s.pool.Exec(ctx, `UPDATE toolrack.connections SET listed_at = $2, list_failed = true WHERE id = $1`,
-		connectionID, s.clock.Now()); dbErr != nil {
-		return Refreshed{}, dbErr
+	if !unusable(err) {
+		return Refreshed{}, fmt.Errorf("gateway: list the tools of connection %d: %w", connectionID, err)
 	}
-	if errors.Is(err, netguard.ErrRefused) {
+	s.log.Warn("gateway: listing tools failed", "connection", connectionID, "error", err)
+	// The caller's context may be what ran out; the mark is still owed.
+	mark, cancel := context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
+	defer cancel()
+	if _, dbErr := s.pool.Exec(mark, `UPDATE toolrack.connections SET listed_at = $2, list_failed = true WHERE id = $1`,
+		connectionID, s.clock.Now()); dbErr != nil {
+		return Refreshed{}, fmt.Errorf("gateway: mark connection %d as unreachable: %w", connectionID, dbErr)
+	}
+	switch {
+	case errors.Is(err, errCredential):
+		return Refreshed{}, errUnreadableCredential
+	case errors.Is(err, netguard.ErrRefused):
 		return Refreshed{}, errRefusedAddress
 	}
 	return Refreshed{}, errUnreachable
 }
+
+// markTimeout bounds a write made after the caller's own time has run out.
+const markTimeout = 10 * time.Second
 
 // list asks the server for its tools and stores them.
 func (s *Service) list(ctx context.Context, connectionID int64, fresh bool) (Refreshed, error) {
@@ -216,7 +291,7 @@ func (s *Service) list(ctx context.Context, connectionID int64, fresh bool) (Ref
 	tools, err := conn.ListTools(ctx)
 	if err != nil {
 		s.drop(connectionID)
-		return Refreshed{}, err
+		return Refreshed{}, fromUpstream(err)
 	}
 	entries, skipped := readListing(tools)
 	r, err := s.store(ctx, connectionID, entries)
@@ -376,7 +451,7 @@ func (s *Service) Tools(ctx context.Context, userID, connectionID int64, f ToolF
 func (s *Service) OfferedTools(ctx context.Context, userID int64) ([]Tool, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+toolColumns+`
 		FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id
-		WHERE `+canUse+` AND t.mode = 'direct' AND t.hash = t.accepted_hash AND t.missing_at IS NULL
+		WHERE `+canUse+` AND `+sqlOffered+`
 		ORDER BY c.name, t.name`, userID)
 	if err != nil {
 		return nil, err

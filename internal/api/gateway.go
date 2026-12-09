@@ -21,8 +21,9 @@ const MCPPath = "/api/mcp"
 // CapGateway: the server answers MCP at MCPPath. `toolrack mcp` needs it.
 const CapGateway = "gateway"
 
-// maxMCPRequest bounds one MCP message from an agent.
-const maxMCPRequest = 2 << 20
+// MaxMCPRequest bounds one MCP message from an agent. The CLI holds an
+// agent to the same limit, so a message it accepts is one the server takes.
+const MaxMCPRequest = 2 << 20
 
 // GatewayOptions configures the agent endpoint.
 type GatewayOptions struct {
@@ -86,7 +87,7 @@ func MountGateway(opts GatewayOptions) func(chi.Router) {
 	handler := mcp.NewStreamableHTTPHandler(build, &mcp.StreamableHTTPOptions{
 		Stateless:           true,
 		JSONResponse:        true,
-		MaxRequestBodyBytes: maxMCPRequest,
+		MaxRequestBodyBytes: MaxMCPRequest,
 		// That check guards servers anyone on the machine can use. This one
 		// answers nobody without a token or a session, and it would refuse
 		// every request that comes through a reverse proxy on the same host.

@@ -16,8 +16,14 @@ import (
 	"github.com/jlrickert/toolrack/internal/api"
 )
 
-// maxMessage bounds one MCP message read from the agent.
-const maxMessage = 4 << 20
+// JSON-RPC error codes the bridge answers with.
+const (
+	// codeInvalidRequest is JSON-RPC's own code for a message that cannot
+	// be taken.
+	codeInvalidRequest = -32600
+	// codeServer is in the range JSON-RPC leaves to implementations.
+	codeServer = -32000
+)
 
 func (a *app) mcpCmd() *cobra.Command {
 	return &cobra.Command{
@@ -61,14 +67,23 @@ func bridge(ctx context.Context, c *api.Client, in io.Reader, out io.Writer) err
 	}
 	defer wg.Wait()
 
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 64<<10), maxMessage)
-	for scanner.Scan() {
-		message := bytes.TrimSpace(scanner.Bytes())
+	reader := bufio.NewReader(in)
+	for {
+		message, tooLong, err := readLine(reader, api.MaxMCPRequest)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read from the agent: %w", err)
+		}
+		if tooLong {
+			// Its id was not read, so the answer cannot name the request.
+			write(rpcError(nil, codeInvalidRequest, fmt.Sprintf("toolrack: a message of more than %d MiB cannot be sent", api.MaxMCPRequest>>20)))
+			continue
+		}
 		if len(message) == 0 {
 			continue
 		}
-		message = append([]byte(nil), message...)
 		var head struct {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
@@ -114,10 +129,34 @@ func bridge(ctx context.Context, c *api.Client, in io.Reader, out io.Writer) err
 			send()
 		}()
 	}
-	if err := scanner.Err(); err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("read from the agent: %w", err)
+}
+
+// readLine reads one line of at most limit bytes, without its end and the
+// space around it. A longer line is read to its end and reported as too
+// long. The last line of the input is returned before io.EOF is.
+func readLine(r *bufio.Reader, limit int) (line []byte, tooLong bool, err error) {
+	for {
+		part, err := r.ReadSlice('\n')
+		if !tooLong {
+			line = append(line, part...)
+		}
+		if len(line) > limit+1 {
+			line, tooLong = nil, true
+		}
+		// The input may end without ending its last line.
+		lastLine := errors.Is(err, io.EOF) && (len(line) > 0 || tooLong)
+		switch {
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		case err != nil && !lastLine:
+			return nil, false, err
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) > limit {
+			return nil, true, nil
+		}
+		return line, tooLong, nil
 	}
-	return nil
 }
 
 // failure is the answer to a request the server did not answer in MCP.
@@ -131,9 +170,15 @@ func failure(id json.RawMessage, server string, status int, err error) []byte {
 	default:
 		text = fmt.Sprintf("toolrack: the server at %s answered %d %s", server, status, http.StatusText(status))
 	}
+	return rpcError(id, codeServer, text)
+}
+
+// rpcError is a JSON-RPC error answer. A nil id is written as null, which
+// is what JSON-RPC asks for when the request's id is not known.
+func rpcError(id json.RawMessage, code int, text string) []byte {
 	out, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": id,
-		"error": map[string]any{"code": -32000, "message": text},
+		"error": map[string]any{"code": code, "message": text},
 	})
 	return out
 }

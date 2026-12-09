@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,11 +28,15 @@ type Connector interface {
 	Close() error
 }
 
-// maxResponse bounds one answer from an upstream server.
-const maxResponse = 32 << 20
+// MaxResponse bounds one answer from an upstream server.
+const MaxResponse = 32 << 20
 
 // idleClose is how long an unused session to an upstream stays open.
 const idleClose = 10 * time.Minute
+
+// headerGrace is how much longer than a call the HTTP client waits for an
+// answer to begin, so that the call's own limit is the one that ends it.
+const headerGrace = 5 * time.Second
 
 // upstream is the open session to one connection's server. ready is closed
 // once opening has finished, with conn or err set.
@@ -46,6 +52,50 @@ func (u *upstream) close() {
 	if u.conn != nil {
 		_ = u.conn.Close()
 	}
+}
+
+// closeAll closes sessions side by side: each close waits for its server.
+func closeAll(sessions map[int64]*upstream) {
+	var wg sync.WaitGroup
+	for _, up := range sessions {
+		wg.Go(up.close)
+	}
+	wg.Wait()
+}
+
+// upstreamError marks a failure as the server's: it could not be reached,
+// refused the session, or did not answer. Anything else that goes wrong on
+// the way to a server (the database, a credential that will not open) is
+// toolrackd's own and is reported as such.
+type upstreamError struct{ err error }
+
+func (e *upstreamError) Error() string { return e.err.Error() }
+func (e *upstreamError) Unwrap() error { return e.err }
+
+// fromUpstream marks err as the server's.
+func fromUpstream(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &upstreamError{err}
+}
+
+// errCredential means a connection's stored credential did not open: the
+// key that sealed it is gone, or the row was changed by hand. The
+// connection cannot be used until its owner enters the credential again.
+var errCredential = errors.New("gateway: the stored credential cannot be read")
+
+// unusable reports whether err means the connection cannot be used as it
+// is, which its owner can mend, rather than that toolrackd itself failed.
+func unusable(err error) bool {
+	var up *upstreamError
+	return errors.As(err, &up) || errors.Is(err, errCredential)
+}
+
+// timedOut reports whether err is a server not answering in time.
+func timedOut(err error) bool {
+	var netErr net.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
 }
 
 // dialTarget is what opening a session needs.
@@ -72,7 +122,7 @@ func (s *Service) connect(ctx context.Context, connectionID int64) (Connector, e
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return nil, errors.New("gateway: closed")
+		return nil, errClosed
 	}
 	up, ok := s.upstreams[connectionID]
 	if !ok {
@@ -92,10 +142,14 @@ func (s *Service) connect(ctx context.Context, connectionID int64) (Connector, e
 	select {
 	case <-up.ready:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		// What was being waited for is the server.
+		return nil, fromUpstream(ctx.Err())
 	}
 	return up.conn, up.err
 }
+
+// errClosed is the answer to anything asked of a closed service.
+var errClosed = errors.New("gateway: closed")
 
 func (s *Service) dial(ctx context.Context, connectionID int64) (Connector, error) {
 	t, err := s.target(ctx, connectionID)
@@ -105,12 +159,13 @@ func (s *Service) dial(ctx context.Context, connectionID int64) (Connector, erro
 	credential := ""
 	if t.sealed != nil {
 		if credential, err = s.box.Open(t.sealed, t.keyID, binding(t.id, t.userID)); err != nil {
-			return nil, fmt.Errorf("gateway: connection %d: credential: %w", t.id, err)
+			return nil, fmt.Errorf("%w: %w", errCredential, err)
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.listTimeout)
 	defer cancel()
-	return s.dialRemote(ctx, t, credential)
+	conn, err := s.dialRemote(ctx, t, credential)
+	return conn, fromUpstream(err)
 }
 
 // forget removes up from the table if it is still the session for the
@@ -131,24 +186,23 @@ func (s *Service) drop(connectionID int64) {
 	delete(s.upstreams, connectionID)
 	s.mu.Unlock()
 	if up != nil {
-		go up.close()
+		// After Close there is nothing in the table to drop.
+		s.spawn(up.close)
 	}
 }
 
 func (s *Service) closeIdle() {
 	cutoff := s.clock.Now().Add(-idleClose).UnixNano()
-	var idle []*upstream
+	idle := map[int64]*upstream{}
 	s.mu.Lock()
 	for id, up := range s.upstreams {
 		if up.lastUsed.Load() < cutoff {
 			delete(s.upstreams, id)
-			idle = append(idle, up)
+			idle[id] = up
 		}
 	}
 	s.mu.Unlock()
-	for _, up := range idle {
-		up.close()
-	}
+	closeAll(idle)
 }
 
 // remote is a Connector to an MCP server over streamable HTTP.
@@ -163,7 +217,11 @@ func (s *Service) dialRemote(ctx context.Context, t dialTarget, credential strin
 	if err != nil {
 		return nil, err
 	}
-	client := s.guard.Client()
+	// A call's answer may begin only when the tool has finished, so the
+	// wait for it is the call's own limit, kept by the caller's context.
+	guard := s.guard
+	guard.HeaderTimeout = s.callTimeout + headerGrace
+	client := guard.Client()
 	client.Transport = &upstreamTransport{
 		base: client.Transport, endpoint: endpoint,
 		authKind: t.authKind, authHeader: t.authHeader, credential: credential,
@@ -172,9 +230,8 @@ func (s *Service) dialRemote(ctx context.Context, t dialTarget, credential strin
 	mc := mcp.NewClient(&mcp.Implementation{Name: "toolrackd", Version: s.version}, &mcp.ClientOptions{
 		// The server says its tools changed: list them again. What it sent
 		// with the notice is not read.
-		// The listing outlives the notice, so it does not take its context.
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
-			go s.refreshQuietly(id) //nolint:gosec // see above
+			s.noticed(id)
 		},
 	})
 	session, err := mc.Connect(ctx, &mcp.StreamableClientTransport{
@@ -239,7 +296,7 @@ func (t *upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	// The stream a server keeps open to announce changes is long-lived and
 	// small; every other answer is bounded.
 	if req.Method != http.MethodGet {
-		res.Body = &limitedBody{ReadCloser: res.Body, left: maxResponse}
+		res.Body = &limitedBody{ReadCloser: res.Body, left: MaxResponse}
 	}
 	return res, nil
 }

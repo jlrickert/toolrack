@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jlrickert/toolrack/internal/gateway"
 )
 
 // DefaultServer is the server the CLI talks to when none is configured:
@@ -222,8 +224,14 @@ func (c *Client) Require(ctx context.Context, capability string) error {
 	}
 }
 
-// maxMCPAnswer bounds one MCP answer from the server.
-const maxMCPAnswer = 64 << 20
+// maxMCPAnswer bounds one MCP answer from the server: the largest answer an
+// upstream server may give, with room for the server writing it out again.
+const maxMCPAnswer = 2 * gateway.MaxResponse
+
+// mcpTimeout is how long the client waits for one MCP answer. It is longer
+// than the server allows any request, so the server's own answer about a
+// slow tool arrives before the client gives up.
+const mcpTimeout = 90 * time.Second
 
 // ProtocolVersionHeader carries the MCP version a client and the server
 // agreed on.
@@ -256,8 +264,7 @@ func (c *Client) MCP(ctx context.Context, message []byte, version string) (int, 
 	}
 	client := c.HTTP
 	if client == nil {
-		// A tool call may take as long as the server lets it.
-		client = &http.Client{Timeout: 90 * time.Second}
+		client = &http.Client{Timeout: mcpTimeout}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -267,9 +274,13 @@ func (c *Client) MCP(ctx context.Context, message []byte, version string) (int, 
 	if resp.StatusCode == http.StatusUnauthorized {
 		return resp.StatusCode, nil, ErrNotSignedIn
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMCPAnswer))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMCPAnswer+1))
 	if err != nil {
 		return resp.StatusCode, nil, fmt.Errorf("read the answer from %s: %w", c.Server, err)
+	}
+	if len(body) > maxMCPAnswer {
+		// Part of an answer is not JSON an agent can read.
+		return resp.StatusCode, nil, fmt.Errorf("the answer from %s is too large", c.Server)
 	}
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		body = nil

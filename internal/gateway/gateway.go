@@ -113,8 +113,9 @@ type Connection struct {
 	// that attempt did not work.
 	ListedAt   *time.Time
 	ListFailed bool
-	// Tools and Direct count the connection's tools and those agents can
-	// call; Changed, those held until their owner accepts a new definition.
+	// Tools counts the tools the server offers; Direct, those of them an
+	// agent sees (Tool.Offered); Changed, those held until their owner
+	// accepts a new definition.
 	Tools, Direct, Changed int
 }
 
@@ -154,12 +155,21 @@ type Service struct {
 	listTimeout, callTimeout time.Duration
 	version                  string
 
-	// mu guards upstreams: the open session to each connection's server.
-	mu        sync.Mutex
+	// ctx ends when the service closes. Work nobody is waiting for runs
+	// under it, and wg counts that work so Close can wait for it.
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	// mu guards the fields below.
+	mu sync.Mutex
+	// upstreams is the open session to each connection's server.
 	upstreams map[int64]*upstream
+	// relisting has an entry for each connection being listed again because
+	// its server said its tools changed. True means it said so once more
+	// meanwhile.
+	relisting map[int64]bool
 	closed    bool
-	stop      chan struct{}
-	done      chan struct{}
 }
 
 // New returns a Service on pool. Close it when done.
@@ -167,9 +177,9 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 	s := &Service{
 		pool: pool, box: opts.Box, guard: opts.Guard, log: opts.Logger, clock: clock.OrDefault(opts.Clock),
 		listTimeout: opts.ListTimeout, callTimeout: opts.CallTimeout, version: opts.Version,
-		upstreams: map[int64]*upstream{},
-		stop:      make(chan struct{}), done: make(chan struct{}),
+		upstreams: map[int64]*upstream{}, relisting: map[int64]bool{},
 	}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
@@ -179,11 +189,30 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 	if s.callTimeout <= 0 {
 		s.callTimeout = 50 * time.Second
 	}
-	go s.sweep()
+	s.spawn(s.sweep)
 	return s
 }
 
-// Close ends every open session to an upstream server.
+// spawn runs work nobody is waiting for, which Close waits for. It reports
+// false, and runs nothing, once the service is closed.
+func (s *Service) spawn(work func()) bool {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return false
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		work()
+	}()
+	return true
+}
+
+// Close stops the service's own work, waits for it, and ends every open
+// session to an upstream server. Nothing uses the database after it
+// returns.
 func (s *Service) Close() {
 	s.mu.Lock()
 	if s.closed {
@@ -195,11 +224,9 @@ func (s *Service) Close() {
 	s.upstreams = map[int64]*upstream{}
 	s.mu.Unlock()
 
-	close(s.stop)
-	<-s.done
-	for _, up := range open {
-		up.close()
-	}
+	s.cancel()
+	s.wg.Wait()
+	closeAll(open)
 }
 
 var (
@@ -292,8 +319,7 @@ func binding(connectionID, userID int64) string {
 const connectionColumns = `c.id, c.user_id, c.name, c.kind, c.address, c.auth_kind, c.auth_header,
 	c.credential IS NOT NULL, c.created_at, c.listed_at, c.list_failed,
 	(SELECT count(*) FROM toolrack.tools t WHERE t.connection_id = c.id AND t.missing_at IS NULL),
-	(SELECT count(*) FROM toolrack.tools t WHERE t.connection_id = c.id AND t.missing_at IS NULL
-		AND t.mode = 'direct' AND t.hash = t.accepted_hash),
+	(SELECT count(*) FROM toolrack.tools t WHERE t.connection_id = c.id AND ` + sqlOffered + `),
 	(SELECT count(*) FROM toolrack.tools t WHERE t.connection_id = c.id AND t.missing_at IS NULL
 		AND t.hash <> t.accepted_hash)`
 
@@ -533,20 +559,19 @@ const callRetention = 30 * 24 * time.Hour
 
 // sweep closes idle sessions and forgets old calls, until Close.
 func (s *Service) sweep() {
-	defer close(s.done)
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	var lastPrune time.Time
 	for {
 		select {
-		case <-s.stop:
+		case <-s.ctx.Done():
 			return
 		case <-tick.C:
 		}
 		s.closeIdle()
 		if now := s.clock.Now(); now.Sub(lastPrune) >= time.Hour {
 			lastPrune = now
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
 			if _, err := s.pool.Exec(ctx, `DELETE FROM toolrack.calls WHERE called_at < $1`, now.Add(-callRetention)); err != nil {
 				s.log.Warn("gateway: removing old call records failed", "error", err)
 			}

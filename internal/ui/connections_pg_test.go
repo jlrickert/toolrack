@@ -60,7 +60,7 @@ var (
 
 func TestConnectionsPages(t *testing.T) {
 	env := authtest.New(t)
-	env.User(t, "pat", false)
+	pat := env.User(t, "pat", false)
 	env.User(t, "root", true)
 	base := site(t, env)
 	upstream := mcptest.New(t)
@@ -113,10 +113,10 @@ func TestConnectionsPages(t *testing.T) {
 		hashes[m[1]] = m[2]
 	}
 	svc := tools(t, env)
-	conns, err := svc.Connections(t.Context(), 1)
+	conns, err := svc.Connections(t.Context(), pat.ID)
 	require.NoError(t, err)
 	require.Len(t, conns, 1)
-	all, _, err := svc.Tools(t.Context(), 1, conns[0].ID, gateway.ToolFilter{})
+	all, _, err := svc.Tools(t.Context(), pat.ID, conns[0].ID, gateway.ToolFilter{})
 	require.NoError(t, err)
 	var form []string
 	ids := map[string]string{}

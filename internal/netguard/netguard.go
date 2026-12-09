@@ -31,7 +31,15 @@ type Guard struct {
 	// Allow lists addresses and ranges that are permitted although they are
 	// not public.
 	Allow []netip.Prefix
+	// HeaderTimeout is how long the client waits for an answer to begin.
+	// Zero means DefaultHeaderTimeout. A caller whose requests may take
+	// longer sets it, so a slow answer is not mistaken for no answer.
+	HeaderTimeout time.Duration
 }
+
+// DefaultHeaderTimeout is how long a client waits for an answer to begin
+// when its Guard does not say.
+const DefaultHeaderTimeout = 30 * time.Second
 
 // Allowed reports whether addr may be dialed.
 func (g Guard) Allowed(addr netip.Addr) bool {
@@ -85,6 +93,10 @@ func (g Guard) control(_, address string, _ syscall.RawConn) error {
 // Transport returns an HTTP transport that dials only allowed addresses.
 func (g Guard) Transport() *http.Transport {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: g.control}
+	header := g.HeaderTimeout
+	if header <= 0 {
+		header = DefaultHeaderTimeout
+	}
 	return &http.Transport{
 		// No proxy: the check is on the address dialed, and with a proxy
 		// that would be the proxy's.
@@ -94,7 +106,7 @@ func (g Guard) Transport() *http.Transport {
 		MaxIdleConns:          32,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 30 * time.Second,
+		ResponseHeaderTimeout: header,
 	}
 }
 

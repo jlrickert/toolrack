@@ -374,7 +374,7 @@ func TestCredentialIsSealedAndBoundToItsRow(t *testing.T) {
 		(SELECT auth_kind, credential, key_id FROM toolrack.connections WHERE id = $1) WHERE id = $2`, c.ID, theirs.ID)
 	require.NoError(t, err)
 	_, err = svc.Refresh(ctx, sam.ID, theirs.ID)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "can no longer be read")
 	require.NotContains(t, err.Error(), upstream.Token)
 	theirs, err = svc.Connection(ctx, sam.ID, theirs.ID)
 	require.NoError(t, err)
@@ -431,4 +431,73 @@ func TestPrivateAddressesAreRefused(t *testing.T) {
 	c, err = svc.Connection(t.Context(), pat.ID, c.ID)
 	require.NoError(t, err)
 	require.True(t, c.ListFailed)
+}
+
+// The count on a connection's row and the list an agent is given are two
+// queries and one rule. This holds them to each other, and to Tool.Offered.
+func TestDirectCountsWhatAgentsAreOffered(t *testing.T) {
+	env := authtest.New(t)
+	svc := newService(t, env, gateway.Options{})
+	pat := env.User(t, "pat", false)
+	ctx := t.Context()
+	c, err := svc.CreateConnection(ctx, pat.ID, gateway.NewConnection{
+		Name: "notes", Address: "https://mcp.example.com/", AuthKind: gateway.AuthNone})
+	require.NoError(t, err)
+
+	object := `{"type":"object"}`
+	rows := []struct {
+		name, schema, mode, accepted string
+		missing                      bool
+	}{
+		{name: "search.v2-beta", schema: object, mode: gateway.ModeDirect, accepted: "h"},
+		{name: "hidden", schema: object, mode: gateway.ModeHidden, accepted: "h"},
+		{name: "changed", schema: object, mode: gateway.ModeDirect, accepted: "older"},
+		{name: "gone", schema: object, mode: gateway.ModeDirect, accepted: "h", missing: true},
+		{name: "search all", schema: object, mode: gateway.ModeDirect, accepted: "h"},
+		{name: "a/b", schema: object, mode: gateway.ModeDirect, accepted: "h"},
+		{name: "line\nbreak", schema: object, mode: gateway.ModeDirect, accepted: "h"},
+		{name: strings.Repeat("a", 121), schema: object, mode: gateway.ModeDirect, accepted: "h"},
+		{name: strings.Repeat("b", 122), schema: object, mode: gateway.ModeDirect, accepted: "h"},
+		{name: "null-schema", schema: `null`, mode: gateway.ModeDirect, accepted: "h"},
+		{name: "array-schema", schema: `[]`, mode: gateway.ModeDirect, accepted: "h"},
+		{name: "string-schema", schema: `{"type":"string"}`, mode: gateway.ModeDirect, accepted: "h"},
+		{name: "untyped-schema", schema: `{}`, mode: gateway.ModeDirect, accepted: "h"},
+		{name: "type-list", schema: `{"type":["object","null"]}`, mode: gateway.ModeDirect, accepted: "h"},
+	}
+	for _, r := range rows {
+		var missing any
+		if r.missing {
+			missing = env.Clock.Now()
+		}
+		_, err := env.Pool.Exec(ctx, `INSERT INTO toolrack.tools
+			(connection_id, name, input_schema, hash, accepted_hash, accepted_schema, mode, missing_at)
+			VALUES ($1, $2, $3::jsonb, 'h', $4, $3::jsonb, $5, $6)`, c.ID, r.name, r.schema, r.accepted, r.mode, missing)
+		require.NoError(t, err, r.name)
+	}
+
+	all, total, err := svc.Tools(ctx, pat.ID, c.ID, gateway.ToolFilter{})
+	require.NoError(t, err)
+	require.Equal(t, len(rows), total)
+	var want []string
+	for _, tool := range all {
+		if tool.Offered() {
+			want = append(want, tool.FullName)
+		}
+	}
+	// "notes__" and 121 letters is the longest name an agent may be given.
+	require.ElementsMatch(t, []string{"notes__search.v2-beta", "notes__" + strings.Repeat("a", 121)}, want)
+
+	offered, err := svc.OfferedTools(ctx, pat.ID)
+	require.NoError(t, err)
+	var got []string
+	for _, tool := range offered {
+		got = append(got, tool.FullName)
+	}
+	require.ElementsMatch(t, want, got)
+
+	c, err = svc.Connection(ctx, pat.ID, c.ID)
+	require.NoError(t, err)
+	require.Equal(t, len(want), c.Direct)
+	require.Equal(t, len(rows)-1, c.Tools, "all but the missing one")
+	require.Equal(t, 1, c.Changed)
 }
