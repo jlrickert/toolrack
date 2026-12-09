@@ -235,6 +235,23 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				mounts = append(mounts, ext.Routes)
 				names = append(names, ext.Name())
 			}
+			var provider *auth.OIDC
+			if cfg.OIDC.Enabled() {
+				provider, err = auth.NewOIDC(accounts, auth.OIDCOptions{
+					Issuer:       cfg.OIDC.Issuer,
+					ClientID:     cfg.OIDC.ClientID,
+					ClientSecret: cfg.OIDC.ClientSecret.Reveal(),
+					BaseURL:      cfg.BaseURL,
+					RolesClaim:   cfg.OIDC.RolesClaim,
+					AdminRole:    cfg.OIDC.AdminRole,
+					RequiredRole: cfg.OIDC.RequiredRole,
+				})
+				if err != nil {
+					return err
+				}
+				caps.offered = append(caps.offered, api.CapOIDCLogin)
+				log.Info("sign-in through a provider is on", "issuer", cfg.OIDC.Issuer)
+			}
 			admin.sealed, caps.sealed = true, true
 
 			// The core's routes mount first; extension routes follow.
@@ -255,9 +272,11 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				Migrations: func(ctx context.Context) ([]migrations.SetStatus, error) {
 					return migrations.Status(ctx, pool, sets...)
 				},
-				Auth:   accounts,
-				Logger: log,
-				Clock:  rt.Clock(),
+				Auth:      accounts,
+				OIDC:      provider,
+				OIDCLabel: cfg.OIDC.Label,
+				Logger:    log,
+				Clock:     rt.Clock(),
 			})}, mounts...)
 
 			srv := &http.Server{

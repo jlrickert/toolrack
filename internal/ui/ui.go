@@ -111,6 +111,10 @@ type Options struct {
 	// pages, and the users pages; the admin pages still require an
 	// administrator in the request's context.
 	Auth *auth.Service
+	// OIDC is sign-in through a provider, and OIDCLabel the text of its
+	// button on the sign-in page. Nil leaves it out. It needs Auth.
+	OIDC      *auth.OIDC
+	OIDCLabel string
 	// Logger receives render and check failures. Nil discards them.
 	Logger *slog.Logger
 	// Clock tells the time. Nil means the system clock.

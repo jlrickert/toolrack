@@ -1,0 +1,11 @@
+{{define "content"}}
+<main class="narrow">
+  <h1>Signed out</h1>
+  <p>You are signed out of toolrack.</p>
+  {{- if .Data.ProviderLogout}}
+  <p>You may still be signed in at your sign-in provider, where signing in to toolrack again takes one click.</p>
+  <p class="actions"><a class="button quiet" href="{{.Data.ProviderLogout}}" rel="noreferrer">Sign out there too</a></p>
+  {{- end}}
+  <p class="actions"><a class="button" href="/login">Sign in again</a></p>
+</main>
+{{end}}

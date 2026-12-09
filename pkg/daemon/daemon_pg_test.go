@@ -37,16 +37,16 @@ func TestMigrateUpAndStatus(t *testing.T) {
 
 	out, err := run(t, t.Context(), url, exts, "migrate", "status")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 0, 3 pending\nfake: version 0, 1 pending\n", out)
+	require.Equal(t, "core: version 0, 4 pending\nfake: version 0, 1 pending\n", out)
 
 	out, err = run(t, t.Context(), url, exts, "migrate", "up")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 3, 0 pending\nfake: version 1, 0 pending\n", out)
+	require.Equal(t, "core: version 4, 0 pending\nfake: version 1, 0 pending\n", out)
 
 	// Applying again changes nothing.
 	out, err = run(t, t.Context(), url, exts, "migrate", "up")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 3, 0 pending\nfake: version 1, 0 pending\n", out)
+	require.Equal(t, "core: version 4, 0 pending\nfake: version 1, 0 pending\n", out)
 }
 
 func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
@@ -57,7 +57,7 @@ func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
 	require.NoError(t, rt.Set("TOOLRACK_MIGRATE_DATABASE_URL", url))
 	root.SetArgs([]string{"migrate", "up"})
 	require.NoError(t, root.ExecuteContext(t.Context()))
-	require.Equal(t, "core: version 3, 0 pending\n", out.String())
+	require.Equal(t, "core: version 4, 0 pending\n", out.String())
 }
 
 // migrate and the user commands read the database settings and nothing else,

@@ -14,5 +14,9 @@
     </label>
     <button type="submit" class="button">Sign in</button>
   </form>
+  {{- if .Data.OIDCURL}}
+  <p class="or">or</p>
+  <p class="actions"><a class="button quiet wide" href="{{.Data.OIDCURL}}">{{.Data.OIDCLabel}}</a></p>
+  {{- end}}
 </main>
 {{end}}
