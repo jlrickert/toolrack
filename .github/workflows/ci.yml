@@ -38,3 +38,23 @@ jobs:
           version: v2.15
       - run: go test -race ./...
       - run: scripts/leak-check.sh
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the container image
+        run: docker build --file Containerfile --tag localhost/toolrack:dev .
+      - name: Start the compose stack
+        run: docker compose --profile stack up -d --wait
+      - name: Check that toolrackd answers
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8080/readyz
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/
+          curl --fail --silent --show-error --head http://127.0.0.1:8080/admin
+      - name: Show the logs
+        if: always()
+        run: docker compose --profile stack logs
+      - name: Stop the stack
+        if: always()
+        run: docker compose --profile stack down --volumes
