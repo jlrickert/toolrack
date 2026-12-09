@@ -37,16 +37,16 @@ func TestMigrateUpAndStatus(t *testing.T) {
 
 	out, err := run(t, t.Context(), url, exts, "migrate", "status")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 0, 2 pending\nfake: version 0, 1 pending\n", out)
+	require.Equal(t, "core: version 0, 3 pending\nfake: version 0, 1 pending\n", out)
 
 	out, err = run(t, t.Context(), url, exts, "migrate", "up")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 2, 0 pending\nfake: version 1, 0 pending\n", out)
+	require.Equal(t, "core: version 3, 0 pending\nfake: version 1, 0 pending\n", out)
 
 	// Applying again changes nothing.
 	out, err = run(t, t.Context(), url, exts, "migrate", "up")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 2, 0 pending\nfake: version 1, 0 pending\n", out)
+	require.Equal(t, "core: version 3, 0 pending\nfake: version 1, 0 pending\n", out)
 }
 
 func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
@@ -57,7 +57,7 @@ func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
 	require.NoError(t, rt.Set("TOOLRACK_MIGRATE_DATABASE_URL", url))
 	root.SetArgs([]string{"migrate", "up"})
 	require.NoError(t, root.ExecuteContext(t.Context()))
-	require.Equal(t, "core: version 2, 0 pending\n", out.String())
+	require.Equal(t, "core: version 3, 0 pending\n", out.String())
 }
 
 // migrate and the user commands read the database settings and nothing else,
@@ -213,6 +213,18 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.Contains(t, body, "<p>fake page body</p>")
 	require.Contains(t, body, `aria-current="page">Fake things</a>`)
 
+	// An access token is refused outside /api/ before it reaches a route,
+	// an extension's included.
+	for _, path := range []string{"/fake", "/fake/mine", "/admin/ext/fake/things"} {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+path, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer trk_0000")
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, http.StatusForbidden, resp.StatusCode, path)
+	}
+
 	// An extension's own route can ask who is signed in.
 	code, body = get("/fake/mine")
 	require.Equal(t, http.StatusOK, code)
@@ -232,7 +244,7 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.NoError(t, described.Body.Close())
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, described.StatusCode)
-	require.JSONEq(t, `{"name":"toolrack","version":"test","extensions":["fake"],"capabilities":["fake.things"],"retired":["fake.old-things"]}`, string(info))
+	require.JSONEq(t, `{"name":"toolrack","version":"test","extensions":["fake"],"capabilities":["device-login","fake.things","tokens"],"retired":["fake.old-things"]}`, string(info))
 	code, body = get("/admin")
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, body, "<li>fake.things</li>")

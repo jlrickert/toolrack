@@ -245,7 +245,8 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				Capabilities: caps.offered,
 				Retired:      caps.retired,
 			})
-			mounts = append([]func(chi.Router){describe, ui.Mount(ui.Options{
+			account := api.MountAccount(api.AccountOptions{Auth: accounts, BaseURL: cfg.BaseURL, Logger: log})
+			mounts = append([]func(chi.Router){describe, account, ui.Mount(ui.Options{
 				Version:      version,
 				Extensions:   names,
 				Capabilities: caps.offered,

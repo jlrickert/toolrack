@@ -6,7 +6,8 @@
 | -------------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
 | `/`            | Anyone           | The home page.                                                                                         |
 | `/login`       | Anyone           | Sign-in.                                                                                               |
-| `/account`     | Signed-in users  | Your username and role, your password, and the browsers you are signed in on.                          |
+| `/account`     | Signed-in users  | Your username and role, your password, the browsers you are signed in on, and your access tokens.      |
+| `/device`      | Signed-in users  | Approval of a `toolrack login` started in a terminal.                                                  |
 | `/admin`       | Administrators   | Instance status: version, start time, database readiness, migration state, and the build's extensions. |
 | `/admin/users` | Administrators   | The user accounts, and the form that creates one.                                                      |
 

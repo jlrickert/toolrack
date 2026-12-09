@@ -36,7 +36,10 @@ func newLimiter(c clock.Clock) *limiter {
 }
 
 // allow reports whether another attempt may be made for key.
-func (l *limiter) allow(key string) bool {
+func (l *limiter) allow(key string) bool { return l.allowN(key, maxFailures) }
+
+// allowN is allow with a limit of n in place of maxFailures.
+func (l *limiter) allowN(key string, n int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	f, ok := l.seen[key]
@@ -47,7 +50,7 @@ func (l *limiter) allow(key string) bool {
 		delete(l.seen, key)
 		return true
 	}
-	return f.count < maxFailures
+	return f.count < n
 }
 
 // fail records a failed attempt for key.

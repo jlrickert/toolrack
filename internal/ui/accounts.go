@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -16,17 +17,23 @@ const maxFormBytes = 1 << 20
 
 // notices are the messages a page shows after a change. A redirect names one
 // by key, so the address never carries text to display.
+//
+//nolint:gosec // messages about passwords and tokens, not credentials
 var notices = map[string]string{
 	"created":        "The user was created.",
 	"updated":        "The change was saved.",
-	"password-reset": "The password was reset. The user was signed out everywhere.",
+	"password-reset": "The password was reset. The user was signed out everywhere, and their access tokens were revoked.",
+	"tokens-revoked": "The user's access tokens were revoked.",
 	"password":       "Your password was changed. Your other browsers were signed out.",
 	"sessions":       "Your other browsers were signed out.",
+	"token-revoked":  "The access token was revoked.",
+	"cli-approved":   "The CLI is signed in. You can close this page.",
+	"cli-denied":     "The sign-in was denied. The CLI was not signed in.",
 }
 
 // accountTemplates holds the pages that exist only with sign-in.
 type accountTemplates struct {
-	login, password, account, users, user *template.Template
+	login, password, account, users, user, device *template.Template
 }
 
 func parseAccountTemplates(parse func(files ...string) *template.Template) accountTemplates {
@@ -36,6 +43,7 @@ func parseAccountTemplates(parse func(files ...string) *template.Template) accou
 		account:  parse("templates/layout.html", "templates/account.html"),
 		users:    parse("templates/layout.html", "templates/users.html"),
 		user:     parse("templates/layout.html", "templates/user.html"),
+		device:   parse("templates/layout.html", "templates/device.html"),
 	}
 }
 
@@ -47,7 +55,13 @@ func (h *handler) mountAccounts(r, admin chi.Router) {
 	r.Post("/logout", h.postLogout)
 
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireUser)
+		// A browser session only: an access token must not reach a person's
+		// password or tokens, or approve a sign-in for another token.
+		r.Use(auth.RequireSession)
+		r.Get("/device", h.serveDevice)
+		r.Post("/device", h.postDevice)
+		r.Post("/account/tokens", h.postToken)
+		r.Post("/account/tokens/{id}/revoke", h.postTokenRevoke)
 		r.Get("/account", h.serveAccount)
 		r.Get(auth.PasswordPath, h.servePassword)
 		r.Post(auth.PasswordPath, h.postPassword)
@@ -60,6 +74,8 @@ func (h *handler) mountAccounts(r, admin chi.Router) {
 	admin.Post("/admin/users/{id}/admin", h.postUserAdmin)
 	admin.Post("/admin/users/{id}/disabled", h.postUserDisabled)
 	admin.Post("/admin/users/{id}/password", h.postUserPassword)
+	admin.Post("/admin/users/{id}/tokens/revoke", h.postUserTokens)
+	admin.Post("/admin/users/{id}/tokens/{token}/revoke", h.postUserToken)
 }
 
 // userText returns the text of an error written for the person using
@@ -150,13 +166,64 @@ type sessionRow struct {
 	Current                     bool
 }
 
+type tokenRow struct {
+	ID                                             int64
+	Name, Prefix, Kind, Created, LastUsed, Expires string
+}
+
+// tokenRows prepares tokens for a page.
+func tokenRows(tokens []auth.Token) []tokenRow {
+	when := func(t *time.Time) string {
+		if t == nil {
+			return "never"
+		}
+		return t.UTC().Format(timeLayout)
+	}
+	rows := make([]tokenRow, 0, len(tokens))
+	for _, t := range tokens {
+		rows = append(rows, tokenRow{
+			ID: t.ID, Name: t.Name, Prefix: t.Prefix, Kind: t.Kind,
+			Created:  t.CreatedAt.UTC().Format(timeLayout),
+			LastUsed: when(t.LastUsed),
+			Expires:  when(t.ExpiresAt),
+		})
+	}
+	return rows
+}
+
+// lifetime is one choice of how long a new token lasts.
+type lifetime struct {
+	Value, Label string
+	Default      bool
+	d            time.Duration
+}
+
+const day = 24 * time.Hour
+
+var lifetimes = []lifetime{
+	{Value: "30", Label: "in 30 days", d: 30 * day},
+	{Value: "90", Label: "in 90 days", d: 90 * day, Default: true},
+	{Value: "365", Label: "in a year", d: 365 * day},
+	{Value: "never", Label: "never"},
+}
+
 type accountData struct {
 	Sessions []sessionRow
 	// Others is true when the user is signed in somewhere else as well.
-	Others bool
+	Others    bool
+	Tokens    []tokenRow
+	Lifetimes []lifetime
+	// NewToken is a token made by this request, shown this once.
+	NewToken string
 }
 
 func (h *handler) serveAccount(w http.ResponseWriter, r *http.Request) {
+	h.renderAccount(w, r, "", "")
+}
+
+// renderAccount shows the account page. newToken is a token this request
+// made; problem is why a form on the page was refused.
+func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken, problem string) {
 	user, _ := auth.UserFrom(r.Context())
 	var current *auth.Session
 	if sess, ok := auth.SessionFrom(r.Context()); ok {
@@ -167,7 +234,12 @@ func (h *handler) serveAccount(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "listing sessions failed", err)
 		return
 	}
-	var data accountData
+	tokens, err := h.opts.Auth.Tokens(r.Context(), user.ID)
+	if err != nil {
+		h.fail(w, "listing tokens failed", err)
+		return
+	}
+	data := accountData{Lifetimes: lifetimes, NewToken: newToken, Tokens: tokenRows(tokens)}
 	for _, s := range sessions {
 		data.Sessions = append(data.Sessions, sessionRow{
 			CreatedAt: s.CreatedAt.UTC().Format(timeLayout),
@@ -179,7 +251,108 @@ func (h *handler) serveAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	v := h.view(r, "Your account")
 	v.Data = data
-	h.render(w, h.acct.account, "layout", v)
+	code := http.StatusOK
+	if problem != "" {
+		v.Error, code = problem, http.StatusUnprocessableEntity
+	}
+	h.renderStatus(w, h.acct.account, "layout", v, code)
+}
+
+func (h *handler) postToken(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	user, _ := auth.UserFrom(r.Context())
+	var chosen *lifetime
+	for i := range lifetimes {
+		if lifetimes[i].Value == r.PostFormValue("lifetime") {
+			chosen = &lifetimes[i]
+		}
+	}
+	if chosen == nil {
+		h.renderAccount(w, r, "", "Choose when the token expires.")
+		return
+	}
+	plain, _, err := h.opts.Auth.CreateToken(r.Context(), user.ID, r.PostFormValue("name"), auth.KindPersonal, chosen.d)
+	if text := userText(err); text != "" {
+		h.renderAccount(w, r, "", text)
+		return
+	}
+	if err != nil {
+		h.fail(w, "creating a token failed", err)
+		return
+	}
+	// Shown in this response and nowhere else: a redirect would have to
+	// carry the token in an address.
+	h.renderAccount(w, r, plain, "")
+}
+
+func (h *handler) postTokenRevoke(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFrom(r.Context())
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err == nil {
+		err = h.opts.Auth.RevokeToken(r.Context(), user.ID, id)
+	}
+	if errors.Is(err, auth.ErrNotFound) || errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		h.fail(w, "revoking a token failed", err)
+		return
+	}
+	seeOther(w, r, "/account?notice=token-revoked")
+}
+
+// Approving a CLI sign-in.
+
+type deviceData struct {
+	// Pending is the sign-in waiting for an answer, or nil.
+	Pending *auth.PendingDevice
+	// Entered is the code as typed, to correct.
+	Entered string
+}
+
+func (h *handler) serveDevice(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFrom(r.Context())
+	v := h.view(r, "Sign in the CLI")
+	data := deviceData{Entered: r.URL.Query().Get("user_code")}
+	code := http.StatusOK
+	if data.Entered != "" {
+		pending, err := h.opts.Auth.LookupDevice(r.Context(), user.ID, data.Entered)
+		switch text := userText(err); {
+		case text != "":
+			v.Error, code = text, http.StatusUnprocessableEntity
+		case err != nil:
+			h.fail(w, "looking up a CLI sign-in failed", err)
+			return
+		default:
+			data.Pending = &pending
+		}
+	}
+	v.Data = data
+	h.renderStatus(w, h.acct.device, "layout", v, code)
+}
+
+func (h *handler) postDevice(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	user, _ := auth.UserFrom(r.Context())
+	approve := r.PostFormValue("decision") == "approve"
+	err := h.opts.Auth.DecideDevice(r.Context(), user.ID, r.PostFormValue("user_code"), approve)
+	if text := userText(err); text != "" {
+		v := h.view(r, "Sign in the CLI")
+		v.Error = text
+		v.Data = deviceData{}
+		h.renderStatus(w, h.acct.device, "layout", v, http.StatusUnprocessableEntity)
+		return
+	}
+	if err != nil {
+		h.fail(w, "answering a CLI sign-in failed", err)
+		return
+	}
+	if approve {
+		seeOther(w, r, "/device?notice=cli-approved")
+		return
+	}
+	seeOther(w, r, "/device?notice=cli-denied")
 }
 
 type passwordData struct {
@@ -307,6 +480,8 @@ type userData struct {
 	Subject auth.User
 	Created string
 	MinLen  int
+	// Tokens are the subject's live access tokens.
+	Tokens []tokenRow
 }
 
 // subject returns the user a /admin/users/{id} request is about, or answers
@@ -330,8 +505,13 @@ func (h *handler) subject(w http.ResponseWriter, r *http.Request) (auth.User, bo
 }
 
 func (h *handler) renderUser(w http.ResponseWriter, r *http.Request, u auth.User, problem string) {
+	tokens, err := h.opts.Auth.Tokens(r.Context(), u.ID)
+	if err != nil {
+		h.fail(w, "listing a user's tokens failed", err)
+		return
+	}
 	v := h.adminView(r, u.Username, "/admin/users")
-	v.Data = userData{Subject: u, Created: u.CreatedAt.UTC().Format(timeLayout), MinLen: auth.MinPasswordLen}
+	v.Data = userData{Subject: u, Created: u.CreatedAt.UTC().Format(timeLayout), MinLen: auth.MinPasswordLen, Tokens: tokenRows(tokens)}
 	code := http.StatusOK
 	if problem != "" {
 		v.Error, code = problem, http.StatusUnprocessableEntity
@@ -373,6 +553,10 @@ func (h *handler) change(w http.ResponseWriter, r *http.Request, what, notice st
 // from the page.
 const errOwnAccount = auth.UserError("You cannot remove your own access. Ask another administrator.")
 
+// errNoSuchToken answers a revocation of a token that is not a live token
+// of the user in the address.
+const errNoSuchToken = auth.UserError("That is not one of this user's access tokens. It may already be revoked.")
+
 func (h *handler) postUserAdmin(w http.ResponseWriter, r *http.Request) {
 	h.change(w, r, "administrator grant changed", "updated", func(u auth.User) error {
 		if actor, _ := auth.UserFrom(r.Context()); actor.ID == u.ID && r.PostFormValue("value") != "1" {
@@ -394,6 +578,30 @@ func (h *handler) postUserDisabled(w http.ResponseWriter, r *http.Request) {
 func (h *handler) postUserPassword(w http.ResponseWriter, r *http.Request) {
 	h.change(w, r, "password reset", "password-reset", func(u auth.User) error {
 		return h.opts.Auth.SetPassword(r.Context(), u.ID, r.PostFormValue("password"), true)
+	})
+}
+
+// postUserTokens revokes every access token of a user.
+func (h *handler) postUserTokens(w http.ResponseWriter, r *http.Request) {
+	h.change(w, r, "access tokens revoked", "tokens-revoked", func(u auth.User) error {
+		_, err := h.opts.Auth.RevokeTokens(r.Context(), u.ID)
+		return err
+	})
+}
+
+// postUserToken revokes one access token of a user.
+func (h *handler) postUserToken(w http.ResponseWriter, r *http.Request) {
+	h.change(w, r, "access token revoked", "token-revoked", func(u auth.User) error {
+		id, err := strconv.ParseInt(chi.URLParam(r, "token"), 10, 64)
+		if err != nil {
+			return errNoSuchToken
+		}
+		// RevokeToken takes the owner too, so the token in the address must
+		// be this user's.
+		if err := h.opts.Auth.RevokeToken(r.Context(), u.ID, id); !errors.Is(err, auth.ErrNotFound) {
+			return err
+		}
+		return errNoSuchToken
 	})
 }
 

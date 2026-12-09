@@ -26,6 +26,7 @@ import (
 	"net/url"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,6 +135,9 @@ type Options struct {
 	// Hash are the cost settings for new password hashes. The zero value
 	// means DefaultHashParams.
 	Hash HashParams
+	// DeviceInterval is how often the CLI may poll while a sign-in waits
+	// for approval. Zero means DefaultDeviceInterval.
+	DeviceInterval time.Duration
 }
 
 // Service is the entry point to accounts and sessions.
@@ -149,6 +153,8 @@ type Service struct {
 	// takes the memory the cost settings name, so without a bound a burst of
 	// sign-in attempts would take that much memory each.
 	hashSlots chan struct{}
+	// deviceInterval is the least time between a CLI's polls.
+	deviceInterval time.Duration
 	// dummyHash is verified against when a username is unknown, so that an
 	// unknown user costs a sign-in attempt as much as a wrong password.
 	dummyHash string
@@ -172,6 +178,10 @@ func New(pool *pgxpool.Pool, opts Options) (*Service, error) {
 		s.secure = u.Scheme == "https"
 	}
 	s.limiter = newLimiter(s.clock)
+	s.deviceInterval = opts.DeviceInterval
+	if s.deviceInterval <= 0 {
+		s.deviceInterval = DefaultDeviceInterval
+	}
 	dummy, err := hashPassword("not a real password", s.hash)
 	if err != nil {
 		return nil, err
@@ -224,6 +234,9 @@ func newSecret(n int) (string, error) {
 	}
 	return hex.EncodeToString(b), nil
 }
+
+// formatID prints a row id for a log line or a limiter key.
+func formatID(id int64) string { return strconv.FormatInt(id, 10) }
 
 // digest is how a presented secret is stored and looked up.
 func digest(secret string) string {
@@ -407,9 +420,11 @@ func (s *Service) SetAdmin(ctx context.Context, id int64, admin bool) error {
 		WHERE u.id = $1 AND (u.oidc_admin OR u.disabled_at IS NOT NULL OR `+otherAdminExists+`)`, id)
 }
 
-// SetPassword gives an account a new password and signs it out everywhere.
-// An administrator uses it to reset someone's password; mustChange then
-// makes the user choose their own at the next sign-in.
+// SetPassword gives an account a new password, signs it out everywhere, and
+// revokes its access tokens: a reset is what an administrator reaches for
+// when an account may be in the wrong hands, and a token made by those hands
+// must not outlive it. mustChange makes the user choose their own password
+// at the next sign-in.
 func (s *Service) SetPassword(ctx context.Context, id int64, password string, mustChange bool) error {
 	u, err := s.UserByID(ctx, id)
 	if err != nil {
@@ -427,7 +442,10 @@ func (s *Service) SetPassword(ctx context.Context, id int64, password string, mu
 			id, hash, mustChange); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM toolrack.sessions WHERE user_id = $1`, id)
+		if _, err := tx.Exec(ctx, `DELETE FROM toolrack.sessions WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, revokeTokens, id, s.clock.Now())
 		return err
 	})
 }

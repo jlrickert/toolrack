@@ -693,8 +693,101 @@ table.data.nowrap td {
   white-space: nowrap;
 }
 
+/* A panel never grows past its grid column; a table too wide for it scrolls. */
+.panel {
+  min-width: 0;
+  overflow-x: auto;
+}
+
 .panel > .meta.pad {
+  max-width: none;
   margin: 0;
   padding: 12px;
   border-top: 1px solid var(--line);
+}
+
+/* Access tokens and CLI sign-in */
+
+form.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.panel > form.row {
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
+
+form.row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+form.row input[type="text"] {
+  min-width: 240px;
+}
+
+select {
+  font: 13px/1.4 var(--mono);
+  color: var(--fg);
+  background: var(--bg-deep);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  padding: 6px 8px;
+}
+
+.code {
+  font: 700 15px/1.4 var(--mono);
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  user-select: all;
+  margin: 8px 0;
+  padding: 8px 10px;
+  background: var(--bg-deep);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+}
+
+.flash > p {
+  max-width: none;
+  margin: 0;
+}
+
+button.link.danger {
+  color: var(--err);
+}
+
+td.empty {
+  color: var(--fg-faint);
+}
+
+td form {
+  margin: 0;
+}
+
+/* The account page: a narrow profile beside the wider list of browsers. */
+.panels.account {
+  grid-template-columns: minmax(260px, 1fr) minmax(340px, 2fr);
+}
+
+@media (max-width: 720px) {
+  .panels.account {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* On a narrow screen the top bar wraps instead of pushing the page wide. */
+@media (max-width: 720px) {
+  .top {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 6px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
 }

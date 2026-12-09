@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/jlrickert/toolrack/internal/api"
 	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/server"
@@ -28,14 +29,22 @@ type browser struct {
 	c    *http.Client
 }
 
+// assemble returns the handler toolrackd serves: the API and the interface
+// behind the sign-in middleware.
+func assemble(env *authtest.Env) http.Handler {
+	return server.New(server.Options{
+		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
+		Mounts: []func(chi.Router){
+			api.MountAccount(api.AccountOptions{Auth: env.Auth}),
+			ui.Mount(ui.Options{Auth: env.Auth, Clock: env.Clock, Migrations: current}),
+		},
+	})
+}
+
 // site serves the interface the way toolrackd does, on a real listener.
 func site(t *testing.T, env *authtest.Env) string {
 	t.Helper()
-	h := server.New(server.Options{
-		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
-		Mounts:     []func(chi.Router){ui.Mount(ui.Options{Auth: env.Auth, Clock: env.Clock, Migrations: current})},
-	})
-	srv := httptest.NewServer(h)
+	srv := httptest.NewServer(assemble(env))
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
@@ -259,6 +268,211 @@ func TestAdministratorManagesUsers(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, resp.code)
 }
 
+var shownToken = regexp.MustCompile(`trk_[0-9a-f]{64}`)
+
+func TestAccessTokensOnTheAccountPage(t *testing.T) {
+	env := authtest.New(t)
+	root := env.User(t, "root", true)
+	base := site(t, env)
+	b := newBrowser(t, base)
+	b.signIn("root", authtest.Password)
+	token := b.csrf("/account")
+
+	resp, body := b.post("/account/tokens", "csrf", token, "name", "", "lifetime", "90")
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Contains(t, body, string(auth.ErrTokenName))
+	resp, _ = b.post("/account/tokens", "csrf", token, "name", "ci", "lifetime", "forever")
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+
+	// The new token is in this answer, which is never cached, and nowhere
+	// after it.
+	resp, body = b.post("/account/tokens", "csrf", token, "name", "ci <runner>", "lifetime", "30")
+	require.Equal(t, http.StatusOK, resp.code)
+	require.Equal(t, "no-store", resp.header.Get("Cache-Control"))
+	plain := shownToken.FindString(body)
+	require.NotEmpty(t, plain)
+	require.Contains(t, body, "ci &lt;runner&gt;")
+	_, body = b.get("/account")
+	require.NotContains(t, body, plain)
+	require.Contains(t, body, plain[:12]+"…")
+
+	// The token works for the API and for nothing a person must do.
+	as := func(method, path string) int {
+		req, err := http.NewRequestWithContext(t.Context(), method, base+path, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+plain)
+		resp, _ := newBrowser(t, base).do(req)
+		return resp.code
+	}
+	require.Equal(t, http.StatusForbidden, as(http.MethodGet, "/admin"))
+	require.Equal(t, http.StatusForbidden, as(http.MethodGet, "/admin/users"))
+	require.Equal(t, http.StatusForbidden, as(http.MethodGet, "/account"))
+	require.Equal(t, http.StatusForbidden, as(http.MethodPost, "/account/tokens"), "a token cannot make tokens")
+	require.Equal(t, http.StatusForbidden, as(http.MethodPost, "/account/password"))
+	require.Equal(t, http.StatusForbidden, as(http.MethodPost, "/device"), "a token cannot approve a sign-in")
+	require.Equal(t, http.StatusForbidden, as(http.MethodPost, "/admin/users/"+strconv.FormatInt(root.ID, 10)+"/password"))
+
+	// Revoking needs the session's token, and only reaches one's own.
+	tokens, err := env.Auth.Tokens(t.Context(), root.ID)
+	require.NoError(t, err)
+	revoke := "/account/tokens/" + strconv.FormatInt(tokens[0].ID, 10) + "/revoke"
+	resp, _ = b.post(revoke)
+	require.Equal(t, http.StatusForbidden, resp.code)
+	env.User(t, "sam", false)
+	other := newBrowser(t, base)
+	other.signIn("sam", authtest.Password)
+	resp, _ = other.post(revoke, "csrf", other.csrf("/account"))
+	require.Equal(t, http.StatusNotFound, resp.code)
+
+	resp, _ = b.post(revoke, "csrf", token)
+	require.Equal(t, "/account?notice=token-revoked", resp.header.Get("Location"))
+	_, body = b.get("/account")
+	require.Contains(t, body, "No access tokens.")
+}
+
+// An access token works under /api/ and nowhere else. This asks every route
+// the server has, so a route added later is covered without being listed.
+func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
+	env := authtest.New(t)
+	root := env.User(t, "root", true)
+	plain, _, err := env.Auth.CreateToken(t.Context(), root.ID, "agent", auth.KindPersonal, 0)
+	require.NoError(t, err)
+	h := assemble(env)
+
+	fill := regexp.MustCompile(`\{[^}]+\}|\*`)
+	seen := map[string]bool{}
+	walk := func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		seen[route] = true
+		req := httptest.NewRequestWithContext(t.Context(), method, fill.ReplaceAllString(route, "1"), nil)
+		req.Header.Set("Authorization", "Bearer "+plain)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		refused := rec.Code == http.StatusForbidden && strings.Contains(rec.Body.String(), "access token cannot be used here")
+		if strings.HasPrefix(route, auth.TokenPathPrefix) {
+			require.False(t, refused, "%s %s", method, route)
+		} else {
+			require.True(t, refused, "%s %s answered %d", method, route, rec.Code)
+		}
+		return nil
+	}
+	routes, ok := h.(chi.Routes)
+	require.True(t, ok)
+	require.NoError(t, chi.Walk(routes, walk))
+	// The walk saw the routes that matter most, not an empty router.
+	for _, route := range []string{"/", "/healthz", "/login", "/device", "/account/tokens", "/admin/users/{id}/password", "/oauth/token", "/api/v1/whoami"} {
+		require.True(t, seen[route], route)
+	}
+}
+
+func TestAdministratorRevokesAUsersTokens(t *testing.T) {
+	env := authtest.New(t)
+	env.User(t, "root", true)
+	sam := env.User(t, "sam", false)
+	amy := env.User(t, "amy", false)
+	ctx := t.Context()
+	mint := func(u auth.User, name string) auth.Token {
+		_, tok, err := env.Auth.CreateToken(ctx, u.ID, name, auth.KindPersonal, 0)
+		require.NoError(t, err)
+		return tok
+	}
+	first, amys := mint(sam, "sam <one>"), mint(amy, "amy's")
+	mint(sam, "sam two")
+	mint(sam, "sam three")
+	live := func(u auth.User) int {
+		tokens, err := env.Auth.Tokens(ctx, u.ID)
+		require.NoError(t, err)
+		return len(tokens)
+	}
+
+	base := site(t, env)
+	b := newBrowser(t, base)
+	b.signIn("root", authtest.Password)
+	page := "/admin/users/" + strconv.FormatInt(sam.ID, 10)
+	_, body := b.get(page)
+	require.Contains(t, body, "sam &lt;one&gt;")
+	require.Contains(t, body, first.Prefix+"…")
+	require.NotContains(t, body, "amy's")
+	token := b.csrf(page)
+
+	// One token, and only one of this user's: another user's id in this
+	// user's address revokes nothing.
+	resp, _ := b.post(page+"/tokens/"+strconv.FormatInt(amys.ID, 10)+"/revoke", "csrf", token)
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Equal(t, 1, live(amy))
+	resp, _ = b.post(page+"/tokens/"+strconv.FormatInt(first.ID, 10)+"/revoke", "csrf", token)
+	require.Equal(t, page+"?notice=token-revoked", resp.header.Get("Location"))
+	require.Equal(t, 2, live(sam))
+
+	// All of them.
+	resp, _ = b.post(page+"/tokens/revoke", "csrf", token)
+	require.Equal(t, page+"?notice=tokens-revoked", resp.header.Get("Location"))
+	require.Zero(t, live(sam))
+	require.Equal(t, 1, live(amy))
+	_, body = b.get(page + "?notice=tokens-revoked")
+	require.Contains(t, body, "access tokens were revoked")
+	require.Contains(t, body, "No access tokens.")
+
+	// A reset says what it does to tokens. Only an administrator does any
+	// of this.
+	mint(sam, "sam four")
+	resp, _ = b.post(page+"/password", "csrf", token, "password", "a temporary password")
+	require.Equal(t, page+"?notice=password-reset", resp.header.Get("Location"))
+	require.Zero(t, live(sam))
+	other := newBrowser(t, base)
+	other.signIn("amy", authtest.Password)
+	resp, _ = other.post(page+"/tokens/revoke", "csrf", other.csrf("/account"))
+	require.Equal(t, http.StatusForbidden, resp.code)
+}
+
+func TestApprovingACLISignIn(t *testing.T) {
+	env := authtest.New(t)
+	root := env.User(t, "root", true)
+	b := newBrowser(t, site(t, env))
+
+	start, err := env.Auth.StartDevice(t.Context(), "<laptop>", "192.0.2.1")
+	require.NoError(t, err)
+
+	// Not signed in: sign in first, then come back to the code.
+	resp, _ := b.get("/device?user_code=" + start.UserCode)
+	require.Equal(t, "/login?next="+url.QueryEscape("/device?user_code="+start.UserCode), resp.header.Get("Location"))
+	b.signIn("root", authtest.Password)
+
+	resp, body := b.get("/device")
+	require.Equal(t, http.StatusOK, resp.code)
+	require.Contains(t, body, `name="user_code"`)
+	resp, body = b.get("/device?user_code=BCDF-BCDF")
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Contains(t, body, "not waiting for approval")
+
+	// The page names who asks and shows the code; opening it approves nothing.
+	resp, body = b.get("/device?user_code=" + start.UserCode)
+	require.Equal(t, http.StatusOK, resp.code)
+	require.Contains(t, body, start.UserCode)
+	require.Contains(t, body, "&lt;laptop&gt;")
+	_, _, err = env.Auth.PollDevice(t.Context(), start.DeviceCode)
+	require.ErrorIs(t, err, auth.ErrAuthorizationPending)
+
+	resp, _ = b.post("/device", "user_code", start.UserCode, "decision", "approve")
+	require.Equal(t, http.StatusForbidden, resp.code, "approval needs the session's token")
+	resp, _ = b.post("/device", "csrf", b.csrf("/account"), "user_code", start.UserCode, "decision", "approve")
+	require.Equal(t, "/device?notice=cli-approved", resp.header.Get("Location"))
+	_, body = b.get("/device?notice=cli-approved")
+	require.Contains(t, body, "The CLI is signed in.")
+
+	env.Clock.Advance(auth.DefaultDeviceInterval)
+	_, tok, err := env.Auth.PollDevice(t.Context(), start.DeviceCode)
+	require.NoError(t, err)
+	require.Equal(t, root.ID, tok.UserID)
+
+	// Anything but an explicit approval is a denial.
+	second, err := env.Auth.StartDevice(t.Context(), "", "192.0.2.1")
+	require.NoError(t, err)
+	resp, _ = b.post("/device", "csrf", b.csrf("/account"), "user_code", second.UserCode, "decision", "")
+	require.Equal(t, "/device?notice=cli-denied", resp.header.Get("Location"))
+	_, _, err = env.Auth.PollDevice(t.Context(), second.DeviceCode)
+	require.ErrorIs(t, err, auth.ErrAccessDenied)
+}
+
 func TestAccountPagesHaveNothingInline(t *testing.T) {
 	env := authtest.New(t)
 	root := env.User(t, "root", true)
@@ -266,7 +480,9 @@ func TestAccountPagesHaveNothingInline(t *testing.T) {
 	_, body := b.get("/login")
 	pages := map[string]string{"/login": body}
 	b.signIn("root", authtest.Password)
-	for _, path := range []string{"/account", "/account/password", "/admin/users", "/admin/users/" + strconv.FormatInt(root.ID, 10)} {
+	start, err := env.Auth.StartDevice(t.Context(), "laptop", "192.0.2.1")
+	require.NoError(t, err)
+	for _, path := range []string{"/account", "/account/password", "/device", "/device?user_code=" + start.UserCode, "/admin/users", "/admin/users/" + strconv.FormatInt(root.ID, 10)} {
 		resp, body := b.get(path)
 		require.Equal(t, http.StatusOK, resp.code, path)
 		pages[path] = body
