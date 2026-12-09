@@ -4,7 +4,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"testing"
 	"time"
 
@@ -17,8 +16,8 @@ import (
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/cli"
 	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
 	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
-	"github.com/jlrickert/toolrack/internal/netguard"
 	"github.com/jlrickert/toolrack/internal/server"
 )
 
@@ -26,9 +25,7 @@ import (
 // as one that speaks HTTP.
 func TestMCPBridgesAnAgentToTheServer(t *testing.T) {
 	env := authtest.New(t)
-	guard := netguard.Guard{Allow: []netip.Prefix{netip.PrefixFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), 8)}}
-	gw := gateway.New(env.Pool, gateway.Options{Guard: guard})
-	t.Cleanup(gw.Close)
+	gw := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
 	srv := httptest.NewServer(server.New(server.Options{
 		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
 		Mounts: []func(chi.Router){
@@ -43,19 +40,8 @@ func TestMCPBridgesAnAgentToTheServer(t *testing.T) {
 	token, tok, err := env.Auth.CreateToken(ctx, pat.ID, "agent", auth.KindPersonal, time.Hour)
 	require.NoError(t, err)
 	upstream := mcptest.New(t)
-	c, err := gw.CreateConnection(ctx, pat.ID, gateway.NewConnection{Name: "test", Address: upstream.URL, AuthKind: gateway.AuthNone})
-	require.NoError(t, err)
-	_, err = gw.Refresh(ctx, pat.ID, c.ID)
-	require.NoError(t, err)
-	tools, _, err := gw.Tools(ctx, pat.ID, c.ID, gateway.ToolFilter{Query: "echo"})
-	require.NoError(t, err)
-	require.Len(t, tools, 2) // echo, and change, whose description names it
-	for _, tool := range tools {
-		if tool.Name == "echo" {
-			_, _, err = gw.SetModes(ctx, pat.ID, c.ID, []gateway.Seen{{ToolID: tool.ID, Hash: tool.Hash, Mode: gateway.ModeDirect}})
-			require.NoError(t, err)
-		}
-	}
+	c := gatewaytest.Connect(t, gw, pat.ID, "test", upstream)
+	gatewaytest.SetMode(t, gw, c, gateway.ModeDirect, "echo")
 
 	h := newHarness(t, "1.0.0")
 	require.NoError(t, h.rt.Set(cli.EnvServer, srv.URL))

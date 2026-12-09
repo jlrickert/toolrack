@@ -3,7 +3,6 @@ package api_test
 import (
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +15,8 @@ import (
 	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
 	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
-	"github.com/jlrickert/toolrack/internal/netguard"
 )
 
 type bearer struct{ token string }
@@ -53,9 +52,7 @@ func toolNames(t *testing.T, session *mcp.ClientSession) []string {
 
 func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	env := authtest.New(t)
-	guard := netguard.Guard{Allow: []netip.Prefix{netip.PrefixFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), 8)}}
-	svc := gateway.New(env.Pool, gateway.Options{Guard: guard, Clock: env.Clock})
-	t.Cleanup(svc.Close)
+	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
 
 	r := chi.NewRouter()
 	r.Use(env.Auth.Middleware)
@@ -71,10 +68,7 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	require.NoError(t, err)
 
 	upstream := mcptest.New(t)
-	c, err := svc.CreateConnection(ctx, pat.ID, gateway.NewConnection{Name: "test", Address: upstream.URL, AuthKind: gateway.AuthNone})
-	require.NoError(t, err)
-	_, err = svc.Refresh(ctx, pat.ID, c.ID)
-	require.NoError(t, err)
+	c := gatewaytest.Connect(t, svc, pat.ID, "test", upstream)
 
 	// Nobody signed in: nothing.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+api.MCPPath, strings.NewReader(`{}`))
@@ -91,16 +85,7 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	require.Error(t, err)
 	require.Empty(t, upstream.Calls())
 
-	tools, _, err := svc.Tools(ctx, pat.ID, c.ID, gateway.ToolFilter{})
-	require.NoError(t, err)
-	var seen []gateway.Seen
-	for _, tool := range tools {
-		if tool.Name == "echo" || tool.Name == "fail" {
-			seen = append(seen, gateway.Seen{ToolID: tool.ID, Hash: tool.Hash, Mode: gateway.ModeDirect})
-		}
-	}
-	_, _, err = svc.SetModes(ctx, pat.ID, c.ID, seen)
-	require.NoError(t, err)
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo", "fail")
 
 	// The same agent, no reconnecting: the list is read on every request,
 	// and nothing in between is told it may keep a copy.

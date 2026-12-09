@@ -1,8 +1,9 @@
 package daemon
 
 import (
-	"github.com/jlrickert/toolrack/internal/api"
 	"testing"
+
+	"github.com/jlrickert/toolrack/internal/api"
 
 	"github.com/stretchr/testify/require"
 )

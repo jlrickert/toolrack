@@ -21,7 +21,7 @@ func main() {
 	flag.Parse()
 
 	s := mcptest.NewServer()
-	s.Token = *token
+	s.RequireToken(*token)
 	srv := &http.Server{Addr: *addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("mcptest: listening on http://%s/mcp", *addr)
 	log.Fatal(srv.ListenAndServe())

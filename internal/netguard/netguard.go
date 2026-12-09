@@ -41,15 +41,23 @@ type Guard struct {
 // when its Guard does not say.
 const DefaultHeaderTimeout = 30 * time.Second
 
-// Allowed reports whether addr may be dialed.
-func (g Guard) Allowed(addr netip.Addr) bool {
+// Listed reports whether addr is one the operator allowed by name: it is in
+// Allow. An address like that is the operator's own, such as a server on
+// the same machine.
+func (g Guard) Listed(addr netip.Addr) bool {
 	addr = addr.Unmap()
 	for _, p := range g.Allow {
 		if p.Contains(addr) {
 			return true
 		}
 	}
-	return addr.IsValid() &&
+	return false
+}
+
+// Allowed reports whether addr may be dialed: it is listed, or public.
+func (g Guard) Allowed(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	return g.Listed(addr) || addr.IsValid() &&
 		!addr.IsUnspecified() &&
 		!addr.IsLoopback() &&
 		!addr.IsPrivate() &&
@@ -60,19 +68,36 @@ func (g Guard) Allowed(addr netip.Addr) bool {
 		!shared.Contains(addr)
 }
 
+// URLProblem is what is wrong with an address a person entered. A caller
+// that shows it to them chooses the words.
+type URLProblem string
+
+// The problems CheckURL finds.
+const (
+	// NotHTTP: not an http or https URL with a host.
+	NotHTTP URLProblem = "is not an http or https URL"
+	// HasUserinfo: a username or password is in the address.
+	HasUserinfo URLProblem = "contains a username or password"
+	// HasFragment: the address has a part after #.
+	HasFragment URLProblem = "contains a fragment"
+)
+
+func (p URLProblem) Error() string { return "netguard: the address " + string(p) }
+
 // CheckURL reports whether address is one a person may enter: an http or
-// https URL with a host and no credentials in it. It does not resolve the
-// name; the client checks what it dials.
+// https URL with a host and no credentials in it. What is wrong with one
+// that is not is a URLProblem. It does not resolve the name; the client
+// checks what it dials.
 func CheckURL(address string) (*url.URL, error) {
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, errors.New("the address must be an http or https URL, such as https://mcp.example.com/mcp")
+		return nil, NotHTTP
 	}
 	if u.User != nil {
-		return nil, errors.New("the address must not contain a username or password; enter the credential in its own field")
+		return nil, HasUserinfo
 	}
 	if u.Fragment != "" {
-		return nil, errors.New("the address must not contain a fragment (the part after #)")
+		return nil, HasFragment
 	}
 	return u, nil
 }

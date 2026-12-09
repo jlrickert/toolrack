@@ -19,13 +19,12 @@ import (
 type Server struct {
 	// URL is the address of its MCP endpoint, when started with New.
 	URL string
-	// Token, when set, is the bearer token every request must carry.
-	Token string
 
 	mcp     *mcp.Server
 	handler http.Handler
 
 	mu      sync.Mutex
+	token   string
 	headers http.Header
 	calls   []Call
 	hang    chan struct{}
@@ -86,8 +85,9 @@ func NewServer() *Server {
 	s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.headers = r.Header.Clone()
+		token := s.token
 		s.mu.Unlock()
-		if s.Token != "" && r.Header.Get("Authorization") != "Bearer "+s.Token {
+		if token != "" && r.Header.Get("Authorization") != "Bearer "+token {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -110,18 +110,28 @@ func New(t testing.TB) *Server {
 	return s
 }
 
+// RequireToken makes every request from now on carry token as its bearer
+// token. Empty means none is required, which is how a server starts.
+func (s *Server) RequireToken(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.token = token
+}
+
+// Token returns the bearer token requests must carry, or empty.
+func (s *Server) Token() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.token
+}
+
 // Handler serves the MCP endpoint at every path.
 func (s *Server) Handler() http.Handler { return s.handler }
 
 // SetTool adds a tool that echoes, or replaces its description. Connected
 // clients are told the list changed.
 func (s *Server) SetTool(name, description string) {
-	s.SetToolSchema(name, description, object)
-}
-
-// SetToolSchema is SetTool with the schema of the arguments given too.
-func (s *Server) SetToolSchema(name, description string, schema json.RawMessage) {
-	s.mcp.AddTool(&mcp.Tool{Name: name, Description: description, InputSchema: schema},
+	s.mcp.AddTool(&mcp.Tool{Name: name, Description: description, InputSchema: object},
 		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			s.note(req)
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(req.Params.Arguments)}}}, nil

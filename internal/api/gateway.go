@@ -33,8 +33,6 @@ type GatewayOptions struct {
 	Logger  *slog.Logger
 }
 
-type offeredKey struct{}
-
 // MountGateway returns a function that registers the agent endpoint.
 //
 // Every request is answered by a server built for it, holding exactly the
@@ -42,49 +40,11 @@ type offeredKey struct{}
 // requests, so a tool hidden a second ago is gone from the next one, and a
 // revoked token stops working at once.
 func MountGateway(opts GatewayOptions) func(chi.Router) {
-	log := opts.Logger
-	if log == nil {
-		log = slog.New(slog.DiscardHandler)
+	e := &agentEndpoint{gateway: opts.Gateway, version: opts.Version, log: opts.Logger}
+	if e.log == nil {
+		e.log = slog.New(slog.DiscardHandler)
 	}
-
-	build := func(req *http.Request) *mcp.Server {
-		user, _ := auth.UserFrom(req.Context())
-		var tokenID int64
-		if tok, ok := auth.TokenFrom(req.Context()); ok {
-			tokenID = tok.ID
-		}
-		offered, _ := req.Context().Value(offeredKey{}).([]gateway.Tool)
-
-		server := mcp.NewServer(&mcp.Implementation{Name: "toolrack", Version: opts.Version},
-			&mcp.ServerOptions{
-				Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
-				// The list is one person's, and changes when they say so:
-				// nothing between the server and the agent may keep it.
-				SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {
-					c.TTLMs, c.CacheScope = 0, "private"
-				},
-			})
-		call := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			res, err := opts.Gateway.Call(ctx, user.ID, tokenID, req.Params.Name, req.Params.Arguments)
-			switch {
-			case errors.Is(err, gateway.ErrNoSuchTool):
-				return nil, fmt.Errorf("unknown tool %q", req.Params.Name)
-			case errors.Is(err, gateway.ErrArguments):
-				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
-			case err != nil:
-				// The text of this error goes to the agent, so it says nothing.
-				log.Error("gateway call", "error", err)
-				return nil, errors.New("internal error")
-			}
-			return res, nil
-		}
-		for _, t := range offered {
-			addTool(server, t, call, log)
-		}
-		return server
-	}
-
-	handler := mcp.NewStreamableHTTPHandler(build, &mcp.StreamableHTTPOptions{
+	e.mcp = mcp.NewStreamableHTTPHandler(e.serverFor, &mcp.StreamableHTTPOptions{
 		Stateless:           true,
 		JSONResponse:        true,
 		MaxRequestBodyBytes: MaxMCPRequest,
@@ -93,40 +53,91 @@ func MountGateway(opts GatewayOptions) func(chi.Router) {
 		// every request that comes through a reverse proxy on the same host.
 		DisableLocalhostProtection: true,
 	})
-
 	return func(r chi.Router) {
-		// An agent is never sent to the sign-in page, whatever it accepts.
-		signedIn := func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				if _, ok := auth.UserFrom(req.Context()); !ok {
-					w.Header().Set("WWW-Authenticate", "Bearer")
-					http.Error(w, "Sign in first: this needs an access token.", http.StatusUnauthorized)
-					return
-				}
-				next.ServeHTTP(w, req)
-			})
-		}
-		r.With(signedIn, auth.RequireUser).Handle(MCPPath, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			user, _ := auth.UserFrom(req.Context())
-			offered, err := opts.Gateway.OfferedTools(req.Context(), user.ID)
-			if err != nil {
-				log.Error("gateway: list offered tools", "error", err)
-				http.Error(w, "internal error", http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			handler.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), offeredKey{}, offered)))
-		}))
+		r.With(auth.RequireUserNoRedirect).Handle(MCPPath, e)
 	}
+}
+
+// agentEndpoint answers MCP for whoever a request is from.
+type agentEndpoint struct {
+	gateway *gateway.Service
+	version string
+	log     *slog.Logger
+	// mcp speaks the protocol. It asks serverFor for the server to answer
+	// each request with.
+	mcp http.Handler
+}
+
+// caller is who a request is from and what they are offered, read once
+// when the request arrives.
+type caller struct {
+	userID, tokenID int64
+	offered         []gateway.Tool
+}
+
+type callerKey struct{}
+
+func (e *agentEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFrom(r.Context())
+	c := caller{userID: user.ID}
+	if tok, ok := auth.TokenFrom(r.Context()); ok {
+		c.tokenID = tok.ID
+	}
+	var err error
+	if c.offered, err = e.gateway.OfferedTools(r.Context(), user.ID); err != nil {
+		e.log.Error("list offered tools", "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	e.mcp.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
+}
+
+// serverFor builds the MCP server that answers one request: the caller's
+// tools, and nothing else.
+func (e *agentEndpoint) serverFor(r *http.Request) *mcp.Server {
+	c, _ := r.Context().Value(callerKey{}).(caller)
+	server := mcp.NewServer(&mcp.Implementation{Name: "toolrack", Version: e.version},
+		&mcp.ServerOptions{
+			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+			// The list is one person's, and changes when they say so:
+			// nothing between the server and the agent may keep it.
+			SetCacheable: func(_ context.Context, _ mcp.Request, cache *mcp.Cacheable) {
+				cache.TTLMs, cache.CacheScope = 0, "private"
+			},
+		})
+	call := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return e.call(ctx, c, req)
+	}
+	for _, t := range c.offered {
+		e.addTool(server, t, call)
+	}
+	return server
+}
+
+// call runs one tool for the caller. An error it returns is shown to the
+// agent, so it says nothing of the cause.
+func (e *agentEndpoint) call(ctx context.Context, c caller, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	res, err := e.gateway.Call(ctx, c.userID, c.tokenID, req.Params.Name, req.Params.Arguments)
+	switch {
+	case errors.Is(err, gateway.ErrNoSuchTool):
+		return nil, fmt.Errorf("unknown tool %q", req.Params.Name)
+	case errors.Is(err, gateway.ErrArguments):
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
+	case err != nil:
+		e.log.Error("call a tool", "error", err)
+		return nil, errors.New("internal error")
+	}
+	return res, nil
 }
 
 // addTool registers one tool. Its definition is an upstream server's own
 // text, checked when it was cataloged; should the SDK still reject it, the
 // tool is left out rather than taking the request down.
-func addTool(server *mcp.Server, t gateway.Tool, call mcp.ToolHandler, log *slog.Logger) {
+func (e *agentEndpoint) addTool(server *mcp.Server, t gateway.Tool, call mcp.ToolHandler) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Warn("gateway: a tool could not be offered", "connection", t.ConnectionID, "tool", t.ID, "reason", fmt.Sprint(r))
+			e.log.Warn("a tool could not be offered", "connection", t.ConnectionID, "tool", t.ID, "reason", fmt.Sprint(r))
 		}
 	}()
 	server.AddTool(&mcp.Tool{Name: t.FullName, Title: t.Title, Description: t.Description, InputSchema: t.Schema}, call)

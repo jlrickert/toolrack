@@ -11,16 +11,14 @@ import (
 	"net/url"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jlrickert/toolrack/internal/netguard"
 )
 
-// Connector reaches one connection's server. The remote kind is the only
-// one today; a relay and ready-made integrations will be others.
-type Connector interface {
+// connector is a session to one connection's server.
+type connector interface {
 	// ListTools returns the tools the server offers, at most maxToolsListed.
 	ListTools(ctx context.Context) ([]*mcp.Tool, error)
 	// CallTool runs one tool with the JSON object args.
@@ -28,25 +26,53 @@ type Connector interface {
 	Close() error
 }
 
-// MaxResponse bounds one answer from an upstream server.
-const MaxResponse = 32 << 20
+// upstreamError marks a failure as the server's: it could not be reached,
+// refused the session, or did not answer. Anything else that goes wrong on
+// the way to a server (the database, toolrackd closing) is toolrackd's own
+// and is reported as such.
+type upstreamError struct{ err error }
 
-// idleClose is how long an unused session to an upstream stays open.
-const idleClose = 10 * time.Minute
+func (e *upstreamError) Error() string { return e.err.Error() }
+func (e *upstreamError) Unwrap() error { return e.err }
 
-// headerGrace is how much longer than a call the HTTP client waits for an
-// answer to begin, so that the call's own limit is the one that ends it.
-const headerGrace = 5 * time.Second
+// fromUpstream marks err as the server's.
+func fromUpstream(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &upstreamError{err}
+}
 
-// upstream is the open session to one connection's server. ready is closed
-// once opening has finished, with conn or err set.
+// unusable reports whether err means the connection cannot be used as it
+// is, which its owner can mend, rather than that toolrackd itself failed.
+func unusable(err error) bool {
+	var up *upstreamError
+	return errors.As(err, &up) || errors.Is(err, errCredential)
+}
+
+// timedOut reports whether err is a server not answering in time.
+func timedOut(err error) bool {
+	var netErr net.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
+}
+
+// The session cache.
+//
+// There is at most one session to a connection's server. The first caller
+// to need one starts opening it; everyone who needs it meanwhile waits for
+// that one attempt and shares its result. A failed attempt is not kept, so
+// the next caller tries again.
+
+// upstream is the session to one connection's server, open or being
+// opened. ready is closed once opening has finished, with conn or err set.
 type upstream struct {
 	ready    chan struct{}
-	conn     Connector
+	conn     connector
 	err      error
 	lastUsed atomic.Int64
 }
 
+// close waits for the session to finish opening, and closes it.
 func (u *upstream) close() {
 	<-u.ready
 	if u.conn != nil {
@@ -63,62 +89,10 @@ func closeAll(sessions map[int64]*upstream) {
 	wg.Wait()
 }
 
-// upstreamError marks a failure as the server's: it could not be reached,
-// refused the session, or did not answer. Anything else that goes wrong on
-// the way to a server (the database, a credential that will not open) is
-// toolrackd's own and is reported as such.
-type upstreamError struct{ err error }
-
-func (e *upstreamError) Error() string { return e.err.Error() }
-func (e *upstreamError) Unwrap() error { return e.err }
-
-// fromUpstream marks err as the server's.
-func fromUpstream(err error) error {
-	if err == nil {
-		return nil
-	}
-	return &upstreamError{err}
-}
-
-// errCredential means a connection's stored credential did not open: the
-// key that sealed it is gone, or the row was changed by hand. The
-// connection cannot be used until its owner enters the credential again.
-var errCredential = errors.New("gateway: the stored credential cannot be read")
-
-// unusable reports whether err means the connection cannot be used as it
-// is, which its owner can mend, rather than that toolrackd itself failed.
-func unusable(err error) bool {
-	var up *upstreamError
-	return errors.As(err, &up) || errors.Is(err, errCredential)
-}
-
-// timedOut reports whether err is a server not answering in time.
-func timedOut(err error) bool {
-	var netErr net.Error
-	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
-}
-
-// dialTarget is what opening a session needs.
-type dialTarget struct {
-	id, userID           int64
-	address              string
-	authKind, authHeader string
-	sealed               []byte
-	keyID                string
-}
-
-func (s *Service) target(ctx context.Context, connectionID int64) (dialTarget, error) {
-	t := dialTarget{id: connectionID}
-	err := s.pool.QueryRow(ctx, `SELECT user_id, address, auth_kind, auth_header, credential, key_id
-		FROM toolrack.connections WHERE id = $1`, connectionID).
-		Scan(&t.userID, &t.address, &t.authKind, &t.authHeader, &t.sealed, &t.keyID)
-	return t, err
-}
-
 // connect returns the session to a connection's server, opening it when
 // there is none. Callers have already checked that the user may use the
 // connection.
-func (s *Service) connect(ctx context.Context, connectionID int64) (Connector, error) {
+func (s *Service) connect(ctx context.Context, connectionID int64) (connector, error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -133,39 +107,36 @@ func (s *Service) connect(ctx context.Context, connectionID int64) (Connector, e
 	s.mu.Unlock()
 
 	if !ok {
-		up.conn, up.err = s.dial(ctx, connectionID)
-		close(up.ready)
-		if up.err != nil {
-			s.forget(connectionID, up)
-		}
+		s.open(connectionID, up)
 	}
 	select {
 	case <-up.ready:
+		return up.conn, up.err
 	case <-ctx.Done():
 		// What was being waited for is the server.
 		return nil, fromUpstream(ctx.Err())
 	}
-	return up.conn, up.err
 }
 
-// errClosed is the answer to anything asked of a closed service.
-var errClosed = errors.New("gateway: closed")
-
-func (s *Service) dial(ctx context.Context, connectionID int64) (Connector, error) {
-	t, err := s.target(ctx, connectionID)
-	if err != nil {
-		return nil, err
-	}
-	credential := ""
-	if t.sealed != nil {
-		if credential, err = s.box.Open(t.sealed, t.keyID, binding(t.id, t.userID)); err != nil {
-			return nil, fmt.Errorf("%w: %w", errCredential, err)
+// open opens the session up stands for. It runs apart from the caller that
+// asked first: others are waiting on the same attempt, and a session lives
+// longer than the request that needed it, so it takes neither that
+// request's values nor its cancellation.
+func (s *Service) open(connectionID int64, up *upstream) {
+	started := s.spawn(func() {
+		ctx, cancel := context.WithTimeout(s.ctx, s.listTimeout)
+		defer cancel()
+		up.conn, up.err = s.dial(ctx, connectionID)
+		if up.err != nil {
+			s.forget(connectionID, up)
 		}
+		close(up.ready)
+	})
+	if !started {
+		up.err = errClosed
+		s.forget(connectionID, up)
+		close(up.ready)
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.listTimeout)
-	defer cancel()
-	conn, err := s.dialRemote(ctx, t, credential)
-	return conn, fromUpstream(err)
 }
 
 // forget removes up from the table if it is still the session for the
@@ -178,7 +149,7 @@ func (s *Service) forget(connectionID int64, up *upstream) {
 	s.mu.Unlock()
 }
 
-// drop closes the session to a connection's server, if one is open. The
+// drop closes the session to a connection's server, if there is one. The
 // next use opens a new one.
 func (s *Service) drop(connectionID int64) {
 	s.mu.Lock()
@@ -186,11 +157,12 @@ func (s *Service) drop(connectionID int64) {
 	delete(s.upstreams, connectionID)
 	s.mu.Unlock()
 	if up != nil {
-		// After Close there is nothing in the table to drop.
+		// After Close the table is empty, so there is nothing to start.
 		s.spawn(up.close)
 	}
 }
 
+// closeIdle closes every session not used for idleClose.
 func (s *Service) closeIdle() {
 	cutoff := s.clock.Now().Add(-idleClose).UnixNano()
 	idle := map[int64]*upstream{}
@@ -205,12 +177,49 @@ func (s *Service) closeIdle() {
 	closeAll(idle)
 }
 
-// remote is a Connector to an MCP server over streamable HTTP.
+// dialTarget is what opening a session needs.
+type dialTarget struct {
+	id, userID int64
+	address    string
+	credential Credential
+}
+
+// target reads what a session to a connection needs, and opens its
+// credential. It trusts connectionID: callers have checked the user.
+func (s *Service) target(ctx context.Context, connectionID int64) (dialTarget, error) {
+	t := dialTarget{id: connectionID}
+	var sealed []byte
+	var keyID string
+	err := s.pool.QueryRow(ctx, `SELECT user_id, address, auth_kind, auth_header, credential, key_id
+		FROM toolrack.connections WHERE id = $1`, connectionID).
+		Scan(&t.userID, &t.address, &t.credential.Kind, &t.credential.Header, &sealed, &keyID)
+	if err != nil {
+		return t, fmt.Errorf("gateway: read connection %d: %w", connectionID, err)
+	}
+	if sealed != nil {
+		if t.credential.Value, err = s.box.Open(sealed, keyID, binding(t.userID, t.id)); err != nil {
+			return t, fmt.Errorf("%w: %w", errCredential, err)
+		}
+	}
+	return t, nil
+}
+
+// dialConnection opens a session to a connection's server.
+func (s *Service) dialConnection(ctx context.Context, connectionID int64) (connector, error) {
+	t, err := s.target(ctx, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := s.dialRemote(ctx, t)
+	return conn, fromUpstream(err)
+}
+
+// remote is a session to an MCP server over streamable HTTP.
 type remote struct {
 	session *mcp.ClientSession
 }
 
-func (s *Service) dialRemote(ctx context.Context, t dialTarget, credential string) (Connector, error) {
+func (s *Service) dialRemote(ctx context.Context, t dialTarget) (connector, error) {
 	// The address is checked again at the moment of use, and the guard
 	// checks what the name resolves to when the connection is made.
 	endpoint, err := netguard.CheckURL(t.address)
@@ -222,10 +231,8 @@ func (s *Service) dialRemote(ctx context.Context, t dialTarget, credential strin
 	guard := s.guard
 	guard.HeaderTimeout = s.callTimeout + headerGrace
 	client := guard.Client()
-	client.Transport = &upstreamTransport{
-		base: client.Transport, endpoint: endpoint,
-		authKind: t.authKind, authHeader: t.authHeader, credential: credential,
-	}
+	client.Transport = &upstreamTransport{base: client.Transport, endpoint: endpoint, credential: t.credential}
+
 	id := t.id
 	mc := mcp.NewClient(&mcp.Implementation{Name: "toolrackd", Version: s.version}, &mcp.ClientOptions{
 		// The server says its tools changed: list them again. What it sent
@@ -235,7 +242,7 @@ func (s *Service) dialRemote(ctx context.Context, t dialTarget, credential strin
 		},
 	})
 	session, err := mc.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint: endpoint.String(), HTTPClient: client, MaxRetries: 2,
+		Endpoint: endpoint.String(), HTTPClient: client, MaxRetries: connectRetries,
 	}, nil)
 	if err != nil {
 		return nil, err
@@ -247,7 +254,7 @@ func (r *remote) ListTools(ctx context.Context) ([]*mcp.Tool, error) {
 	var tools []*mcp.Tool
 	cursor := ""
 	// A server that pages forever is cut off with the tools so far.
-	for page := 0; page < 50; page++ {
+	for range maxListPages {
 		res, err := r.session.ListTools(ctx, &mcp.ListToolsParams{Cursor: cursor})
 		if err != nil {
 			return nil, err
@@ -272,10 +279,9 @@ func (r *remote) Close() error { return r.session.Close() }
 // upstreamTransport adds the connection's credential to requests for its
 // server, and to no other, and bounds what the server may answer.
 type upstreamTransport struct {
-	base                 http.RoundTripper
-	endpoint             *url.URL
-	authKind, authHeader string
-	credential           string
+	base       http.RoundTripper
+	endpoint   *url.URL
+	credential Credential
 }
 
 func (t *upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -283,11 +289,11 @@ func (t *upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		return nil, fmt.Errorf("gateway: request to %s is not for this connection's server", req.URL.Host)
 	}
 	req = req.Clone(req.Context())
-	switch t.authKind {
+	switch t.credential.Kind {
 	case AuthBearer:
-		req.Header.Set("Authorization", "Bearer "+t.credential)
+		req.Header.Set("Authorization", "Bearer "+t.credential.Value)
 	case AuthHeader:
-		req.Header.Set(t.authHeader, t.credential)
+		req.Header.Set(t.credential.Header, t.credential.Value)
 	}
 	res, err := t.base.RoundTrip(req)
 	if err != nil {
@@ -309,7 +315,12 @@ type limitedBody struct {
 
 func (b *limitedBody) Read(p []byte) (int, error) {
 	if b.left <= 0 {
-		return 0, errors.New("gateway: the server's answer is too large")
+		// An answer of exactly the limit ends here; a longer one has more.
+		var one [1]byte
+		if n, err := b.ReadCloser.Read(one[:]); n == 0 {
+			return 0, err
+		}
+		return 0, errTooLarge
 	}
 	if int64(len(p)) > b.left {
 		p = p[:b.left]

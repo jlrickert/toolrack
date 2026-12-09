@@ -122,8 +122,8 @@ func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 		Header:  strings.TrimSpace(r.PostFormValue("header")),
 	}
 	c, err := h.opts.Gateway.CreateConnection(r.Context(), user.ID, gateway.NewConnection{
-		Name: form.Name, Address: form.Address, AuthKind: form.Auth, AuthHeader: form.Header,
-		Credential: r.PostFormValue("credential"),
+		Name: form.Name, Address: form.Address,
+		Credential: gateway.Credential{Kind: form.Auth, Header: form.Header, Value: r.PostFormValue("credential")},
 	})
 	if text := userText(err); text != "" {
 		h.renderConnections(w, r, form, text)
@@ -310,8 +310,9 @@ func (h *handler) postConnectionRefresh(w http.ResponseWriter, r *http.Request) 
 
 func (h *handler) postConnectionCredential(w http.ResponseWriter, r *http.Request) {
 	h.changeConnection(w, r, "connection credential replaced", "credential-saved", func(userID, id int64) error {
-		return h.opts.Gateway.SetCredential(r.Context(), userID, id,
-			r.PostFormValue("auth"), r.PostFormValue("header"), r.PostFormValue("credential"))
+		return h.opts.Gateway.SetCredential(r.Context(), userID, id, gateway.Credential{
+			Kind: r.PostFormValue("auth"), Header: r.PostFormValue("header"), Value: r.PostFormValue("credential"),
+		})
 	})
 }
 
@@ -346,15 +347,18 @@ func (h *handler) postConnectionModes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	var seen []gateway.Seen
+	var changes []gateway.ModeChange
 	for name, values := range r.PostForm {
 		toolID, err := strconv.ParseInt(strings.TrimPrefix(name, "mode-"), 10, 64)
 		if !strings.HasPrefix(name, "mode-") || err != nil || len(values) != 1 {
 			continue
 		}
-		seen = append(seen, gateway.Seen{ToolID: toolID, Mode: values[0], Hash: r.PostForm.Get("hash-" + strings.TrimPrefix(name, "mode-"))})
+		changes = append(changes, gateway.ModeChange{
+			Seen: gateway.Seen{ToolID: toolID, Hash: r.PostForm.Get("hash-" + strings.TrimPrefix(name, "mode-"))},
+			Mode: values[0],
+		})
 	}
-	changed, stale, err := h.opts.Gateway.SetModes(r.Context(), user.ID, id, seen)
+	changed, stale, err := h.opts.Gateway.SetModes(r.Context(), user.ID, id, changes)
 	switch text := userText(err); {
 	case errors.Is(err, gateway.ErrNotFound):
 		http.NotFound(w, r)
