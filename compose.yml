@@ -1,6 +1,12 @@
-# Local development databases: `podman compose ...` (see the mise.toml tasks).
-# The credentials here are throwaway development values for containers bound
-# to loopback. Never reuse them anywhere else.
+# Local development: `podman compose ...` (see the mise.toml tasks).
+#
+#   postgres                the development database (`mise run dev`, `mise run stack`)
+#   postgres-test           throwaway database for `mise run test:pg` (profile `test`)
+#   migrate, toolrackd      toolrackd itself in containers (profile `stack`, `mise run stack`)
+#
+# The defaults here are throwaway development values for containers bound to
+# loopback. Never reuse them anywhere else. To change one, copy .env.example to
+# .env: compose reads .env from this directory when it exists.
 name: toolrack
 
 services:
@@ -9,9 +15,9 @@ services:
     image: docker.io/library/postgres:18-alpine
     environment:
       POSTGRES_USER: toolrack
-      POSTGRES_PASSWORD: toolrack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-toolrack}
       POSTGRES_DB: toolrack
-    ports: ["127.0.0.1:56432:5432"]
+    ports: ["127.0.0.1:${TOOLRACK_DB_PORT:-56432}:5432"]
     volumes: [pgdata:/var/lib/postgresql]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U toolrack -d toolrack"]
@@ -24,13 +30,50 @@ services:
     image: docker.io/library/postgres:18-alpine
     environment:
       POSTGRES_USER: toolrack
-      POSTGRES_PASSWORD: toolrack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-toolrack}
       POSTGRES_DB: toolrack_test
     command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
-    ports: ["127.0.0.1:56433:5432"]
+    ports: ["127.0.0.1:${TOOLRACK_TEST_DB_PORT:-56433}:5432"]
     tmpfs: [/var/lib/postgresql]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U toolrack -d toolrack_test"]
+      interval: 2s
+      retries: 30
+
+  # Applies pending migrations, then exits. `mise run image` builds the image.
+  migrate:
+    profiles: [stack]
+    image: localhost/toolrack:dev
+    pull_policy: never
+    command: ["migrate", "up"]
+    restart: "no"
+    env_file: &env_file
+      - path: .env
+        required: false
+    # These win over .env: inside the stack the database is reached by its
+    # service name, not through the host port.
+    environment: &environment
+      TOOLRACK_LISTEN: 0.0.0.0:8080
+      TOOLRACK_DATABASE_URL: postgres://toolrack:${POSTGRES_PASSWORD:-toolrack}@postgres:5432/toolrack?sslmode=disable
+      TOOLRACK_MIGRATE_DATABASE_URL: ""
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  toolrackd:
+    profiles: [stack]
+    image: localhost/toolrack:dev
+    pull_policy: never
+    env_file: *env_file
+    environment: *environment
+    ports: ["127.0.0.1:${TOOLRACK_PORT:-8080}:8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
       interval: 2s
       retries: 30
 
