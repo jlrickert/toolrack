@@ -221,6 +221,11 @@ func (s *Service) Refresh(ctx context.Context, userID, connectionID int64) (Refr
 	if !unusable(err) {
 		return Refreshed{}, fmt.Errorf("gateway: list the tools of connection %d: %w", connectionID, err)
 	}
+	if offline(err) {
+		// Nothing is wrong with the connection: its owner's machine is off,
+		// or the relay there is not running. It is not marked as failed.
+		return Refreshed{}, errRelayOffline
+	}
 	s.log.Warn("gateway: listing tools failed", "connection", connectionID, "error", err)
 	// The caller's context may be what ran out; the mark is still owed.
 	owed, cancel := context.WithTimeout(context.WithoutCancel(ctx), owedTimeout)
@@ -268,7 +273,7 @@ func (s *Service) relist(connectionID int64) {
 		_, err := s.list(ctx, connectionID, false)
 		cancel()
 		// No row means the connection was removed meanwhile.
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) && s.ctx.Err() == nil {
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) && !offline(err) && s.ctx.Err() == nil {
 			s.log.Warn("gateway: listing tools after a change notice failed", "connection", connectionID, "error", err)
 		}
 

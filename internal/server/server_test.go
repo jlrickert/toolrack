@@ -73,3 +73,28 @@ func TestHeadIsAnsweredLikeGet(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/healthz", nil))
 	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
 }
+
+// Every request gets a deadline, except one for a route that holds a
+// connection open.
+func TestOnlyLongLivedRoutesHaveNoDeadline(t *testing.T) {
+	deadline := func(w http.ResponseWriter, r *http.Request) {
+		if _, limited := r.Context().Deadline(); limited {
+			_, _ = w.Write([]byte("limited"))
+			return
+		}
+		_, _ = w.Write([]byte("open"))
+	}
+	h := server.New(server.Options{
+		Mounts: []func(chi.Router){func(r chi.Router) {
+			r.Get("/quick", deadline)
+			r.Get("/held", deadline)
+			r.Get("/held/more", deadline)
+		}},
+		LongLived: []string{"/held"},
+	})
+	for path, want := range map[string]string{"/quick": "limited", "/held": "open", "/held/more": "limited"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		require.Equal(t, want, rec.Body.String(), path)
+	}
+}

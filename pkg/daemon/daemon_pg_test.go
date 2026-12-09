@@ -37,16 +37,16 @@ func TestMigrateUpAndStatus(t *testing.T) {
 
 	out, err := run(t, t.Context(), url, exts, "migrate", "status")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 0, 5 pending\nfake: version 0, 1 pending\n", out)
+	require.Equal(t, "core: version 0, 6 pending\nfake: version 0, 1 pending\n", out)
 
 	out, err = run(t, t.Context(), url, exts, "migrate", "up")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 5, 0 pending\nfake: version 1, 0 pending\n", out)
+	require.Equal(t, "core: version 6, 0 pending\nfake: version 1, 0 pending\n", out)
 
 	// Applying again changes nothing.
 	out, err = run(t, t.Context(), url, exts, "migrate", "up")
 	require.NoError(t, err)
-	require.Equal(t, "core: version 5, 0 pending\nfake: version 1, 0 pending\n", out)
+	require.Equal(t, "core: version 6, 0 pending\nfake: version 1, 0 pending\n", out)
 }
 
 func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
@@ -57,7 +57,7 @@ func TestMigrateUsesTheMigrateURLWhenSet(t *testing.T) {
 	require.NoError(t, rt.Set("TOOLRACK_MIGRATE_DATABASE_URL", url))
 	root.SetArgs([]string{"migrate", "up"})
 	require.NoError(t, root.ExecuteContext(t.Context()))
-	require.Equal(t, "core: version 5, 0 pending\n", out.String())
+	require.Equal(t, "core: version 6, 0 pending\n", out.String())
 }
 
 // migrate and the user commands read the database settings and nothing else,
@@ -244,7 +244,7 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.NoError(t, described.Body.Close())
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, described.StatusCode)
-	require.JSONEq(t, `{"name":"toolrack","version":"test","extensions":["fake"],"capabilities":["device-login","fake.things","gateway","tokens"],"retired":["fake.old-things"]}`, string(info))
+	require.JSONEq(t, `{"name":"toolrack","version":"test","extensions":["fake"],"capabilities":["device-login","fake.things","gateway","relay","tokens"],"retired":["fake.old-things"]}`, string(info))
 	code, body = get("/admin")
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, body, "<li>fake.things</li>")

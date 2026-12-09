@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jlrickert/toolrack/internal/netguard"
+	"github.com/jlrickert/toolrack/internal/relay"
 )
 
 // connector is a session to one connection's server.
@@ -54,14 +55,26 @@ func unusable(err error) bool {
 // timedOut reports whether err is a server not answering in time.
 func timedOut(err error) bool {
 	var netErr net.Error
-	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
+	var answer *relay.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) ||
+		(errors.As(err, &answer) && answer.Code == relay.CodeTimeout)
 }
 
 // refused reports whether err is the server's answer that it will not run
 // the request, as it gives for arguments it does not accept.
 func refused(err error) bool {
 	var answer *jsonrpc.Error
-	return errors.As(err, &answer)
+	var relayed *relay.Error
+	return errors.As(err, &answer) ||
+		(errors.As(err, &relayed) && (relayed.Code == relay.CodeRefused || relayed.Code == relay.CodeUnknownTool))
+}
+
+// offline reports whether err is a relay connection's relay not being
+// there: not connected, or connected and without the server just now.
+func offline(err error) bool {
+	var answer *relay.Error
+	return errors.Is(err, ErrRelayOffline) ||
+		(errors.As(err, &answer) && (answer.Code == relay.CodeUnavailable || answer.Code == relay.CodeUnknownServer))
 }
 
 // The session cache.
@@ -187,9 +200,11 @@ func (s *Service) closeIdle() {
 
 // dialTarget is what opening a session needs.
 type dialTarget struct {
-	id, userID int64
-	address    string
-	credential Credential
+	id, userID    int64
+	kind          string
+	address       string
+	credential    Credential
+	relay, server string
 }
 
 // target reads what a session to a connection needs, and opens its
@@ -198,9 +213,9 @@ func (s *Service) target(ctx context.Context, connectionID int64) (dialTarget, e
 	t := dialTarget{id: connectionID}
 	var sealed []byte
 	var keyID string
-	err := s.pool.QueryRow(ctx, `SELECT user_id, address, auth_kind, auth_header, credential, key_id
+	err := s.pool.QueryRow(ctx, `SELECT user_id, kind, address, relay_name, relay_server, auth_kind, auth_header, credential, key_id
 		FROM toolrack.connections WHERE id = $1`, connectionID).
-		Scan(&t.userID, &t.address, &t.credential.Kind, &t.credential.Header, &sealed, &keyID)
+		Scan(&t.userID, &t.kind, &t.address, &t.relay, &t.server, &t.credential.Kind, &t.credential.Header, &sealed, &keyID)
 	if err != nil {
 		return t, fmt.Errorf("gateway: read connection %d: %w", connectionID, err)
 	}
@@ -217,6 +232,11 @@ func (s *Service) dialConnection(ctx context.Context, connectionID int64) (conne
 	t, err := s.target(ctx, connectionID)
 	if err != nil {
 		return nil, err
+	}
+	if t.kind == KindRelay {
+		// Nothing is opened: the relay's connection is already there, or it
+		// is not, which each use finds out.
+		return &relayed{s: s, userID: t.userID, relay: t.relay, server: t.server}, nil
 	}
 	conn, err := s.dialRemote(ctx, t)
 	return conn, fromUpstream(err)
