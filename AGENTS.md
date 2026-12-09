@@ -20,6 +20,8 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - **Never change state on a GET.** A change is a POST from a form that carries the session's CSRF token (the hidden `csrf` field; htmx sends the `X-CSRF-Token` header by itself). Do not exempt a route from the token or from the cross-origin check.
 - **Never let an access token administer.** A token works only under `/api/` (`auth.TokenPathPrefix`); the middleware refuses one anywhere else before a route sees it. Put a route under `/api/` only when a script or an agent may call it, and never widen the prefix or add a second one. Under `/api/`, a token is still refused by `auth.RequireAdmin` and `auth.RequireSession`, whoever owns it. Anything that changes who can do what (users, passwords, tokens, approving a sign-in, and later policies, raises, and draft approval) sits behind one of those two, never behind `auth.RequireUser` alone.
 - **Never store a secret a client presents.** A session cookie, an access token, and a device code are stored only as SHA-256, and a password only as an Argon2id hash. Nothing reads any of them back, and a new token is shown once, in the response that made it.
+- **Never match a provider sign-in to a user by username or email.** A person from an OpenID Connect provider is the issuer and subject in `toolrack.identities`, and nothing else. Linking by a name the provider controls is an account takeover.
+- **Never believe an ID token before it is verified**: signature, issuer, audience, expiry, and the nonce toolrack sent. The state is single-use and bound to the browser that started the sign-in. Tests use the provider in `internal/auth/oidctest`; do not add an identity-provider container.
 - **Never let a sign-in failure say why.** An unknown username, a wrong password, and a disabled account get the same message and take about as long.
 - **Never show an error's text to a browser unless it is an `auth.UserError` or `*auth.PasswordError`.** Those are written for the person; everything else goes to the log and the page says "internal error".
 - **Never remove the last administrator.** Changes to the administrator grant or the disabled state go through `auth.Service`, which keeps one enabled administrator.
@@ -43,7 +45,7 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | `pkg/daemon`            | Assembles toolrackd: root command, `serve`, `migrate`, `user`, the `Extension` interface. Public API. |
 | `internal/cli`          | Assembles the CLI: root command, `mcp`, `server`, `login`, `logout`, `whoami`, `update`, and the update notice. |
 | `internal/api`          | The HTTP API the CLI uses: server description, whoami, CLI sign-in; its client; capability rules. |
-| `internal/auth`         | Accounts, passwords, sessions, access tokens, CLI sign-in, and the middleware that says who a request is from. |
+| `internal/auth`         | Accounts, passwords, sessions, access tokens, CLI sign-in, OpenID Connect sign-in, and the middleware that says who a request is from. |
 | `internal/update`       | Finds, verifies, and installs releases for `toolrack update`. Holds the release public key.   |
 | `internal/boot`         | Process setup both binaries share: runtime, logger, signals.                                  |
 | `internal/config`       | Environment configuration (`TOOLRACK_*`).                                                     |

@@ -5,7 +5,7 @@
 | Address        | Who can open it  | What it shows                                                                                          |
 | -------------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
 | `/`            | Anyone           | The home page.                                                                                         |
-| `/login`       | Anyone           | Sign-in.                                                                                               |
+| `/login`       | Anyone           | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured.          |
 | `/account`     | Signed-in users  | Your username and role, your password, the browsers you are signed in on, and your access tokens.      |
 | `/device`      | Signed-in users  | Approval of a `toolrack login` started in a terminal.                                                  |
 | `/admin`       | Administrators   | Instance status: version, start time, database readiness, migration state, and the build's extensions. |

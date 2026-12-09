@@ -8,6 +8,8 @@ toolrack has user accounts. A person signs in on the web interface with a userna
 | A signed-in user     | Their own account page.                                         |
 | An administrator     | Everything under `/admin`, including the pages extensions add.  |
 
+People can also sign in through an OpenID Connect provider, when one is configured. See [Single sign-on](oidc.md).
+
 The `toolrack` command-line tool, scripts, and agents do not sign in with a password. They present an [access token](#access-tokens).
 
 ## The first administrator

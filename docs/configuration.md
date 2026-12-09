@@ -16,6 +16,8 @@
 
 `toolrackd` speaks plain HTTP. Put a reverse proxy in front of it to terminate TLS, and set `TOOLRACK_BASE_URL` to the address the proxy serves.
 
+The `TOOLRACK_OIDC_*` settings turn on sign-in through an OpenID Connect provider. They are listed in [Single sign-on](oidc.md).
+
 The two bootstrap settings create the first account on a new install. [Users and sign-in](users.md#the-first-administrator) explains them.
 
 The `toolrack` command-line tool reads these:
