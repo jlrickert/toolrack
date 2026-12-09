@@ -1,14 +1,23 @@
 # toolrack
 
-Toolrack is a multi-user gateway for MCP servers. Agents connect to toolrack instead of to each server, and toolrack decides what each agent can do.
+Toolrack is a multi-user gateway for MCP servers. Agents connect to toolrack instead of to each server, and each person decides which tools their agents may call.
 
-- **Tools depend on context.** Which tools and resources an agent sees is configured per context, not fixed per client.
-- **Direct or draft.** A direct call runs immediately. A draft call is recorded into a script of tool calls that the agent can keep revising without touching live data. A person reviews the draft and applies it.
-- **The shape of a call matters.** The same tool can be direct when a parameter points at a local target and draft-only when it points at production.
-- **Raise when needed.** Direct access can be granted temporarily.
-- **Built for teams.** Roles, policies, and groups govern access. Integration with an OpenID Connect provider such as Keycloak, and with OpenBao for secrets, is optional.
+What it does today:
 
-> **Status:** early scaffold. The binaries start, and the daemon connects to its database and serves a status page. Nothing above is built yet.
+- **One address for every server.** You add the MCP servers you use as connections. Your agents connect to toolrack and reach the tools of all of them.
+- **You choose the tools.** Every tool starts hidden. An agent sees and calls only the tools you set to direct, and a direct call runs at once.
+- **A changed tool is held.** When a server changes a tool you turned on, agents stop seeing it until you have read the change and accepted it.
+- **Credentials stay with toolrack.** A connection's credential is stored encrypted and sent only to its server. Your agents never hold it.
+- **Accounts for a team.** Each person has their own connections, which nobody else sees. People sign in with a password or through an OpenID Connect provider such as Keycloak, and programs use access tokens.
+
+Planned, and not built yet:
+
+- **Drafts.** A draft call is recorded into a script of tool calls that the agent can keep revising without touching live data. A person reviews the draft and applies it.
+- **Rules on the shape of a call.** The same tool can be direct when a parameter points at a local target and draft-only when it points at production.
+- **Raises.** Direct access granted for a limited time.
+- **Policies and groups**, and sharing a connection between people.
+
+> **Status:** early. Start with [Connections and tools](docs/connections.md) and [Connecting an agent](docs/agents.md).
 
 ## Binaries
 
@@ -30,7 +39,7 @@ Or download an archive from the [releases page](https://github.com/jlrickert/too
 Requirements: [mise](https://mise.jdx.dev), and Podman with `podman compose` for the development database and the container image. toolrackd stores its state in PostgreSQL.
 
 ```sh
-mise install          # Go and golangci-lint at pinned versions
+mise install          # Go and golangci-lint, at the versions CI uses
 mise run build        # ./bin/toolrackd and ./bin/toolrack
 mise run test         # unit tests; needs no database
 mise run test:pg      # all tests, against a throwaway PostgreSQL container
@@ -38,15 +47,18 @@ mise run lint         # go vet and golangci-lint
 mise run lint:leak    # fail on private details or key material in tracked files
 mise run check        # all of the above
 mise run dev          # start PostgreSQL, migrate, and run toolrackd on 127.0.0.1:8080
+mise run mcptest      # a test MCP server on 127.0.0.1:9090, to add as a connection
 mise run image        # container image
 mise run stack        # the same as dev, with toolrackd in a container too
 mise run stack:logs   # follow the containerized toolrackd's logs
-mise run stack:down   # stop every container; the database volume is kept
+mise run down         # stop every container; the database volume is kept
 ```
 
 Either way, open `http://127.0.0.1:8080` for the [web interface](docs/web-interface.md). On a new database, sign in as `admin` with the password `toolrack-dev-admin`, and choose your own when asked. [Users and sign-in](docs/users.md) covers accounts.
 
 `mise run dev` runs toolrackd on your machine with `go run`. `mise run stack` builds the container image and runs the migrations and toolrackd in containers next to PostgreSQL. Both use the same development database and the same port, so run one at a time.
+
+To try the gateway, start `mise run dev` and `mise run mcptest`, then add `http://127.0.0.1:9090/mcp` under **Connections**. Its `change` tool rewrites the description of its `echo` tool, which shows what happens when a server changes a tool. `mise run dev` allows connections to this machine; a real deployment does not.
 
 Everything works without configuration. To change a port, the database password, or a `TOOLRACK_*` setting, copy [.env.example](.env.example) to `.env`. Compose and mise both read it, and it is git-ignored.
 

@@ -1,0 +1,73 @@
+# Connections and tools
+
+A **connection** is an MCP server that toolrack reaches for you. You add it once, in the web interface, and then choose which of its tools your agents may call. Your agents connect to toolrack, not to the server: see [Connecting an agent](agents.md).
+
+A connection belongs to the person who added it. Nobody else sees it, uses its tools, or reads its credential, and that includes administrators. The administrator's status page shows only how many connections, tools, and calls there are in all.
+
+## Adding a connection
+
+Open **Connections** in the web interface and fill in **New connection**.
+
+| Field         | What to enter                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| Name          | A short name in lower-case letters, digits, and hyphens, such as `notes`. It starts the name of every tool, and cannot be changed later. `toolrack` is taken. |
+| Address       | The server's MCP endpoint, such as `https://mcp.example.com/mcp`. The server must speak MCP over streamable HTTP. |
+| Credential    | How toolrack signs in to the server: not at all, with a bearer token, or with a value in a header you name. |
+| Token or value | The token or header value. It is stored encrypted, sent only to this server, and never shown again. |
+
+toolrack lists the server's tools as soon as the connection is added. You can have up to 50 connections.
+
+A credential is sent only over `https`. The one exception is a server at an address the administrator has allowed, such as one on the same machine.
+
+If the page says the server cannot store credentials yet, its administrator has not set `TOOLRACK_SECRET_KEY`. See [Configuration](configuration.md#the-key-for-stored-credentials).
+
+## Replacing a credential
+
+Open the connection and fill in **Credential** at the foot of its page: choose how toolrack signs in, enter the new token or value, and press **Replace credential**. Choosing **None** removes the stored one. The old credential is never shown, so there is nothing to copy from the page.
+
+Do this when a token expires or is rotated, and when the page says the credential can no longer be read. That happens when the server's key was replaced without the old one at hand.
+
+## Removing a connection
+
+Open the connection and press **Remove**. You are asked to confirm. Its tools disappear from your agents at once, its credential is deleted, and the modes you set are gone with it. Adding the same server again starts with every tool hidden.
+
+## Which addresses can be reached
+
+toolrack refuses to connect to private, loopback, and link-local addresses, whatever name they hide behind, and it does not follow redirects. This keeps a connection from being pointed at the machine toolrack runs on or at the network around it.
+
+An administrator can allow specific private addresses with `TOOLRACK_UPSTREAM_ALLOW`. See [Configuration](configuration.md#private-addresses).
+
+## Modes
+
+Every tool has a mode, and you set it on the connection's page.
+
+| Mode   | What it means                                                       |
+| ------ | ------------------------------------------------------------------- |
+| hidden | Agents do not see the tool and cannot call it. Every tool starts here. |
+| direct | Agents see the tool. A call runs at once.                           |
+
+Change the modes of the tools on a page and press **Save modes**. An agent sees the change on its next request.
+
+The description of a tool, and the note that a tool "says it only reads", come from the server. They are the server's claims. Read a description before you turn a tool on: your agent will read it too.
+
+A tool that cannot be offered says why. Its name has characters an agent cannot use, or is longer than 128 characters with the connection's name in front, or it does not describe its arguments.
+
+## When a tool changes
+
+Servers change their tools. A new description can change what an agent does with a tool, so toolrack does not pass one on unseen.
+
+- When a server changes a tool you set to direct, the tool is held: agents stop seeing it, and a call to it is refused. The connection's page shows the old and the new definition side by side. **Accept the new definition** offers the tool again; **Hide the tool** turns it off.
+- A hidden tool takes a new definition as it comes. You read it when you turn the tool on.
+- A tool the server stops listing is kept, marked as gone from the server, and not offered. If it comes back unchanged, it is offered again.
+
+toolrack lists a server's tools again when the server announces a change, and when you press **List tools again**.
+
+## What is recorded
+
+Each call an agent makes is recorded: who made it, with which access token, which tool, when, how long it took, and whether it worked. The arguments and the result are not kept. Records are removed after 30 days.
+
+## What toolrack passes on
+
+A tool's result goes to the agent as the server sent it. toolrack does not read or change it. Treat the servers you connect as you would any program you give your agent.
+
+A call that takes longer than 50 seconds is reported to the agent as failed. The server may still finish it.

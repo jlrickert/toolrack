@@ -1,10 +1,13 @@
 {{/* Shared components. Each takes the arguments its comment lists; build
      them with dict. The gallery shows every one. */}}
 
-{{/* flashes: the view. Shows its Notice and Error. */}}
+{{/* flashes: the view. Shows its Notice, Warning, and Error. */}}
 {{define "flashes"}}
 {{- if .Notice}}
 <p class="flash ok" role="status">{{.Notice}}</p>
+{{- end}}
+{{- if .Warning}}
+<p class="flash warn" role="status">{{.Warning}}</p>
 {{- end}}
 {{- if .Error}}
 <p class="flash err" role="alert">{{.Error}}</p>
@@ -38,6 +41,40 @@
 </div>
 {{end}}
 
+{{/* select: Name, Label, Options (each Value, Label, Selected); optional ID,
+     Hint, LabelHidden (the label is for screen readers only). The options
+     are built in Go, so a template never compares values. */}}
+{{define "select"}}
+{{- $id := or .ID (print "f-" .Name)}}
+<div class="field">
+  <label for="{{$id}}"{{if .LabelHidden}} class="visually-hidden"{{end}}>{{.Label}}</label>
+  <select id="{{$id}}" name="{{.Name}}"{{if .Hint}} aria-describedby="{{$id}}-hint"{{end}}>
+    {{- range .Options}}
+    <option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+    {{- end}}
+  </select>
+  {{- if .Hint}}
+  <p class="hint" id="{{$id}}-hint">{{.Hint}}</p>
+  {{- end}}
+</div>
+{{end}}
+
+{{/* filters: the form above a list that narrows it. Action (the list's
+     address), Label (of the text field), Query, Select (a select's
+     arguments), Filtered. */}}
+{{define "filters"}}
+<search>
+  <form method="get" action="{{.Action}}" class="filters">
+    {{- template "field" (dict "Name" "q" "Label" .Label "Type" "search" "Value" .Query "Autocomplete" "off")}}
+    {{- template "select" .Select}}
+    <button type="submit" class="button quiet">Apply</button>
+    {{- if .Filtered}}
+    <a href="{{.Action}}">Clear</a>
+    {{- end}}
+  </form>
+</search>
+{{end}}
+
 {{/* confirm: a button that opens a dialog, and the dialog, whose form makes
      the change. ID, Open (the button's text), Title, Text, Action, CSRF,
      Submit; optional Class (of the opening button), Danger, Name and Value
@@ -45,14 +82,14 @@
      one value typed). */}}
 {{define "confirm"}}
 <button type="button" class="{{or .Class "button quiet"}}" command="show-modal" commandfor="{{.ID}}">{{.Open}}</button>
-<dialog class="confirm" id="{{.ID}}" aria-labelledby="{{.ID}}-title">
+<dialog class="confirm" id="{{.ID}}" aria-labelledby="{{.ID}}-title" aria-describedby="{{.ID}}-text">
   <h2 id="{{.ID}}-title">{{.Title}}</h2>
   <form method="post" action="{{.Action}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{- if .Name}}
     <input type="hidden" name="{{.Name}}" value="{{.Value}}">
     {{- end}}
-    <p>{{.Text}}</p>
+    <p id="{{.ID}}-text">{{.Text}}</p>
     {{- if .Field}}
     {{- template "field" .Field}}
     {{- end}}
@@ -81,5 +118,29 @@
   <span aria-disabled="true">Next</span>
   {{- end}}
 </nav>
+{{- end}}
+{{end}}
+
+{{/* diff: Label (what the table compares) and Lines, each Class ("add",
+     "del", or empty), Old and New (line numbers), Mark, Text. */}}
+{{define "diff"}}
+<div class="scroll" role="region" aria-label="{{.Label}}" tabindex="0">
+  <table class="diff">
+    <thead class="visually-hidden">
+      <tr><th scope="col">Line before</th><th scope="col">Line after</th><th scope="col">Change</th><th scope="col">Text</th></tr>
+    </thead>
+    <tbody>
+      {{- range .Lines}}
+      <tr{{if .Class}} class="{{.Class}}"{{end}}><td class="num">{{.Old}}</td><td class="num">{{.New}}</td><td>{{.Mark}}</td><td>{{.Text}}</td></tr>
+      {{- end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{/* crumbs: the view. Shows where the page sits, above its heading. */}}
+{{define "crumbs"}}
+{{- with .Crumb}}
+<p class="crumbs">{{if .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</p>
 {{- end}}
 {{end}}

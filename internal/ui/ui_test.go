@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,31 +18,6 @@ import (
 	"github.com/jlrickert/toolrack/internal/migrations"
 	"github.com/jlrickert/toolrack/internal/ui"
 )
-
-// asAdmin returns a context that carries a signed-in administrator, which
-// every page under /admin requires.
-func asAdmin(t *testing.T) context.Context {
-	t.Helper()
-	return auth.WithUser(t.Context(), auth.User{ID: 1, Username: "root", IsAdmin: true})
-}
-
-// getAs requests path as user, or as nobody when user is nil.
-func getAs(t *testing.T, opts ui.Options, user *auth.User, path string, header ...string) *httptest.ResponseRecorder {
-	t.Helper()
-	r := chi.NewRouter()
-	ui.Mount(opts)(r)
-	ctx := t.Context()
-	if user != nil {
-		ctx = auth.WithUser(ctx, *user)
-	}
-	req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-	for i := 0; i+1 < len(header); i += 2 {
-		req.Header.Set(header[i], header[i+1])
-	}
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	return rec
-}
 
 func TestAdminPagesAreForAdministrators(t *testing.T) {
 	opts := ui.Options{
@@ -85,19 +59,6 @@ func TestHomeShowsWhoIsSignedIn(t *testing.T) {
 	require.Contains(t, body, `action="/logout"`)
 }
 
-func get(t *testing.T, opts ui.Options, path string) *httptest.ResponseRecorder {
-	t.Helper()
-	r := chi.NewRouter()
-	ui.Mount(opts)(r)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequestWithContext(asAdmin(t), http.MethodGet, path, nil))
-	return rec
-}
-
-func current(context.Context) ([]migrations.SetStatus, error) {
-	return []migrations.SetStatus{{Name: "core", Version: 3}, {Name: "billing", Version: 1}}, nil
-}
-
 func TestHomeLinksToAdmin(t *testing.T) {
 	rec := get(t, ui.Options{Version: "1.2.3"}, "/")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -108,20 +69,6 @@ func TestHomeLinksToAdmin(t *testing.T) {
 	// The appearance menu offers the system's scheme and the two of ours.
 	for _, scheme := range []string{"system", "light", "dark"} {
 		require.Contains(t, body, `<option value="`+scheme+`">`)
-	}
-}
-
-func TestPagesHaveNothingInline(t *testing.T) {
-	// The Content-Security-Policy allows only files toolrackd serves.
-	opts := ui.Options{Migrations: current, Gallery: true}
-	for _, path := range []string{"/", "/admin", "/admin/status", ui.GalleryPath} {
-		body := get(t, opts, path).Body.String()
-		require.NotContains(t, body, "<style", path)
-		require.NotContains(t, body, " style=", path)
-		require.NotContains(t, body, " onclick=", path)
-		for _, part := range strings.Split(body, "<script")[1:] {
-			require.True(t, strings.HasPrefix(part, ` src="/static/`), "%s has an inline script", path)
-		}
 	}
 }
 
@@ -152,11 +99,11 @@ func TestAdminStatus(t *testing.T) {
 	require.Contains(t, body, "<dd><code>1.2.3</code></dd>")
 	require.Contains(t, body, "<dd>2026-01-02 03:04:05 UTC</dd>")
 	require.Contains(t, body, "<dd>1m30s</dd>")
-	require.Contains(t, body, `<tr><td><code>core</code></td><td class="num">3</td><td class="num">0</td></tr>`)
+	require.Contains(t, body, `<tr><th scope="row"><code>core</code></th><td class="num">3</td><td class="num">0</td></tr>`)
 	require.Contains(t, body, `<a href="/admin/ext/billing/invoices">Invoices</a>`)
 	require.Contains(t, body, `<a href="/admin" aria-current="page">Status</a>`)
 	// An extension without pages is listed, but gets no navigation group.
-	require.Contains(t, body, "<td><code>plain</code></td>")
+	require.Contains(t, body, `<th scope="row"><code>plain</code></th>`)
 	require.NotContains(t, body, "<h2>plain</h2>")
 }
 

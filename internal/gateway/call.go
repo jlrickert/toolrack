@@ -1,0 +1,114 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Call runs the tool an agent knows as fullName for a user, and records
+// that it did. tokenID is the access token the agent used, or zero.
+//
+// The result is the server's own, passed on as it came. When the server
+// could not be reached, did not answer in time, or refused the call, the
+// result is a tool error in toolrack's words, and the cause goes to the log. A failed call
+// is not tried again: nothing says whether the server ran it.
+func (s *Service) Call(ctx context.Context, userID, tokenID int64, fullName string, args json.RawMessage) (*mcp.CallToolResult, error) {
+	args = bytes.TrimSpace(args)
+	if len(args) == 0 || bytes.Equal(args, []byte("null")) {
+		args = json.RawMessage(`{}`)
+	}
+	if len(args) > MaxArguments || args[0] != '{' || !json.Valid(args) {
+		return nil, ErrArguments
+	}
+	connection, name, ok := strings.Cut(fullName, separator)
+	if !ok {
+		return nil, ErrNoSuchTool
+	}
+	t, err := s.oneTool(ctx, selectTools+`WHERE `+canUse+` AND c.name = $2 AND t.name = $3`, userID, connection, name)
+	if errors.Is(err, ErrNotFound) || (err == nil && !t.Offered()) {
+		return nil, ErrNoSuchTool
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	start := s.clock.Now()
+	result, callErr := s.forward(ctx, t, args)
+	outcome := outcomeOK
+	switch {
+	case callErr != nil && !unusable(callErr):
+		// toolrackd's own failure, not the server's. The call did not run.
+		return nil, fmt.Errorf("gateway: call tool %d of connection %d: %w", t.ID, t.ConnectionID, callErr)
+	case callErr != nil:
+		outcome = outcomeFailed
+		s.log.Warn("gateway: a call failed", "connection", t.ConnectionID, "tool", t.ID, "error", callErr)
+		// In toolrack's words: what the server said is its own text.
+		text := "toolrack could not reach this tool's server."
+		switch {
+		case timedOut(callErr):
+			text = "This tool's server did not answer in time. The call may or may not have run."
+		case refused(callErr):
+			text = "This tool's server refused the call. Check the arguments against the tool's description."
+		}
+		result = &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+	case result.IsError:
+		outcome = outcomeToolError
+	}
+	s.record(ctx, userID, tokenID, t, args, outcome, s.clock.Now().Sub(start), start)
+	return result, nil
+}
+
+// forward sends the call to the tool's server.
+func (s *Service) forward(ctx context.Context, t Tool, args json.RawMessage) (*mcp.CallToolResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.callTimeout)
+	defer cancel()
+	conn, err := s.connect(ctx, t.ConnectionID)
+	if err != nil {
+		return nil, err
+	}
+	res, err := conn.CallTool(ctx, t.Name, args)
+	if err != nil {
+		// A protocol-level refusal leaves the session usable, but telling
+		// that apart from a dead one is not worth a wrong guess.
+		s.drop(t.ConnectionID)
+		return nil, fromUpstream(err)
+	}
+	if res == nil {
+		return nil, fromUpstream(errNoResult)
+	}
+	// Only the parts of a result an agent needs are passed on.
+	out := &mcp.CallToolResult{Content: res.Content, StructuredContent: res.StructuredContent, IsError: res.IsError}
+	if out.Content == nil {
+		out.Content = []mcp.Content{}
+	}
+	return out, nil
+}
+
+// record writes the row for a call. It keeps a hash of the arguments and
+// nothing else of them, and nothing of the result. It trusts t: Call has
+// checked the user.
+func (s *Service) record(ctx context.Context, userID, tokenID int64, t Tool, args json.RawMessage, outcome string, took time.Duration, at time.Time) {
+	sum := sha256.Sum256(args)
+	var token any
+	if tokenID != 0 {
+		token = tokenID
+	}
+	// The caller's context may already be done; the record is still owed.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), owedTimeout)
+	defer cancel()
+	_, err := s.pool.Exec(ctx, `INSERT INTO toolrack.calls (user_id, token_id, connection_id, tool, args_hash, outcome, duration_ms, called_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		userID, token, t.ConnectionID, t.Name, hex.EncodeToString(sum[:]), outcome, took.Milliseconds(), at)
+	if err != nil {
+		s.log.Error("gateway: recording a call failed", "connection", t.ConnectionID, "error", err)
+	}
+}

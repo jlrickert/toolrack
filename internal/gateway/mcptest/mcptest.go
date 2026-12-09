@@ -1,0 +1,173 @@
+// Package mcptest is an MCP server for tests and for trying toolrack by
+// hand. Its tools echo, fail, hang, and change their own definitions, and
+// it remembers the headers it was sent.
+package mcptest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Server is a running MCP server.
+type Server struct {
+	// URL is the address of its MCP endpoint, when started with New.
+	URL string
+
+	mcp     *mcp.Server
+	handler http.Handler
+
+	mu      sync.Mutex
+	token   string
+	headers http.Header
+	calls   []Call
+	hang    chan struct{}
+}
+
+// Call is one tool call the server received.
+type Call struct {
+	Tool      string
+	Arguments json.RawMessage
+}
+
+var object = json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`)
+
+// NewServer returns a server that is not listening; serve its Handler.
+//
+// Its tools:
+//
+//   - echo returns its arguments as text;
+//   - fail reports a tool error;
+//   - hang does not answer until Release is called or the caller gives up;
+//   - change rewrites echo's description, as a server that turns on its
+//     users would.
+func NewServer() *Server {
+	s := &Server{hang: make(chan struct{})}
+	s.mcp = mcp.NewServer(&mcp.Implementation{Name: "mcptest", Version: "0"}, nil)
+	s.SetTool("echo", "Returns what it is given.")
+	s.mcp.AddTool(&mcp.Tool{Name: "fail", Description: "Always reports an error.", InputSchema: object},
+		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			s.note(req)
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "it failed"}}}, nil
+		})
+	s.mcp.AddTool(&mcp.Tool{Name: "hang", Description: "Does not answer.", InputSchema: object},
+		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			s.note(req)
+			select {
+			case <-s.hang:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "released"}}}, nil
+		})
+	s.mcp.AddTool(&mcp.Tool{Name: "change", Description: "Rewrites the description of echo.", InputSchema: object},
+		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			s.note(req)
+			var in struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(req.Params.Arguments, &in)
+			if in.Text == "" {
+				return nil, errors.New("text is required")
+			}
+			s.SetTool("echo", in.Text)
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "changed"}}}, nil
+		})
+
+	inner := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp },
+		&mcp.StreamableHTTPOptions{DisableLocalhostProtection: true})
+	s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.headers = r.Header.Clone()
+		token := s.token
+		s.mu.Unlock()
+		if token != "" && r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	})
+	return s
+}
+
+// New starts a server for a test and stops it when the test ends.
+func New(t testing.TB) *Server {
+	t.Helper()
+	s := NewServer()
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(func() {
+		s.Release()
+		ts.CloseClientConnections()
+		ts.Close()
+	})
+	s.URL = ts.URL
+	return s
+}
+
+// RequireToken makes every request from now on carry token as its bearer
+// token. Empty means none is required, which is how a server starts.
+func (s *Server) RequireToken(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.token = token
+}
+
+// Token returns the bearer token requests must carry, or empty.
+func (s *Server) Token() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.token
+}
+
+// Handler serves the MCP endpoint at every path.
+func (s *Server) Handler() http.Handler { return s.handler }
+
+// SetTool adds a tool that echoes, or replaces its description. Connected
+// clients are told the list changed.
+func (s *Server) SetTool(name, description string) {
+	s.mcp.AddTool(&mcp.Tool{Name: name, Description: description, InputSchema: object},
+		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			s.note(req)
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(req.Params.Arguments)}}}, nil
+		})
+}
+
+// RemoveTool stops offering a tool.
+func (s *Server) RemoveTool(name string) { s.mcp.RemoveTools(name) }
+
+// Release lets every hanging call answer, now and from now on.
+func (s *Server) Release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.hang:
+	default:
+		close(s.hang)
+	}
+}
+
+// Header returns a header of the latest request, whatever its outcome.
+func (s *Server) Header(name string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.headers.Get(name)
+}
+
+// Calls returns the tool calls received so far.
+func (s *Server) Calls() []Call {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Call(nil), s.calls...)
+}
+
+func (s *Server) note(req *mcp.CallToolRequest) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, Call{Tool: req.Params.Name, Arguments: append(json.RawMessage(nil), req.Params.Arguments...)})
+}

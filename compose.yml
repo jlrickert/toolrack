@@ -62,6 +62,9 @@ services:
       TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD: ${TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD:-toolrack-dev-admin}
       # The page of interface components, at /admin/components.
       TOOLRACK_DEV_GALLERY: ${TOOLRACK_DEV_GALLERY:-1}
+      # The key that seals the credentials of connections. This default is
+      # public: it is for a development database only.
+      TOOLRACK_SECRET_KEY: ${TOOLRACK_SECRET_KEY:-dG9vbHJhY2sgZGV2ZWxvcG1lbnQga2V5OiBwdWJsaWM=}
     depends_on:
       postgres:
         condition: service_healthy

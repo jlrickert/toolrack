@@ -2,14 +2,12 @@ package cli_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jlrickert/cli-toolkit/toolkit"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/api"
@@ -66,21 +64,18 @@ func TestVersion(t *testing.T) {
 	require.Equal(t, "toolrack test\n", out)
 }
 
-func TestMCPServerInitializesWithNoTools(t *testing.T) {
-	ctx := context.Background()
-	serverT, clientT := mcp.NewInMemoryTransports()
-	ss, err := cli.NewMCPServer("test").Connect(ctx, serverT, nil)
-	require.NoError(t, err)
-	defer func() { _ = ss.Close() }()
+func TestMCPNeedsAServerThatOffersIt(t *testing.T) {
+	r := chi.NewRouter()
+	api.Mount(api.ServerInfo{Name: "toolrack", Version: "0.2.0", Capabilities: []string{api.CapTokens}})(r)
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	h := newHarness(t, "1.0.0")
+	require.NoError(t, h.rt.Set(cli.EnvServer, srv.URL))
 
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, nil).Connect(ctx, clientT, nil)
-	require.NoError(t, err)
-	defer func() { _ = cs.Close() }()
-
-	require.Equal(t, "toolrack", cs.InitializeResult().ServerInfo.Name)
-	tools, err := cs.ListTools(ctx, nil)
-	require.NoError(t, err)
-	require.Empty(t, tools.Tools)
+	out, _, err := h.run("mcp")
+	require.ErrorContains(t, err, `does not offer "gateway"`)
+	require.NotContains(t, err.Error(), "\n")
+	require.Empty(t, out, "nothing but MCP goes to standard output")
 }
 
 func TestServerInfo(t *testing.T) {

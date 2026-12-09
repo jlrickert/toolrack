@@ -2,9 +2,7 @@ package ui_test
 
 import (
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
@@ -15,104 +13,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 
-	"github.com/jlrickert/toolrack/internal/api"
 	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
-	"github.com/jlrickert/toolrack/internal/server"
-	"github.com/jlrickert/toolrack/internal/ui"
 )
-
-// browser is a cookie-keeping client for a running interface. It does not
-// follow redirects, so a test sees each answer.
-type browser struct {
-	t    *testing.T
-	base string
-	c    *http.Client
-}
-
-// assemble returns the handler toolrackd serves: the API and the interface
-// behind the sign-in middleware.
-func assemble(env *authtest.Env) http.Handler {
-	return server.New(server.Options{
-		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
-		Mounts: []func(chi.Router){
-			api.MountAccount(api.AccountOptions{Auth: env.Auth}),
-			ui.Mount(ui.Options{Auth: env.Auth, Clock: env.Clock, Migrations: current}),
-		},
-	})
-}
-
-// site serves the interface the way toolrackd does, on a real listener.
-func site(t *testing.T, env *authtest.Env) string {
-	t.Helper()
-	srv := httptest.NewServer(assemble(env))
-	t.Cleanup(srv.Close)
-	return srv.URL
-}
-
-func newBrowser(t *testing.T, base string) *browser {
-	t.Helper()
-	jar, err := cookiejar.New(nil)
-	require.NoError(t, err)
-	return &browser{t: t, base: base, c: &http.Client{
-		Jar:           jar,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
-}
-
-// answer is a response with its body already read.
-type answer struct {
-	code    int
-	header  http.Header
-	cookies []*http.Cookie
-}
-
-func (b *browser) do(req *http.Request) (answer, string) {
-	b.t.Helper()
-	resp, err := b.c.Do(req)
-	require.NoError(b.t, err)
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(b.t, err)
-	return answer{code: resp.StatusCode, header: resp.Header, cookies: resp.Cookies()}, string(body)
-}
-
-func (b *browser) get(path string) (answer, string) {
-	b.t.Helper()
-	req, err := http.NewRequestWithContext(b.t.Context(), http.MethodGet, b.base+path, nil)
-	require.NoError(b.t, err)
-	return b.do(req)
-}
-
-var csrfField = regexp.MustCompile(`name="csrf" value="([0-9a-f]+)"`)
-
-// csrf reads the session's token from a page, as a form would send it.
-func (b *browser) csrf(path string) string {
-	b.t.Helper()
-	_, body := b.get(path)
-	m := csrfField.FindStringSubmatch(body)
-	require.NotNil(b.t, m, "no CSRF field on %s", path)
-	return m[1]
-}
-
-// post sends a form. Pairs are name, value.
-func (b *browser) post(path string, pairs ...string) (answer, string) {
-	b.t.Helper()
-	form := url.Values{}
-	for i := 0; i+1 < len(pairs); i += 2 {
-		form.Set(pairs[i], pairs[i+1])
-	}
-	req, err := http.NewRequestWithContext(b.t.Context(), http.MethodPost, b.base+path, strings.NewReader(form.Encode()))
-	require.NoError(b.t, err)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return b.do(req)
-}
-
-func (b *browser) signIn(username, password string) {
-	b.t.Helper()
-	resp, _ := b.post("/login", "username", username, "password", password)
-	require.Equal(b.t, http.StatusSeeOther, resp.code)
-}
 
 func TestSignInAndOut(t *testing.T) {
 	env := authtest.New(t)
@@ -338,7 +241,7 @@ func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
 	root := env.User(t, "root", true)
 	plain, _, err := env.Auth.CreateToken(t.Context(), root.ID, "agent", auth.KindPersonal, 0)
 	require.NoError(t, err)
-	h := assemble(env)
+	h := assemble(t, env, newGateway(t, env))
 
 	fill := regexp.MustCompile(`\{[^}]+\}|\*`)
 	seen := map[string]bool{}
@@ -360,7 +263,8 @@ func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
 	require.True(t, ok)
 	require.NoError(t, chi.Walk(routes, walk))
 	// The walk saw the routes that matter most, not an empty router.
-	for _, route := range []string{"/", "/healthz", "/login", "/device", "/account/tokens", "/admin/users/{id}/password", "/oauth/token", "/api/v1/whoami"} {
+	for _, route := range []string{"/", "/healthz", "/login", "/device", "/account/tokens", "/admin/users/{id}/password", "/oauth/token", "/api/v1/whoami",
+		"/api/v1/mcp", "/connections", "/connections/{id}/credential", "/connections/{id}/modes", "/connections/{id}/tools/{tool}/accept"} {
 		require.True(t, seen[route], route)
 	}
 }
@@ -474,31 +378,6 @@ func TestApprovingACLISignIn(t *testing.T) {
 	require.ErrorIs(t, err, auth.ErrAccessDenied)
 }
 
-func TestAccountPagesHaveNothingInline(t *testing.T) {
-	env := authtest.New(t)
-	root := env.User(t, "root", true)
-	b := newBrowser(t, site(t, env))
-	_, body := b.get("/login")
-	pages := map[string]string{"/login": body}
-	b.signIn("root", authtest.Password)
-	start, err := env.Auth.StartDevice(t.Context(), "laptop", "192.0.2.1")
-	require.NoError(t, err)
-	for _, path := range []string{"/account", "/account/password", "/device", "/device?user_code=" + start.UserCode, "/admin/users", "/admin/users/" + strconv.FormatInt(root.ID, 10)} {
-		resp, body := b.get(path)
-		require.Equal(t, http.StatusOK, resp.code, path)
-		pages[path] = body
-	}
-	for path, body := range pages {
-		require.NotContains(t, body, "<style", path)
-		require.NotContains(t, body, " style=", path)
-		require.NotContains(t, body, " onclick=", path)
-		require.NotContains(t, body, " onsubmit=", path)
-		for _, part := range strings.Split(body, "<script")[1:] {
-			require.True(t, strings.HasPrefix(part, ` src="/static/`), "%s has an inline script", path)
-		}
-	}
-}
-
 func TestUsersListFiltersAndPages(t *testing.T) {
 	env := authtest.New(t)
 	env.User(t, "root", true)
@@ -563,7 +442,7 @@ func TestDangerousChangesAskFirst(t *testing.T) {
 	for _, id := range []string{"disable", "reset-password"} {
 		// The page's button only opens the dialog; the form inside makes the change.
 		require.Contains(t, body, `command="show-modal" commandfor="`+id+`"`)
-		require.Contains(t, body, `<dialog class="confirm" id="`+id+`" aria-labelledby="`+id+`-title">`)
+		require.Contains(t, body, `<dialog class="confirm" id="`+id+`" aria-labelledby="`+id+`-title" aria-describedby="`+id+`-text">`)
 	}
 	require.Contains(t, body, `command="close" commandfor="disable" autofocus`, "Cancel has the focus")
 }

@@ -29,6 +29,20 @@
   </div>
 </section>
 
+{{- if .Gateway}}
+<section class="unit">
+  <div class="unit-label"><h2>Gateway</h2></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>Connections</dt><dd>{{.Gateway.Connections}}</dd>
+      <dt>Tools</dt><dd>{{.Gateway.Tools}}</dd>
+      <dt>Calls, last day</dt><dd>{{.Gateway.Calls}}</dd>
+    </dl>
+    <p class="hint">Totals for everyone. A person's connections, tools, and calls are theirs alone, and no administrator page shows them.</p>
+  </div>
+</section>
+{{- end}}
+
 <section class="unit">
   <div class="unit-label"><h2>Migrations</h2></div>
   <div class="unit-body">
@@ -40,7 +54,7 @@
         </thead>
         <tbody>
           {{- range .Sets}}
-          <tr><td><code>{{.Name}}</code></td><td class="num">{{.Version}}</td><td class="num">{{.Pending}}</td></tr>
+          <tr><th scope="row"><code>{{.Name}}</code></th><td class="num">{{.Version}}</td><td class="num">{{.Pending}}</td></tr>
           {{- end}}
         </tbody>
       </table>
@@ -63,7 +77,7 @@
         <tbody>
           {{- range .Extensions}}
           <tr>
-            <td><code>{{.Name}}</code></td>
+            <th scope="row"><code>{{.Name}}</code></th>
             <td>{{range $i, $p := .Pages}}{{if $i}}, {{end}}<a href="{{$p.URL}}">{{$p.Title}}</a>{{else}}none{{end}}</td>
           </tr>
           {{- end}}

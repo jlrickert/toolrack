@@ -1,6 +1,12 @@
 // Package api holds what toolrackd and the toolrack CLI both need to know
-// about the HTTP API between them: the server description at /api/v1/server,
-// and the client that reads it.
+// about the HTTP API between them, and the client the CLI uses.
+//
+// The API is: the server description at /api/v1/server, which needs no
+// sign-in (api.go); who a token belongs to, revoking it, and the two
+// endpoints a CLI sign-in starts and finishes at (account.go); and the
+// endpoint an agent reaches its tools at, /api/v1/mcp (gateway.go). An
+// access token works on these addresses and nowhere else. client.go is the
+// CLI's side of all of them.
 //
 // # Compatibility
 //
@@ -33,7 +39,7 @@ const ServerInfoPath = "/api/v1/server"
 
 // Core lists the capabilities every toolrackd offers. A feature adds its name
 // here in the change that ships it. See the package comment for the rules.
-var Core = []string{CapDeviceLogin, CapTokens}
+var Core = []string{CapDeviceLogin, CapTokens, CapGateway}
 
 // CoreRetired lists capabilities toolrackd offered once and no longer does.
 var CoreRetired = []string{}

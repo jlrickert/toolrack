@@ -11,6 +11,9 @@
 | `TOOLRACK_TRUSTED_PROXIES`      | none             | Addresses or ranges of the reverse proxies in front of toolrackd, separated by commas, such as `198.51.100.0/24`. See [Users](users.md#behind-a-reverse-proxy). |
 | `TOOLRACK_BOOTSTRAP_ADMIN_USER` | none             | Username of the first administrator. Used only while no user exists.  |
 | `TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD` | none         | Temporary password of the first administrator. Also has a `_FILE` form. |
+| `TOOLRACK_SECRET_KEY`           | none             | The key that seals stored credentials: 32 random bytes in base64. Also has a `_FILE` form. See [below](#the-key-for-stored-credentials). |
+| `TOOLRACK_SECRET_KEY_OLD`       | none             | The key in use before, while it is being replaced. Also has a `_FILE` form. |
+| `TOOLRACK_UPSTREAM_ALLOW`       | none             | Private addresses or ranges a connection may reach, separated by commas. See [below](#private-addresses). |
 | `TOOLRACK_DEV_GALLERY`          | off              | Set to `1` to serve the page of interface components at `/admin/components`. For people working on the interface. |
 | `TOOLRACK_LOG_FORMAT`           | text             | Set to `json` for JSON log lines.                                     |
 | `TOOLRACK_LOG_LEVEL`            | info             | Least severe level to log: `debug`, `info`, `warn`, or `error`.       |
@@ -29,6 +32,39 @@ The `toolrack` command-line tool reads these:
 | `TOOLRACK_TOKEN`           | the saved sign-in       | An access token to use in place of `toolrack login`. See [Access tokens](users.md#access-tokens). |
 | `TOOLRACK_NO_UPDATE_CHECK` | unset                   | Set to anything to stop `toolrack` from mentioning newer releases.            |
 | `TOOLRACK_RELEASES_URL`    | the releases page       | A mirror for `toolrack update`. See [Installing and updating](installing.md). |
+
+## The key for stored credentials
+
+People store credentials for the MCP servers they [connect](connections.md). toolrackd encrypts each one with the key in `TOOLRACK_SECRET_KEY` before it reaches the database. Without the key, toolrackd runs, and a connection cannot have a credential.
+
+Make a key:
+
+```sh
+openssl rand -base64 32
+```
+
+Keep it out of the database's backups and somewhere you will not lose it. Without the key, the stored credentials cannot be read, and each person has to enter theirs again.
+
+Like the database URL, the key can come from a file: set `TOOLRACK_SECRET_KEY_FILE` to its path.
+
+To replace the key:
+
+1. Set `TOOLRACK_SECRET_KEY_OLD` to the key in use, and `TOOLRACK_SECRET_KEY` to a new one.
+2. Restart `toolrackd`. It reads credentials sealed with either key.
+3. Run `toolrackd secrets rotate` with the same settings. It seals every credential again with the new key and prints how many. A credential that neither key opens is left as it is and counted on a second line; its owner has to [enter it again](connections.md#replacing-a-credential).
+4. Remove `TOOLRACK_SECRET_KEY_OLD` and restart.
+
+## Private addresses
+
+A connection is an address that someone typed in, and toolrackd is the one that calls it. So toolrackd refuses addresses that are private, loopback, or link-local, checks the address a name resolves to at the moment it connects, and does not follow redirects.
+
+To let connections reach an MCP server on your own network, list its address or range in `TOOLRACK_UPSTREAM_ALLOW`:
+
+```
+TOOLRACK_UPSTREAM_ALLOW=198.51.100.20,2001:db8:1::/64
+```
+
+The list applies to everyone who can sign in, so allow single servers, not whole networks.
 
 ## Database
 
@@ -83,7 +119,7 @@ The repository's `compose.yml` runs a complete local instance in containers: Pos
 ```sh
 mise run stack         # build the image and start everything
 mise run stack:logs    # follow toolrackd's logs
-mise run stack:down    # stop the containers; the database volume is kept
+mise run down          # stop the containers; the database volume is kept
 ```
 
 toolrackd then answers on `http://127.0.0.1:8080`. On a new database, sign in as `admin` with the password `toolrack-dev-admin`; you are asked to choose your own straight away. `mise run dev` uses the same pair.

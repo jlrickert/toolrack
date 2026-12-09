@@ -1,0 +1,503 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/jlrickert/toolrack/internal/netguard"
+)
+
+// Tool is one entry of the catalog: a tool a connection's server offered
+// when it was last listed. Its name, title, description, and schema are the
+// server's own text.
+type Tool struct {
+	ID           int64
+	ConnectionID int64
+	Name         string
+	Title        string
+	Description  string
+	// Schema is the JSON schema of the tool's arguments.
+	Schema json.RawMessage
+	// ReadOnly is the server's claim that the tool changes nothing.
+	ReadOnly bool
+	// Hash identifies the definition. While it differs from AcceptedHash the
+	// tool is held back, and the Accepted fields are what its owner last saw.
+	Hash, AcceptedHash                 string
+	AcceptedTitle, AcceptedDescription string
+	AcceptedSchema                     json.RawMessage
+	Mode                               string
+	// MissingAt is when the server stopped offering the tool, or nil.
+	MissingAt *time.Time
+	// FullName is the name an agent sees.
+	FullName string
+}
+
+// Changed reports whether the definition differs from the one accepted.
+func (t Tool) Changed() bool { return t.Hash != t.AcceptedHash }
+
+// Missing reports whether the server no longer offers the tool.
+func (t Tool) Missing() bool { return t.MissingAt != nil }
+
+// agentName is what MCP allows in the name an agent is given.
+const agentName = `^[A-Za-z0-9_.-]+$`
+
+var agentNameRE = regexp.MustCompile(agentName)
+
+// Unusable says why the tool cannot be offered to an agent whatever its
+// mode, or is empty when it can.
+func (t Tool) Unusable() string {
+	switch {
+	case !agentNameRE.MatchString(t.FullName) || len(t.FullName) > maxToolName:
+		return "Its name has characters an agent cannot use, or is too long."
+	case !objectSchema(t.Schema):
+		return "It does not describe its arguments as an object."
+	}
+	return ""
+}
+
+// Offered reports whether an agent sees the tool.
+func (t Tool) Offered() bool {
+	return t.Mode == ModeDirect && !t.Changed() && !t.Missing() && t.Unusable() == ""
+}
+
+// The rules above as conditions on toolrack.tools aliased t, joined to
+// toolrack.connections aliased c. They are written once, here; a test holds
+// sqlOffered and Offered to each other. The 128 in it is maxToolName.
+const (
+	sqlPresent = `t.missing_at IS NULL`
+	sqlChanged = `t.hash <> t.accepted_hash AND ` + sqlPresent
+	sqlOffered = `t.mode = '` + ModeDirect + `' AND t.hash = t.accepted_hash AND ` + sqlPresent + `
+		AND (c.name || '` + separator + `' || t.name) ~ '` + agentName + `'
+		AND length(c.name || '` + separator + `' || t.name) <= 128
+		AND jsonb_typeof(t.input_schema) = 'object' AND t.input_schema->>'type' = 'object'`
+)
+
+// objectSchema reports whether schema is a JSON object whose type is
+// "object", which is what a tool's arguments must be.
+func objectSchema(schema json.RawMessage) bool {
+	var s struct {
+		Type any `json:"type"`
+	}
+	if !bytes.HasPrefix(bytes.TrimSpace(schema), []byte("{")) || json.Unmarshal(schema, &s) != nil {
+		return false
+	}
+	return s.Type == "object"
+}
+
+// definition is what a hash covers: what an agent is shown.
+type definition struct {
+	Name        string          `json:"name"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Schema      json.RawMessage `json:"schema"`
+}
+
+func (d definition) hash() string {
+	b, _ := json.Marshal(d)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// definitionColumns pairs each column of a tool's definition with the
+// column that keeps the accepted one.
+var definitionColumns = [][2]string{
+	{"hash", "accepted_hash"}, {"title", "accepted_title"},
+	{"description", "accepted_description"}, {"input_schema", "accepted_schema"},
+}
+
+// acceptSQL is the SET clauses that make a tool's accepted definition the
+// one in source: "t." for the tool's own row, "EXCLUDED." for the row an
+// upsert is writing. With when, a condition, the definition is accepted
+// only where it holds. All three arguments are constants of this package.
+func acceptSQL(source, when string) string {
+	var set []string
+	for _, c := range definitionColumns {
+		value := source + c[0]
+		if when != "" {
+			value = `CASE WHEN ` + when + ` THEN ` + value + ` ELSE t.` + c[1] + ` END`
+		}
+		set = append(set, c[1]+` = `+value)
+	}
+	return strings.Join(set, ", ")
+}
+
+// listed is one tool from a listing, checked and ready to store.
+type listed struct {
+	definition
+	readOnly bool
+}
+
+// readListing turns what a server sent into entries to store. A tool whose
+// name or size is out of bounds is left out, and counted.
+func readListing(tools []*mcp.Tool) (out []listed, skipped int) {
+	seen := map[string]bool{}
+	for _, t := range tools {
+		if t == nil || !storableName(t.Name) || seen[t.Name] ||
+			len(t.Description) > maxDescription || len(t.Title) > maxTitle ||
+			!utf8.ValidString(t.Description) || !utf8.ValidString(t.Title) {
+			skipped++
+			continue
+		}
+		// Marshalling a decoded value writes object keys in order, so the
+		// same schema always gives the same bytes.
+		schema, err := json.Marshal(t.InputSchema)
+		if err != nil || len(schema) > maxSchema {
+			skipped++
+			continue
+		}
+		seen[t.Name] = true
+		l := listed{definition: definition{
+			Name: t.Name, Title: clean(t.Title), Description: clean(t.Description), Schema: schema,
+		}}
+		if t.Annotations != nil {
+			l.readOnly = t.Annotations.ReadOnlyHint
+		}
+		out = append(out, l)
+	}
+	return out, skipped
+}
+
+// storableName reports whether a tool's name can be kept: printable text of
+// a sane length. Whether an agent can use it is a separate question.
+func storableName(name string) bool {
+	if name == "" || len(name) > maxStoredName || !utf8.ValidString(name) {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// clean removes NUL, which the database does not store.
+func clean(s string) string { return strings.ReplaceAll(s, "\x00", "") }
+
+// Refreshed says what a listing found.
+type Refreshed struct {
+	// Tools is how many the server offers now; New, how many it had not
+	// offered before; Changed, how many now wait to be accepted; Missing,
+	// how many it stopped offering; Skipped, how many could not be kept.
+	Tools, New, Changed, Missing, Skipped int
+}
+
+// Errors from a listing, in words for the connection's owner. The cause goes
+// to the log: it may carry the server's own text.
+const (
+	errRefusedAddress = UserError("That address is not one this server may reach. Its administrator decides which private addresses are allowed.")
+	errUnreachable    = UserError("The server could not be reached, or did not answer as an MCP server. Check the address and the credential.")
+	// errUnreadableCredential is for a stored credential that did not open.
+	errUnreadableCredential = UserError("This connection's credential can no longer be read. Enter it again.")
+)
+
+// Refresh lists a connection's tools again and brings the catalog up to
+// date. It always opens a new session, so it also recovers from a server
+// that restarted.
+//
+// When the server or the stored credential is what failed, the connection
+// is marked and the error is in words for its owner. Any other failure is
+// toolrackd's own and is returned as it is.
+func (s *Service) Refresh(ctx context.Context, userID, connectionID int64) (Refreshed, error) {
+	if _, err := s.Connection(ctx, userID, connectionID); err != nil {
+		return Refreshed{}, err
+	}
+	r, err := s.list(ctx, connectionID, true)
+	if err == nil {
+		return r, nil
+	}
+	if !unusable(err) {
+		return Refreshed{}, fmt.Errorf("gateway: list the tools of connection %d: %w", connectionID, err)
+	}
+	s.log.Warn("gateway: listing tools failed", "connection", connectionID, "error", err)
+	// The caller's context may be what ran out; the mark is still owed.
+	owed, cancel := context.WithTimeout(context.WithoutCancel(ctx), owedTimeout)
+	defer cancel()
+	if _, dbErr := s.pool.Exec(owed, `UPDATE toolrack.connections SET listed_at = $2, list_failed = true WHERE id = $1`,
+		connectionID, s.clock.Now()); dbErr != nil {
+		return Refreshed{}, fmt.Errorf("gateway: mark connection %d as failed: %w", connectionID, dbErr)
+	}
+	switch {
+	case errors.Is(err, errCredential):
+		return Refreshed{}, errUnreadableCredential
+	case errors.Is(err, netguard.ErrRefused):
+		return Refreshed{}, errRefusedAddress
+	}
+	return Refreshed{}, errUnreachable
+}
+
+// noticed is called when a connection's server says its tools changed.
+// Nobody is waiting for the answer, and the server may say so as often as
+// it likes: one listing runs at a time for a connection, one more is
+// remembered while it does, and the rest are dropped.
+func (s *Service) noticed(connectionID int64) {
+	s.mu.Lock()
+	if _, running := s.relisting[connectionID]; running {
+		s.relisting[connectionID] = true
+		s.mu.Unlock()
+		return
+	}
+	s.relisting[connectionID] = false
+	s.mu.Unlock()
+
+	if !s.spawn(func() { s.relist(connectionID) }) {
+		s.mu.Lock()
+		delete(s.relisting, connectionID)
+		s.mu.Unlock()
+	}
+}
+
+// relist lists a connection's tools for as long as its server keeps saying
+// they changed, one listing at a time and noticeGap apart.
+func (s *Service) relist(connectionID int64) {
+	for {
+		ctx, cancel := context.WithTimeout(s.ctx, 2*s.listTimeout)
+		// The session that carried the notice stays open.
+		_, err := s.list(ctx, connectionID, false)
+		cancel()
+		// No row means the connection was removed meanwhile.
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) && s.ctx.Err() == nil {
+			s.log.Warn("gateway: listing tools after a change notice failed", "connection", connectionID, "error", err)
+		}
+
+		s.mu.Lock()
+		again := s.relisting[connectionID]
+		if again {
+			s.relisting[connectionID] = false
+		} else {
+			delete(s.relisting, connectionID)
+		}
+		s.mu.Unlock()
+		if !again {
+			return
+		}
+		select {
+		case <-s.ctx.Done():
+			s.mu.Lock()
+			delete(s.relisting, connectionID)
+			s.mu.Unlock()
+			return
+		case <-time.After(s.noticeGap):
+		}
+	}
+}
+
+// list asks the server for its tools and stores them. With fresh, it opens
+// a new session first.
+func (s *Service) list(ctx context.Context, connectionID int64, fresh bool) (Refreshed, error) {
+	if fresh {
+		s.drop(connectionID)
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.listTimeout)
+	defer cancel()
+	conn, err := s.connect(ctx, connectionID)
+	if err != nil {
+		return Refreshed{}, err
+	}
+	tools, err := conn.ListTools(ctx)
+	if err != nil {
+		s.drop(connectionID)
+		return Refreshed{}, fromUpstream(err)
+	}
+	entries, skipped := readListing(tools)
+	r, err := s.store(ctx, connectionID, entries)
+	r.Skipped = skipped
+	return r, err
+}
+
+// upsertTool writes one listed tool. A tool not seen before is added with
+// its definition accepted; one already there takes the new definition, and
+// accepts it only while hidden.
+var upsertTool = `INSERT INTO toolrack.tools AS t (connection_id, name, title, description, input_schema, read_only,
+		hash, accepted_hash, accepted_title, accepted_description, accepted_schema, first_seen_at)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $3, $4, $5, $8)
+	ON CONFLICT (connection_id, name) DO UPDATE SET
+		title = EXCLUDED.title, description = EXCLUDED.description,
+		input_schema = EXCLUDED.input_schema, read_only = EXCLUDED.read_only,
+		hash = EXCLUDED.hash, missing_at = NULL,
+		` + acceptSQL("EXCLUDED.", `t.mode = '`+ModeHidden+`'`) + `
+	RETURNING (xmax = 0), hash <> accepted_hash`
+
+// store writes a listing into the catalog. It trusts connectionID: callers
+// have checked the user.
+//
+//   - A tool not seen before is added hidden, its definition accepted as it
+//     is: its owner reads it when they turn it on.
+//   - A hidden tool takes a new definition the same way.
+//   - A tool agents can call keeps its accepted definition when the server
+//     changes it, and so is held back until its owner accepts the new one.
+//   - A tool the server no longer lists is kept and marked missing.
+func (s *Service) store(ctx context.Context, connectionID int64, entries []listed) (Refreshed, error) {
+	r := Refreshed{Tools: len(entries)}
+	fail := func(err error) (Refreshed, error) {
+		return Refreshed{}, fmt.Errorf("gateway: store the tools of connection %d: %w", connectionID, err)
+	}
+	now := s.clock.Now()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fail(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// One listing at a time for a connection. No row means it was removed.
+	var one int
+	if err := tx.QueryRow(ctx, `SELECT 1 FROM toolrack.connections WHERE id = $1 FOR UPDATE`, connectionID).Scan(&one); err != nil {
+		return fail(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name)
+		var isNew, changed bool
+		err := tx.QueryRow(ctx, upsertTool,
+			connectionID, e.Name, e.Title, e.Description, []byte(e.Schema), e.readOnly, e.hash(), now).Scan(&isNew, &changed)
+		if err != nil {
+			return fail(err)
+		}
+		if isNew {
+			r.New++
+		}
+		if changed {
+			r.Changed++
+		}
+	}
+	tag, err := tx.Exec(ctx, `UPDATE toolrack.tools SET missing_at = $2
+		WHERE connection_id = $1 AND missing_at IS NULL AND NOT (name = ANY($3))`, connectionID, now, names)
+	if err != nil {
+		return fail(err)
+	}
+	r.Missing = int(tag.RowsAffected())
+	if _, err := tx.Exec(ctx, `UPDATE toolrack.connections SET listed_at = $2, list_failed = false WHERE id = $1`, connectionID, now); err != nil {
+		return fail(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fail(err)
+	}
+	return r, nil
+}
+
+// selectTools reads tools, aliased t, with the connection each belongs to,
+// aliased c.
+const selectTools = `SELECT t.id, t.connection_id, t.name, t.title, t.description, t.input_schema, t.read_only,
+		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
+		t.mode, t.missing_at, c.name` + fromTools
+
+const fromTools = ` FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id `
+
+func scanTool(row pgx.CollectableRow) (Tool, error) {
+	var t Tool
+	var connection string
+	var schema, accepted []byte
+	err := row.Scan(&t.ID, &t.ConnectionID, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
+		&t.Hash, &t.AcceptedHash, &t.AcceptedTitle, &t.AcceptedDescription, &accepted,
+		&t.Mode, &t.MissingAt, &connection)
+	t.Schema, t.AcceptedSchema = schema, accepted
+	t.FullName = connection + separator + t.Name
+	return t, err
+}
+
+// oneTool returns the tool a query selects, or ErrNotFound.
+func (s *Service) oneTool(ctx context.Context, sql string, args ...any) (Tool, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return Tool{}, fmt.Errorf("gateway: read a tool: %w", err)
+	}
+	t, err := pgx.CollectExactlyOneRow(rows, scanTool)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Tool{}, ErrNotFound
+	}
+	if err != nil {
+		return Tool{}, fmt.Errorf("gateway: read a tool: %w", err)
+	}
+	return t, nil
+}
+
+// The states a list of tools can be narrowed to.
+const (
+	StateDirect  = "direct"
+	StateHidden  = "hidden"
+	StateChanged = "changed"
+	StateMissing = "missing"
+)
+
+// stateSQL is each state as a condition on a tool.
+var stateSQL = map[string]string{
+	StateDirect:  `t.mode = '` + ModeDirect + `' AND ` + sqlPresent,
+	StateHidden:  `t.mode = '` + ModeHidden + `' AND ` + sqlPresent,
+	StateChanged: sqlChanged,
+	StateMissing: `t.missing_at IS NOT NULL`,
+}
+
+// ToolFilter narrows and pages a connection's tools.
+type ToolFilter struct {
+	// Query matches part of a name, title, or description.
+	Query string
+	// State is one of the State constants, or empty for every tool.
+	State         string
+	Limit, Offset int
+}
+
+// Tools lists one connection's tools by name, and how many match in all.
+func (s *Service) Tools(ctx context.Context, userID, connectionID int64, f ToolFilter) ([]Tool, int, error) {
+	// $3 is the pattern to match, or empty for none.
+	where := `WHERE ` + canUse + ` AND c.id = $2
+		AND ($3 = '' OR t.name ILIKE $3 OR t.title ILIKE $3 OR t.description ILIKE $3)`
+	if state, ok := stateSQL[f.State]; ok {
+		where += ` AND ` + state
+	}
+	pattern := ""
+	if q := strings.TrimSpace(f.Query); q != "" {
+		pattern = "%" + likeEscape(q) + "%"
+	}
+	fail := func(err error) ([]Tool, int, error) {
+		return nil, 0, fmt.Errorf("gateway: list the tools of connection %d: %w", connectionID, err)
+	}
+
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*)`+fromTools+where, userID, connectionID, pattern).Scan(&total); err != nil {
+		return fail(err)
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > maxToolsListed {
+		limit = maxToolsListed
+	}
+	// Tools waiting to be accepted come first: they need their owner.
+	rows, err := s.pool.Query(ctx, selectTools+where+` ORDER BY (`+sqlChanged+`) DESC, t.name LIMIT $4 OFFSET $5`,
+		userID, connectionID, pattern, limit, max(f.Offset, 0))
+	if err != nil {
+		return fail(err)
+	}
+	out, err := pgx.CollectRows(rows, scanTool)
+	if err != nil {
+		return fail(err)
+	}
+	return out, total, nil
+}
+
+// OfferedTools lists every tool an agent acting for the user sees.
+func (s *Service) OfferedTools(ctx context.Context, userID int64) ([]Tool, error) {
+	rows, err := s.pool.Query(ctx, selectTools+`WHERE `+canUse+` AND `+sqlOffered+` ORDER BY c.name, t.name`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: list offered tools: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, scanTool)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: list offered tools: %w", err)
+	}
+	return out, nil
+}
+
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}

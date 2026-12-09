@@ -1,5 +1,5 @@
-// Package cli assembles the toolrack CLI, which also runs the stdio MCP
-// server that agents connect to.
+// Package cli assembles the toolrack CLI, which is also what an agent runs
+// to reach its owner's tools over stdio.
 //
 // There is one toolrack CLI for every toolrack server, whatever extensions
 // the server was built with. The CLI learns what a server offers by asking it
@@ -7,13 +7,11 @@
 package cli
 
 import (
-	"io"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
 	"github.com/jlrickert/toolrack/internal/api"
@@ -116,32 +114,3 @@ func (a *app) executable() (string, error) {
 	}
 	return a.rt.ResolvePath(exe, true)
 }
-
-func (a *app) mcpCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:         "mcp",
-		Short:       "Run the stdio MCP server (no tools yet)",
-		Args:        cobra.NoArgs,
-		Annotations: map[string]string{quietAnnotation: "true"},
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			streams := a.rt.Stream()
-			return NewMCPServer(a.version).Run(cmd.Context(), &mcp.IOTransport{
-				Reader: io.NopCloser(streams.In),
-				Writer: nopWriteCloser{streams.Out},
-			})
-		},
-	}
-}
-
-// NewMCPServer returns the MCP server the `mcp` command serves. It registers
-// no tools yet; it advertises the tools capability so clients can list them.
-func NewMCPServer(version string) *mcp.Server {
-	return mcp.NewServer(
-		&mcp.Implementation{Name: "toolrack", Version: version},
-		&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}},
-	)
-}
-
-type nopWriteCloser struct{ io.Writer }
-
-func (nopWriteCloser) Close() error { return nil }

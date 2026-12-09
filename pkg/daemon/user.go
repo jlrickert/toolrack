@@ -15,8 +15,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/jlrickert/toolrack/internal/auth"
-	"github.com/jlrickert/toolrack/internal/config"
-	"github.com/jlrickert/toolrack/internal/db"
 )
 
 // userCmd manages accounts from the server's own shell. It is the way back
@@ -33,16 +31,9 @@ func userCmd(rt *toolkit.Runtime) *cobra.Command {
 	// run opens the database and hands fn the accounts service.
 	run := func(fn func(ctx context.Context, cmd *cobra.Command, svc *auth.Service, args []string) error) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, args []string) error {
-			// Only the database settings: this is the way back in, so no
-			// other setting may be able to stop it.
-			cfg, err := config.LoadDatabase(rt)
-			if err != nil {
-				return err
-			}
-			if cfg.URL.Empty() {
-				return fmt.Errorf("set %s (or %s_FILE)", config.EnvDatabaseURL, config.EnvDatabaseURL)
-			}
-			pool, err := db.Open(cmd.Context(), cfg.URL.Reveal())
+			// This is the way back in, so only the database settings may be
+			// able to stop it.
+			pool, err := openDatabase(cmd.Context(), rt)
 			if err != nil {
 				return err
 			}

@@ -1,11 +1,23 @@
-// Package auth holds toolrack's user accounts and browser sessions: who a
-// person is, how they prove it, and what a request is allowed to do.
+// Package auth holds toolrack's user accounts and how a request proves whose
+// it is: who a person is, how they sign in, and what a request is allowed to
+// do.
+//
+// The files: auth.go holds accounts and browser sessions, password.go
+// passwords, token.go access tokens, device.go the sign-in a CLI starts and a
+// person approves, oidc.go sign-in through an OpenID Connect provider,
+// limiter.go the count of failed sign-ins, and http.go the middleware that
+// says who a request is from and the guards routes put in front of
+// themselves (RequireUser, RequireSession, RequireAdmin).
 //
 // # Rules this package keeps
 //
-//   - A secret a client presents (a session cookie, and later a token) is a
-//     long random value, and only its SHA-256 is stored. Reading the database
-//     does not let anyone act as a user.
+//   - A secret a client presents (a session cookie, an access token, a
+//     device code) is a long random value, and only its SHA-256 is stored.
+//     Reading the database does not let anyone act as a user.
+//   - An access token works only under /api/ (TokenPathPrefix), and never
+//     passes RequireSession or RequireAdmin.
+//   - A person from a provider is the issuer and subject it names, never a
+//     username or an email address.
 //   - A password is stored only as an Argon2id hash.
 //   - A failed sign-in says the same thing whether the username exists or
 //     not, and takes about as long.

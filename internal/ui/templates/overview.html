@@ -1,0 +1,53 @@
+{{define "content"}}
+<header class="page-head">
+  <h1>Overview</h1>
+  {{- if .Data.HasTools}}
+  <a class="button" href="/connections#new-connection">New connection</a>
+  {{- end}}
+</header>
+{{- template "flashes" .}}
+{{- if .Data.Needs}}
+<section class="unit" id="needs-you">
+  <div class="unit-label"><h2>Needs you</h2><span class="count">{{len .Data.Needs}}</span></div>
+  <div class="unit-body">
+    <dl class="facts">
+      {{- range .Data.Needs}}
+      <dt><a href="{{.URL}}"><code>{{.Name}}</code></a></dt><dd>{{.Text}}</dd>
+      {{- end}}
+    </dl>
+  </div>
+</section>
+{{- end}}
+{{- if .Data.HasTools}}
+<section class="unit">
+  <div class="unit-label"><h2>Connections</h2><span class="count">{{len .Data.Connections}}</span></div>
+  <div class="unit-body">
+    {{- if .Data.Connections}}
+    {{- template "connections" (dict "Rows" .Data.Connections)}}
+    <p class="hint">Direct is how many of a connection's tools your agents can call now.</p>
+    {{- else}}
+    <p class="empty">No connections yet. <a href="/connections#new-connection">Add an MCP server</a>, then choose which of its tools your agents may call.</p>
+    {{- end}}
+  </div>
+</section>
+
+<section class="unit" id="agents">
+  <div class="unit-label"><h2>Connect an agent</h2></div>
+  <div class="unit-body">
+    <p>An agent reaches the tools you turned on in one of two ways.</p>
+    <dl class="facts">
+      <dt>Over HTTP</dt><dd>Give the agent this MCP address, and an <a href="/account">access token</a> as its bearer token: <code>{{.Data.AgentAddress}}</code></dd>
+      <dt>As a program</dt><dd>Run <code>toolrack login</code> once, then have the agent start <code>toolrack mcp</code>.</dd>
+    </dl>
+    <p class="hint">Either way the agent acts as you, and sees only the tools you set to direct.</p>
+  </div>
+</section>
+{{- else}}
+<section class="unit">
+  <div class="unit-label"><h2>You</h2></div>
+  <div class="unit-body">
+    <p>Your password, your browsers, and your access tokens are on your <a href="/account">account</a> page.</p>
+  </div>
+</section>
+{{- end}}
+{{end}}

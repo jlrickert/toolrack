@@ -166,3 +166,48 @@ func TestDevGalleryIsOffUnlessSetToOne(t *testing.T) {
 		require.Equal(t, want, cfg.DevGallery, "%q", value)
 	}
 }
+
+func TestUpstreamAllow(t *testing.T) {
+	rt := newRuntime(t)
+	cfg, err := config.Load(rt)
+	require.NoError(t, err)
+	require.Empty(t, cfg.UpstreamAllow, "no private address is reachable unless the operator says so")
+
+	require.NoError(t, rt.Set(config.EnvUpstreamAllow, "127.0.0.1, 192.0.2.77/24"))
+	cfg, err = config.Load(rt)
+	require.NoError(t, err)
+	got := make([]string, 0, len(cfg.UpstreamAllow))
+	for _, p := range cfg.UpstreamAllow {
+		got = append(got, p.String())
+	}
+	require.Equal(t, []string{"127.0.0.1/32", "192.0.2.0/24"}, got)
+
+	// A name is not an address: what it resolves to can change.
+	require.NoError(t, rt.Set(config.EnvUpstreamAllow, "db.example.internal"))
+	_, err = config.Load(rt)
+	require.ErrorContains(t, err, config.EnvUpstreamAllow)
+}
+
+func TestKeys(t *testing.T) {
+	rt := newRuntime(t)
+	keys, err := config.LoadKeys(rt)
+	require.NoError(t, err)
+	require.True(t, keys.Current.Empty())
+	require.True(t, keys.Old.Empty())
+
+	// The values here only have to be something; no key is parsed.
+	require.NoError(t, rt.Set(config.EnvSecretKey, "the-current-one"))
+	require.NoError(t, rt.Set(config.EnvSecretKeyOld, "the-one-before"))
+	keys, err = config.LoadKeys(rt)
+	require.NoError(t, err)
+	require.Equal(t, "the-current-one", keys.Current.Reveal())
+	require.Equal(t, "the-one-before", keys.Old.Reveal())
+	require.Empty(t, rt.Get(config.EnvSecretKey), "a secret does not stay in the environment")
+	require.Empty(t, rt.Get(config.EnvSecretKeyOld))
+
+	// The old key only opens. Alone, it would leave nothing to seal with.
+	require.NoError(t, rt.Set(config.EnvSecretKeyOld, "the-one-before"))
+	_, err = config.LoadKeys(rt)
+	require.ErrorContains(t, err, config.EnvSecretKey)
+	require.NotContains(t, err.Error(), "the-one-before")
+}

@@ -1,7 +1,9 @@
 /* toolrack UI. One stylesheet, no build step.
  *
  * Order: fonts, tokens, base elements, layout, components (alphabetical),
- * narrow screens. Every color, size, and space below the tokens is a token.
+ * narrow units, narrow screens, motion. Every color, size, and space below
+ * the tokens is a token. The two widths at which the page changes shape are
+ * written out where they are used, because a query cannot read a token.
  * A component is one class; a variant is a second class on the same element.
  * The page at /admin/components shows each one when TOOLRACK_DEV_GALLERY is
  * on, and a test fails when a class is here and not there.
@@ -68,8 +70,18 @@
   --rail: 11rem;
   --gutter: 9.5rem;
   --measure: 76rem;
+  --prose: 68ch;
+  --form: 24rem;
+  --form-wide: 44rem;
+  --dialog: 28rem;
+  --label: 7rem;
+  --column: 16rem;
+  --number: 2rem;
+  --drop: 10vh;
   --radius: 2px;
   --edge: 3px;
+  --underline: 0.2em;
+  --quick: 120ms;
 }
 
 [data-scheme="light"] {
@@ -117,17 +129,22 @@ h2 {
 
 p {
   margin: 0 0 var(--s3);
-  max-width: 68ch;
+  max-width: var(--prose);
 }
 
 a {
   color: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 0.2em;
 }
 
-a:hover {
+a,
+.link {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: var(--underline);
+}
+
+a:hover,
+.link:hover {
   text-decoration-color: currentColor;
 }
 
@@ -147,6 +164,7 @@ select {
 input[type="text"],
 input[type="password"],
 input[type="search"],
+input[type="url"],
 select {
   width: 100%;
   padding: var(--s2) var(--s2);
@@ -157,7 +175,8 @@ select {
 
 input[type="text"],
 input[type="password"],
-input[type="search"] {
+input[type="search"],
+input[type="url"] {
   font-family: var(--mono);
 }
 
@@ -220,10 +239,18 @@ form {
   background: var(--surface);
 }
 
-.rail li a[aria-current="page"] {
+.rail li a[aria-current] {
   border-left-color: var(--ink);
   background: var(--surface);
   font-weight: 600;
+}
+
+.rail-end {
+  margin-top: auto;
+}
+
+.rail-end + .rail-foot {
+  margin-top: 0;
 }
 
 .rail-foot {
@@ -257,13 +284,13 @@ form {
 
 .solo {
   width: 100%;
-  max-width: 24rem;
-  margin: 10vh auto 0;
+  max-width: var(--form);
+  margin: var(--drop) auto 0;
   padding: 0 var(--s4) var(--s6);
 }
 
 .solo.wide {
-  max-width: 44rem;
+  max-width: var(--form-wide);
 }
 
 .solo h1 {
@@ -360,7 +387,7 @@ form {
 }
 
 .confirm {
-  width: min(28rem, calc(100vw - var(--s6)));
+  width: min(var(--dialog), calc(100vw - var(--s6)));
   padding: 0;
   background: var(--surface);
   color: var(--ink);
@@ -410,6 +437,7 @@ form {
 .data th,
 .data td {
   padding: var(--s2) var(--s4) var(--s2) 0;
+  font-weight: 400;
   text-align: left;
   vertical-align: baseline;
   border-bottom: 1px solid var(--line);
@@ -425,7 +453,6 @@ form {
   top: 0;
   background: var(--surface);
   font-size: var(--t-small);
-  font-weight: 400;
   color: var(--ink-dim);
   border-bottom-color: var(--line-strong);
 }
@@ -438,6 +465,7 @@ form {
   text-align: right;
 }
 
+.data.nowrap tbody th,
 .data.nowrap td {
   white-space: nowrap;
 }
@@ -541,16 +569,21 @@ form {
   font-weight: 400;
 }
 
-.filters {
+.filters,
+.row {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--s3);
-  margin-bottom: var(--s4);
 }
 
-.filters .field {
+.filters .field,
+.row .field {
   width: auto;
+}
+
+.filters {
+  margin-bottom: var(--s4);
 }
 
 .flash {
@@ -594,7 +627,7 @@ form {
 }
 
 .hint {
-  max-width: 68ch;
+  max-width: var(--prose);
   margin: 0;
   font-size: var(--t-small);
   color: var(--ink-dim);
@@ -614,14 +647,7 @@ form {
   padding: 0;
   background: none;
   border: 0;
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 0.2em;
   cursor: pointer;
-}
-
-.link:hover {
-  text-decoration-color: currentColor;
 }
 
 .link.danger {
@@ -651,7 +677,7 @@ form {
   padding: 0;
   list-style: none;
   font-family: var(--mono);
-  columns: 16rem auto;
+  columns: var(--column) auto;
 }
 
 .page-head {
@@ -675,17 +701,6 @@ form {
 
 .pager [aria-disabled="true"] {
   color: var(--ink-dim);
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--s3);
-}
-
-.row .field {
-  width: auto;
 }
 
 .scheme {
@@ -723,12 +738,33 @@ form {
   user-select: all;
 }
 
+.skip {
+  position: absolute;
+  top: var(--s2);
+  left: var(--s2);
+  z-index: 1;
+  padding: var(--s2) var(--s4);
+  background: var(--ink);
+  color: var(--surface);
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+
+.skip:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .stack {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--s3);
-  max-width: 24rem;
+  max-width: var(--form);
 }
 
 .state {
@@ -761,16 +797,9 @@ form {
   border-color: var(--err);
 }
 
-.steps {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: step;
-}
-
 .step {
   display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr);
+  grid-template-columns: var(--number) minmax(0, 1fr);
   gap: var(--s2) var(--s3);
   padding: var(--s3) 0 var(--s3) var(--s3);
   border-left: var(--edge) solid var(--line-strong);
@@ -813,10 +842,31 @@ form {
   font-weight: 400;
 }
 
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
 .unit {
   display: grid;
   grid-template-columns: var(--gutter) minmax(0, 1fr);
   border-bottom: 1px solid var(--line);
+}
+
+.unit-body {
+  min-width: 0;
+  padding: var(--s4) var(--s5);
+  container-type: inline-size;
+}
+
+.unit-body > * + form {
+  margin-top: var(--s4);
+}
+
+.unit-body > :last-child {
+  margin-bottom: 0;
 }
 
 .unit-label {
@@ -834,20 +884,6 @@ form {
   border-left-color: var(--draft);
 }
 
-.unit-body {
-  min-width: 0;
-  padding: var(--s4) var(--s5);
-  container-type: inline-size;
-}
-
-.unit-body > * + form {
-  margin-top: var(--s4);
-}
-
-.unit-body > :last-child {
-  margin-bottom: 0;
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -860,8 +896,9 @@ form {
   border: 0;
 }
 
-/* A table marked .collapse turns each row into a labeled block when its unit is
- * too narrow for columns. Each cell names its column in data-label. */
+/* Narrow units: a table marked .collapse turns each row into a labeled block
+ * when its unit is too narrow for columns. Each cell names its column in
+ * data-label. */
 
 @container (max-width: 34rem) {
   .data.collapse thead {
@@ -882,6 +919,7 @@ form {
     border-bottom: 0;
   }
 
+  .data.collapse tbody th,
   .data.collapse td {
     display: flex;
     gap: var(--s3);
@@ -891,10 +929,11 @@ form {
     white-space: normal;
   }
 
+  .data.collapse tbody th[data-label]::before,
   .data.collapse td[data-label]::before {
     content: attr(data-label);
     flex: none;
-    width: 7rem;
+    width: var(--label);
     color: var(--ink-dim);
   }
 }
@@ -939,8 +978,12 @@ form {
     border-bottom: var(--edge) solid transparent;
   }
 
-  .rail li a[aria-current="page"] {
+  .rail li a[aria-current] {
     border-bottom-color: var(--ink);
+  }
+
+  .rail-end {
+    margin: 0;
   }
 
   .rail-foot {
@@ -986,9 +1029,11 @@ form {
   }
 }
 
+/* Motion, for those who have not asked for less. */
+
 @media (prefers-reduced-motion: no-preference) {
   .button,
   .rail li a {
-    transition: background-color 120ms, border-color 120ms;
+    transition: background-color var(--quick), border-color var(--quick);
   }
 }
