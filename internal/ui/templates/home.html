@@ -2,7 +2,12 @@
 <main class="home">
   <h1><span class="mark" aria-hidden="true">≋</span> toolrack</h1>
   <p class="lede">A multi-user gateway for MCP servers. It decides which tools each agent sees, and whether a call runs directly or is recorded into a draft that a person reviews and applies.</p>
-  <p class="actions"><a class="button" href="/admin">Open admin</a></p>
+  <p class="actions">
+    {{- if and .User .User.Admin}}<a class="button" href="/admin">Open admin</a>
+    {{- else if .User}}<a class="button" href="/account">Your account</a>
+    {{- else if .CanSignIn}}<a class="button" href="/login">Sign in</a>
+    {{- else}}<a class="button" href="/admin">Open admin</a>{{end -}}
+  </p>
   <p class="meta">toolrackd {{.Version}}</p>
 </main>
 {{end}}

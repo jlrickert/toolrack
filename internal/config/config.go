@@ -8,6 +8,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
@@ -24,6 +25,16 @@ const (
 	EnvMigrateDatabaseURL = "TOOLRACK_MIGRATE_DATABASE_URL"
 )
 
+// Names of the settings for accounts.
+const (
+	// EnvBaseURL is the address people reach toolrack at.
+	EnvBaseURL = "TOOLRACK_BASE_URL"
+	// EnvBootstrapUser and EnvBootstrapPassword create the first
+	// administrator when no user exists. The password also has a _FILE form.
+	EnvBootstrapUser     = "TOOLRACK_BOOTSTRAP_ADMIN_USER"
+	EnvBootstrapPassword = "TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD" //nolint:gosec // a variable's name, not a credential
+)
+
 // Config is toolrackd's runtime configuration.
 type Config struct {
 	// Listen is the host:port the HTTP server binds.
@@ -34,6 +45,13 @@ type Config struct {
 	// MigrateDatabaseURL is the PostgreSQL connection `migrate` uses, for a
 	// role that owns the schema. It falls back to DatabaseURL when unset.
 	MigrateDatabaseURL Secret
+	// BaseURL is the public address, such as https://mcp.example.com. Empty
+	// means toolrack is reached over plain http at its listen address.
+	BaseURL string
+	// BootstrapUser and BootstrapPassword describe the first administrator.
+	// `serve` uses them only while no user exists.
+	BootstrapUser     string
+	BootstrapPassword Secret
 }
 
 // Load reads the configuration from rt's environment. Secret variables are
@@ -50,10 +68,24 @@ func Load(rt *toolkit.Runtime) (*Config, error) {
 	if migrateURL.Empty() {
 		migrateURL = dbURL
 	}
+	bootstrapPassword, err := loadSecret(rt, EnvBootstrapPassword)
+	if err != nil {
+		return nil, err
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(rt.Get(EnvBaseURL)), "/")
+	if baseURL != "" {
+		u, err := url.Parse(baseURL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Path != "" || u.RawQuery != "" {
+			return nil, fmt.Errorf("config: %s must be an http or https address without a path, such as https://mcp.example.com", EnvBaseURL)
+		}
+	}
 	return &Config{
 		Listen:             toolkit.GetDefault(rt.Env(), "TOOLRACK_LISTEN", DefaultListen),
 		DatabaseURL:        dbURL,
 		MigrateDatabaseURL: migrateURL,
+		BaseURL:            baseURL,
+		BootstrapUser:      strings.TrimSpace(rt.Get(EnvBootstrapUser)),
+		BootstrapPassword:  bootstrapPassword,
 	}, nil
 }
 

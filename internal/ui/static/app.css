@@ -534,3 +534,167 @@ table.data .num {
     display: none;
   }
 }
+
+/* Accounts: the who-am-I corner, forms, and messages */
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.who form {
+  margin: 0;
+}
+
+button.link {
+  font: inherit;
+  color: var(--fg-faint);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button.link:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+main.narrow {
+  width: 100%;
+  max-width: 360px;
+  margin: 8vh auto 0;
+  padding: 0 16px;
+}
+
+main.page {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px 20px;
+}
+
+form.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.panel > form.stack {
+  padding: 12px;
+}
+
+form.stack label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+form.stack label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+form.stack small,
+label small {
+  color: var(--fg-faint);
+}
+
+input[type="text"],
+input[type="password"] {
+  font: 13px/1.4 var(--mono);
+  color: var(--fg);
+  background: var(--bg-deep);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  padding: 6px 8px;
+  width: 100%;
+}
+
+input:focus-visible,
+button:focus-visible,
+a:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+button.button {
+  font: inherit;
+  font-weight: 700;
+  border: 0;
+  cursor: pointer;
+}
+
+.button.quiet {
+  background: var(--bg-raised);
+  color: var(--fg);
+  border: 1px solid var(--line-strong);
+  font-weight: 400;
+}
+
+.button.danger {
+  color: var(--err);
+  border-color: var(--err);
+}
+
+.flash {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-left-width: 3px;
+  border-radius: 3px;
+  background: var(--bg-raised);
+}
+
+.flash.ok {
+  border-left-color: var(--ok);
+}
+
+.flash.warn {
+  border-left-color: var(--warn);
+}
+
+.flash.err {
+  border-left-color: var(--err);
+}
+
+.panel.wide {
+  grid-column: 1 / -1;
+}
+
+.actions-row,
+.panel > form.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.actions-row form {
+  margin: 0;
+}
+
+main .meta {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--fg-faint);
+}
+
+table.data.nowrap td {
+  white-space: nowrap;
+}
+
+.panel > .meta.pad {
+  margin: 0;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}

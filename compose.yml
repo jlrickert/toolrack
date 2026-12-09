@@ -56,6 +56,10 @@ services:
       TOOLRACK_LISTEN: 0.0.0.0:8080
       TOOLRACK_DATABASE_URL: postgres://toolrack:${POSTGRES_PASSWORD:-toolrack}@postgres:5432/toolrack?sslmode=disable
       TOOLRACK_MIGRATE_DATABASE_URL: ""
+      # A throwaway pair for a new development database. toolrackd makes the
+      # administrator choose a new password at the first sign-in.
+      TOOLRACK_BOOTSTRAP_ADMIN_USER: ${TOOLRACK_BOOTSTRAP_ADMIN_USER:-admin}
+      TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD: ${TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD:-toolrack-dev-admin}
     depends_on:
       postgres:
         condition: service_healthy

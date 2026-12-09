@@ -10,12 +10,14 @@
 <script src="/static/theme.js"></script>
 <script src="/static/vendor/htmx.min.js" defer></script>
 </head>
-<body>
+<body{{if .CSRF}} hx-headers='{"X-CSRF-Token":"{{.CSRF}}"}'{{end}}>
 <header class="top">
   <a class="brand" href="/"><span class="mark" aria-hidden="true">≋</span>toolrack</a>
   <span class="version">{{.Version}}</span>
   <nav class="topnav" aria-label="Sections">
+    {{- if and .User .User.Admin}}
     <a href="/admin"{{if .Nav}} aria-current="true"{{end}}>Admin</a>
+    {{- end}}
   </nav>
   <label class="theme" hidden>theme
     <select id="theme">
@@ -24,6 +26,17 @@
       {{- end}}
     </select>
   </label>
+  <div class="who">
+    {{- if .User}}
+    <a href="/account">{{.User.Name}}</a>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="link">Sign out</button>
+    </form>
+    {{- else if .CanSignIn}}
+    <a href="/login">Sign in</a>
+    {{- end}}
+  </div>
 </header>
 {{- if .Nav}}
 <div class="shell">

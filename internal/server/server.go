@@ -24,6 +24,8 @@ type Options struct {
 	// Ready reports whether toolrackd can serve requests, which today means
 	// its database answers. Nil means always ready.
 	Ready func(ctx context.Context) error
+	// Middleware wraps every route, built-in ones included, in order.
+	Middleware []func(http.Handler) http.Handler
 	// Mounts run after the built-in routes are registered, in order. Each one
 	// adds routes to the root router.
 	Mounts []func(chi.Router)
@@ -38,6 +40,13 @@ func New(opts Options) http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(60 * time.Second))
 	r.Use(securityHeaders)
+	// A browser on another site cannot make a request that changes state.
+	// Requests that no browser sent, such as the CLI's, carry neither header
+	// this looks at and pass.
+	r.Use(http.NewCrossOriginProtection().Handler)
+	for _, mw := range opts.Middleware {
+		r.Use(mw)
+	}
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

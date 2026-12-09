@@ -6,9 +6,9 @@
 // stylesheet is a file under /static, because the Content-Security-Policy
 // toolrackd sends allows nothing inline.
 //
-// Nothing here checks who is asking yet. Until toolrackd has sign-in, an
-// admin page may show only what is safe for anyone who can reach the listen
-// address.
+// Everything under /admin, extension pages included, is for administrators.
+// The account pages need a signed-in user. internal/auth decides who a
+// request is from; this package only asks it.
 package ui
 
 import (
@@ -31,6 +31,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jlrickert/cli-toolkit/clock"
 
+	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/migrations"
 )
 
@@ -44,8 +45,8 @@ var staticFS embed.FS
 const checkTimeout = 2 * time.Second
 
 // checkLifetime is how long a status check's result is reused. The status
-// page needs no sign-in and every open tab polls it, so requests share one
-// check instead of each reaching the database.
+// page is polled by every open tab, so requests share one check instead of
+// each reaching the database.
 const checkLifetime = 2 * time.Second
 
 // timeLayout is how the status page prints a moment.
@@ -106,6 +107,10 @@ type Options struct {
 	Ready func(ctx context.Context) error
 	// Migrations reports each migration set's state. Nil means unknown.
 	Migrations func(ctx context.Context) ([]migrations.SetStatus, error)
+	// Auth holds accounts and sessions. Nil leaves out sign-in, the account
+	// pages, and the users pages; the admin pages still require an
+	// administrator in the request's context.
+	Auth *auth.Service
 	// Logger receives render and check failures. Nil discards them.
 	Logger *slog.Logger
 	// Clock tells the time. Nil means the system clock.
@@ -133,6 +138,13 @@ type view struct {
 	// Crumb, Body: an extension page's breadcrumb and content.
 	Crumb string
 	Body  template.HTML
+	// User is who is signed in, or nil. CSRF is their session's token.
+	User *auth.User
+	CSRF string
+	// CanSignIn is false when the interface was built without accounts.
+	CanSignIn bool
+	// Notice and Error are messages for the top of the page.
+	Notice, Error string
 	// Data is page-specific.
 	Data any
 }
@@ -187,6 +199,7 @@ type handler struct {
 	caps    []string
 
 	home, admin, page, fragment *template.Template
+	acct                        accountTemplates
 }
 
 // Mount returns a function that registers the interface's routes.
@@ -207,6 +220,10 @@ func Mount(opts Options) func(chi.Router) {
 	h.fragment = parse("templates/status.html")
 
 	h.nav = []navGroup{{Title: "Instance", Items: []navItem{{Title: "Status", URL: "/admin"}}}}
+	if opts.Auth != nil {
+		h.acct = parseAccountTemplates(parse)
+		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Users", URL: "/admin/users"})
+	}
 	for _, name := range opts.Extensions {
 		ext := extension{Name: name}
 		for _, p := range opts.Pages {
@@ -235,10 +252,14 @@ func Mount(opts Options) func(chi.Router) {
 
 	return func(r chi.Router) {
 		r.Get("/", h.serveHome)
-		r.Get("/admin", h.serveAdmin)
-		r.Get("/admin/status", h.serveStatus)
+		admin := r.With(auth.RequireAdmin)
+		admin.Get("/admin", h.serveAdmin)
+		admin.Get("/admin/status", h.serveStatus)
 		for _, p := range opts.Pages {
-			r.Get(p.URL(), h.servePage(p))
+			admin.Get(p.URL(), h.servePage(p))
+		}
+		if opts.Auth != nil {
+			h.mountAccounts(r, admin)
 		}
 		r.Get("/static/*", func(w http.ResponseWriter, req *http.Request) {
 			// Files only: no directory listings.
@@ -282,22 +303,34 @@ func staticETags(static fs.FS) map[string]string {
 	return tags
 }
 
-func (h *handler) view(title string) view {
-	return view{Title: title, Version: h.opts.Version, DefaultTheme: Themes[0].ID, Themes: Themes}
+func (h *handler) view(r *http.Request, title string) view {
+	v := view{
+		Title:        title,
+		Version:      h.opts.Version,
+		DefaultTheme: Themes[0].ID,
+		Themes:       Themes,
+		CSRF:         auth.CSRFToken(r.Context()),
+		CanSignIn:    h.opts.Auth != nil,
+		Notice:       notices[r.URL.Query().Get("notice")],
+	}
+	if user, ok := auth.UserFrom(r.Context()); ok {
+		v.User = &user
+	}
+	return v
 }
 
-func (h *handler) adminView(title, active string) view {
-	v := h.view(title)
+func (h *handler) adminView(r *http.Request, title, active string) view {
+	v := h.view(r, title)
 	v.Nav, v.Active = h.nav, active
 	return v
 }
 
-func (h *handler) serveHome(w http.ResponseWriter, _ *http.Request) {
-	h.render(w, h.home, "layout", h.view("Home"))
+func (h *handler) serveHome(w http.ResponseWriter, r *http.Request) {
+	h.render(w, h.home, "layout", h.view(r, "Home"))
 }
 
 func (h *handler) serveAdmin(w http.ResponseWriter, r *http.Request) {
-	v := h.adminView("Status", "/admin")
+	v := h.adminView(r, "Status", "/admin")
 	v.Data = h.status(r.Context())
 	h.render(w, h.admin, "layout", v)
 }
@@ -315,7 +348,7 @@ func (h *handler) servePage(p Page) http.HandlerFunc {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		v := h.adminView(p.Title, p.URL())
+		v := h.adminView(r, p.Title, p.URL())
 		v.Crumb, v.Body = p.Extension, body
 		h.render(w, h.page, "layout", v)
 	}
@@ -381,6 +414,12 @@ func (h *handler) check(ctx context.Context) checks {
 // render executes a template into a buffer first, so a failure produces a
 // clean 500 and never half a page.
 func (h *handler) render(w http.ResponseWriter, t *template.Template, name string, data any) {
+	h.renderStatus(w, t, name, data, http.StatusOK)
+}
+
+// renderStatus is render with a status code, for a page that reports a
+// refused form.
+func (h *handler) renderStatus(w http.ResponseWriter, t *template.Template, name string, data any, code int) {
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, name, data); err != nil {
 		h.log.Error("render failed", "template", name, "error", err)
@@ -390,5 +429,6 @@ func (h *handler) render(w http.ResponseWriter, t *template.Template, name strin
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Pages show live state.
 	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
 	_, _ = w.Write(buf.Bytes())
 }

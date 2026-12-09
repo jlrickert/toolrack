@@ -59,6 +59,9 @@ func (e *fakeExt) Init(_ context.Context, env daemon.Env) error {
 }
 
 func (e *fakeExt) Routes(r chi.Router) {
+	if e.env != nil && e.env.Auth != nil {
+		r.With(e.env.Auth.RequireUser).Get("/fake/mine", mine)
+	}
 	r.Get("/fake", func(w http.ResponseWriter, req *http.Request) {
 		// Proves the pool from Init is usable and the migration ran.
 		var n int
@@ -68,6 +71,12 @@ func (e *fakeExt) Routes(r chi.Router) {
 		}
 		_, _ = fmt.Fprintf(w, "fake route: %d things", n)
 	})
+}
+
+// mine answers with who is signed in. It sits behind RequireUser.
+func mine(w http.ResponseWriter, req *http.Request) {
+	u, _ := daemon.UserFrom(req.Context())
+	_, _ = fmt.Fprintf(w, "%s admin=%t", u.Username, u.Admin)
 }
 
 func (e *fakeExt) Commands(*toolkit.Runtime) []*cobra.Command {

@@ -1,0 +1,58 @@
+{{define "content"}}
+<p class="crumbs">admin / <a href="/admin/users">users</a></p>
+<h1>{{.Data.Subject.Username}}</h1>
+{{- if .Notice}}
+<p class="flash ok" role="status">{{.Notice}}</p>
+{{- end}}
+{{- if .Error}}
+<p class="flash err" role="alert">{{.Error}}</p>
+{{- end}}
+{{- with .Data.Subject}}
+<div class="panels">
+  <section class="panel">
+    <h2>Account</h2>
+    <table class="data">
+      <tbody>
+        <tr><th scope="row">Name</th><td>{{.DisplayName}}</td></tr>
+        <tr><th scope="row">Role</th><td>{{if .Admin}}administrator{{if .OIDCAdmin}} (from the identity provider){{end}}{{else}}user{{end}}</td></tr>
+        <tr><th scope="row">Signs in with</th><td>{{if .HasPassword}}password{{else}}provider{{end}}</td></tr>
+        <tr><th scope="row">State</th><td>
+          {{- if .Disabled}}<span class="state err">disabled</span>
+          {{- else if .MustChangePassword}}<span class="state warn">must change password</span>
+          {{- else}}<span class="state ok">active</span>{{end -}}
+        </td></tr>
+        <tr><th scope="row">Created</th><td>{{$.Data.Created}}</td></tr>
+      </tbody>
+    </table>
+    {{- if eq .ID $.User.ID}}
+    <p class="meta pad">This is your own account. Another administrator can change its role or disable it.</p>
+    {{- else}}
+    <div class="actions-row">
+      <form method="post" action="/admin/users/{{.ID}}/admin">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="value" value="{{if .IsAdmin}}0{{else}}1{{end}}">
+        <button type="submit" class="button quiet">{{if .IsAdmin}}Remove administrator{{else}}Make administrator{{end}}</button>
+      </form>
+      <form method="post" action="/admin/users/{{.ID}}/disabled">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="value" value="{{if .Disabled}}0{{else}}1{{end}}">
+        <button type="submit" class="button quiet{{if not .Disabled}} danger{{end}}">{{if .Disabled}}Enable{{else}}Disable{{end}}</button>
+      </form>
+    </div>
+    {{- end}}
+  </section>
+
+  <section class="panel">
+    <h2>Reset password</h2>
+    <form method="post" action="/admin/users/{{.ID}}/password" class="stack">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label>Temporary password
+        <input type="password" name="password" autocomplete="new-password" minlength="{{$.Data.MinLen}}" required>
+        <small>At least {{$.Data.MinLen}} characters. This signs the user out everywhere, and they choose their own at the next sign-in.</small>
+      </label>
+      <button type="submit" class="button quiet">Reset password</button>
+    </form>
+  </section>
+</div>
+{{- end}}
+{{end}}

@@ -1,0 +1,45 @@
+{{define "content"}}
+<main class="page">
+  <h1>Your account</h1>
+  {{- if .Notice}}
+  <p class="flash ok" role="status">{{.Notice}}</p>
+  {{- end}}
+  <div class="panels">
+    <section class="panel">
+      <h2>Profile</h2>
+      <table class="data">
+        <tbody>
+          <tr><th scope="row">Username</th><td>{{.User.Username}}</td></tr>
+          <tr><th scope="row">Role</th><td>{{if .User.Admin}}administrator{{else}}user{{end}}</td></tr>
+          <tr><th scope="row">Password</th><td><a href="/account/password">{{if .User.HasPassword}}change{{else}}set one{{end}}</a></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Signed-in browsers</h2>
+      <table class="data nowrap">
+        <thead>
+          <tr><th scope="col">Signed in</th><th scope="col">Last used</th><th scope="col">With</th><th scope="col"></th></tr>
+        </thead>
+        <tbody>
+          {{- range .Data.Sessions}}
+          <tr>
+            <td>{{.CreatedAt}}</td>
+            <td>{{.LastSeen}}</td>
+            <td>{{.Method}}</td>
+            <td>{{if .Current}}this one{{end}}</td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+      {{- if .Data.Others}}
+      <form method="post" action="/account/sessions/close-others" class="inline">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" class="button quiet">Sign out the others</button>
+      </form>
+      {{- end}}
+    </section>
+  </div>
+</main>
+{{end}}
