@@ -228,6 +228,14 @@ form {
   font-weight: 600;
 }
 
+.rail-end {
+  margin-top: auto;
+}
+
+.rail-end + .rail-foot {
+  margin-top: 0;
+}
+
 .rail-foot {
   display: grid;
   gap: var(--s2);
@@ -943,6 +951,10 @@ form {
 
   .rail li a[aria-current="page"] {
     border-bottom-color: var(--ink);
+  }
+
+  .rail-end {
+    margin: 0;
   }
 
   .rail-foot {

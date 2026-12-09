@@ -99,7 +99,7 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, form
 	for _, c := range list {
 		data.Connections = append(data.Connections, h.connectionRow(c))
 	}
-	v := h.railView(r, "Connections", connectionsPath)
+	v := h.userView(r, "Connections", connectionsPath)
 	v.Data = data
 	code := http.StatusOK
 	if problem != "" {
@@ -258,7 +258,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 	data.Pager = newPager(connectionURL(id), filter, page, toolsPerPage, total)
 	data.Return = pageURL(connectionURL(id), filter, page)
 
-	v := h.railView(r, c.Name, connectionsPath)
+	v := h.userView(r, c.Name, connectionsPath)
 	v.Data = data
 	code := http.StatusOK
 	if problem != "" {
@@ -391,6 +391,50 @@ func (h *handler) postToolAccept(w http.ResponseWriter, r *http.Request) {
 		}
 		return h.opts.Gateway.Accept(r.Context(), userID, id, gateway.Seen{ToolID: toolID, Hash: r.PostFormValue("hash")})
 	})
+}
+
+// attention is one thing on the overview that waits for its owner.
+type attention struct {
+	URL, Name, Text string
+}
+
+type overviewData struct {
+	// HasTools is false when the server has no gateway.
+	HasTools    bool
+	Connections []connectionRow
+	Needs       []attention
+	// AgentAddress is where an agent reaches this person's tools.
+	AgentAddress string
+}
+
+// serveOverview shows a signed-in person the root page: what waits for
+// them, their connections, and how to connect an agent.
+func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFrom(r.Context())
+	data := overviewData{HasTools: h.opts.Gateway != nil}
+	if data.HasTools {
+		list, err := h.opts.Gateway.Connections(r.Context(), user.ID)
+		if err != nil {
+			h.fail(w, "listing connections failed", err)
+			return
+		}
+		for _, c := range list {
+			data.Connections = append(data.Connections, h.connectionRow(c))
+			switch {
+			case c.Changed == 1:
+				data.Needs = append(data.Needs, attention{connectionURL(c.ID) + "#changed", c.Name, "The server changed a tool you turned on. Agents cannot call it until you read the change."})
+			case c.Changed > 1:
+				data.Needs = append(data.Needs, attention{connectionURL(c.ID) + "#changed", c.Name, "The server changed " + strconv.Itoa(c.Changed) + " tools you turned on. Agents cannot call them until you read the changes."})
+			}
+			if c.ListFailed {
+				data.Needs = append(data.Needs, attention{connectionURL(c.ID), c.Name, "The server could not be reached when its tools were last listed."})
+			}
+		}
+		data.AgentAddress = h.agentAddress(r)
+	}
+	v := h.userView(r, "Overview", "/")
+	v.Data = data
+	h.render(w, h.overview, "layout", v)
 }
 
 // agentAddress is the address an agent reaches this server's tools at.

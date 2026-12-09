@@ -137,6 +137,9 @@ type view struct {
 	// Nav is the rail. Empty on a page that is one narrow column: the home
 	// page, sign-in, and the pages a person passes through on the way in.
 	Nav []navGroup
+	// Foot is the rail's last list: the account, and the way between using
+	// toolrack and administering it.
+	Foot []navItem
 	// Active is the URL of the current rail entry.
 	Active string
 	// Crumb, Body: an extension page's breadcrumb and content.
@@ -206,7 +209,7 @@ type handler struct {
 	caps    []string
 
 	home, admin, page, fragment, gallery *template.Template
-	conns, conn                          *template.Template
+	conns, conn, overview                *template.Template
 	acct                                 accountTemplates
 }
 
@@ -225,6 +228,7 @@ func Mount(opts Options) func(chi.Router) {
 		return template.Must(template.New("layout").Funcs(funcs).ParseFS(templateFS, files...))
 	}
 	h.home = parse("templates/home.html")
+	h.overview = parse("templates/overview.html")
 	h.admin = parse("templates/status.html", "templates/admin.html")
 	h.page = parse("templates/page.html")
 	h.fragment = parse("templates/status.html")
@@ -344,31 +348,35 @@ func (h *handler) view(r *http.Request, title string) view {
 	return v
 }
 
-// toolsNav is the rail group for a person's own connections and tools.
-var toolsNav = navGroup{Title: "Tools", Items: []navItem{{Title: "Connections", URL: connectionsPath}}}
-
-// accountNav is the rail group every signed-in person gets.
-var accountNav = navGroup{Title: "You", Items: []navItem{{Title: "Account", URL: "/account"}}}
-
-// railView is a view for a page with the rail: the administrator's groups
-// for an administrator, and the person's own account when there are accounts.
-func (h *handler) railView(r *http.Request, title, active string) view {
+// userView is a view for a page where a person uses toolrack: their own
+// pages in the rail, and at its foot their account and, for an
+// administrator, the way to the pages that run the service.
+func (h *handler) userView(r *http.Request, title, active string) view {
 	v := h.view(r, title)
 	v.Active = active
-	if v.User != nil && v.User.Admin() {
-		v.Nav = append(v.Nav, h.nav...)
+	pages := navGroup{Items: []navItem{{Title: "Overview", URL: "/"}}}
+	if h.opts.Gateway != nil {
+		pages.Items = append(pages.Items, navItem{Title: "Connections", URL: connectionsPath})
 	}
-	if h.opts.Gateway != nil && v.User != nil {
-		v.Nav = append(v.Nav, toolsNav)
-	}
+	v.Nav = []navGroup{pages}
 	if h.opts.Auth != nil {
-		v.Nav = append(v.Nav, accountNav)
+		v.Foot = append(v.Foot, navItem{Title: "Account", URL: "/account"})
+	}
+	if v.User != nil && v.User.Admin() {
+		v.Foot = append(v.Foot, navItem{Title: "Administration", URL: "/admin"})
 	}
 	return v
 }
 
+// adminView is a view for a page under /admin, where the service is run:
+// the service's pages in the rail, and at its foot the way back. A person's
+// own pages are not listed here.
 func (h *handler) adminView(r *http.Request, title, active string) view {
-	return h.railView(r, title, active)
+	v := h.view(r, title)
+	v.Active = active
+	v.Nav = h.nav
+	v.Foot = []navItem{{Title: "Back to toolrack", URL: "/"}}
+	return v
 }
 
 // funcs are the functions templates may call.
@@ -392,6 +400,12 @@ var funcs = template.FuncMap{
 }
 
 func (h *handler) serveHome(w http.ResponseWriter, r *http.Request) {
+	// Signed in, the root is the person's overview. Otherwise it is the
+	// page that says what toolrack is.
+	if _, ok := auth.UserFrom(r.Context()); ok && h.opts.Auth != nil {
+		h.serveOverview(w, r)
+		return
+	}
 	h.render(w, h.home, "layout", h.view(r, "Home"))
 }
 

@@ -4,15 +4,22 @@
 
 | Address        | Who can open it  | What it shows                                                                                          |
 | -------------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
-| `/`            | Anyone           | The home page.                                                                                         |
+| `/`            | Anyone           | Signed in: your overview, with what needs your attention, your connections, and how to connect an agent. Not signed in: what toolrack is, and the way to sign in. |
 | `/login`       | Anyone           | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured.          |
-| `/account`     | Signed-in users  | Your username and role, your password, the browsers you are signed in on, your access tokens, and how to connect an agent. |
+| `/account`     | Signed-in users  | Your username and role, your password, the browsers you are signed in on, and your access tokens. |
 | `/connections` | Signed-in users  | Your [connections](connections.md) to MCP servers, their tools, and each tool's mode.                  |
 | `/device`      | Signed-in users  | Approval of a `toolrack login` started in a terminal.                                                  |
 | `/admin`       | Administrators   | Instance status: version, start time, database readiness, migration state, totals of connections, tools, and calls, and the build's extensions. |
 | `/admin/users` | Administrators   | The user accounts, and the form that creates one.                                                      |
 
 [Users and sign-in](users.md) covers accounts, the first administrator, and passwords.
+
+The interface has two areas, and the navigation lists the pages of the one you are in.
+
+- **Using toolrack** is `/` and the pages beside it. Everyone who signs in works here, administrators included.
+- **Administering** is everything under `/admin`: the pages that run the service. It shows nothing of anyone's connections or tools.
+
+An administrator has an **Administration** link at the foot of the navigation, and a **Back to toolrack** link on the admin pages. Nobody else is shown a way to `/admin`.
 
 The status page refreshes itself every five seconds. If the database stops answering, the page says so; the cause is written to the `toolrackd` log, not to the page.
 

@@ -268,9 +268,8 @@ type accountData struct {
 	Lifetimes []lifetime
 	// NewToken is a token made by this request, shown this once.
 	NewToken string
-	// AgentAddress is where an agent reaches this person's tools, or empty
-	// when the server has no gateway.
-	AgentAddress string
+	// HasTools is true when the server has a gateway.
+	HasTools bool
 }
 
 func (h *handler) serveAccount(w http.ResponseWriter, r *http.Request) {
@@ -295,10 +294,7 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		h.fail(w, "listing tokens failed", err)
 		return
 	}
-	data := accountData{Lifetimes: lifetimes, NewToken: newToken, Tokens: tokenRows(tokens)}
-	if h.opts.Gateway != nil {
-		data.AgentAddress = h.agentAddress(r)
-	}
+	data := accountData{Lifetimes: lifetimes, NewToken: newToken, Tokens: tokenRows(tokens), HasTools: h.opts.Gateway != nil}
 	for _, s := range sessions {
 		data.Sessions = append(data.Sessions, sessionRow{
 			CreatedAt: s.CreatedAt.UTC().Format(timeLayout),
@@ -308,7 +304,7 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		})
 		data.Others = data.Others || !s.Current
 	}
-	v := h.railView(r, "Your account", "/account")
+	v := h.userView(r, "Your account", "/account")
 	v.Data = data
 	code := http.StatusOK
 	if problem != "" {

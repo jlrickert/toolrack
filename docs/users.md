@@ -5,7 +5,7 @@ toolrack has user accounts. A person signs in on the web interface with a userna
 | Who                  | Can open                                                        |
 | -------------------- | --------------------------------------------------------------- |
 | Nobody signed in     | The home page, the sign-in page, and the health endpoints.      |
-| A signed-in user     | Their own account page.                                         |
+| A signed-in user     | Their overview, their connections and tools, and their account page. |
 | An administrator     | Everything under `/admin`, including the pages extensions add.  |
 
 People can also sign in through an OpenID Connect provider, when one is configured. See [Single sign-on](oidc.md).

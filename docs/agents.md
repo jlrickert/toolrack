@@ -11,7 +11,7 @@ For an agent that connects to MCP servers by address. Give it:
 - the address `https://mcp.example.com/api/mcp`, with your server's address in place of the example;
 - an [access token](users.md#access-tokens), sent as a bearer token.
 
-Create the token on your **Account** page, which also shows the address for your server. Many agents take both in a configuration like this:
+Create the token on your **Account** page. The **Overview** page shows the address for your server. Many agents take both in a configuration like this:
 
 ```json
 {

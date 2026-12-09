@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -165,10 +166,13 @@ func TestConnectionsPages(t *testing.T) {
 	_, body = b.get(page)
 	require.NotContains(t, body, `id="changed"`)
 
-	// The account page says how to connect an agent.
-	_, body = b.get("/account")
+	// The overview says how to connect an agent, and the account page
+	// points there.
+	_, body = b.get("/")
 	require.Contains(t, body, base+"/api/mcp")
 	require.Contains(t, body, "toolrack mcp")
+	_, body = b.get("/account")
+	require.Contains(t, body, `href="/#agents"`)
 
 	// Another person, an administrator included, has no such connection.
 	other := newBrowser(t, base)
@@ -221,4 +225,109 @@ func TestConnectionToAnAddressThatIsNotAllowed(t *testing.T) {
 	require.Contains(t, body, "The connection was added, but its tools could not be listed.")
 	require.Contains(t, body, "not one this server may reach")
 	require.Contains(t, body, `<span class="state err">unreachable</span>`)
+}
+
+// Using toolrack and administering it are two areas. Each lists its own
+// pages, and only an administrator is shown the way across.
+func TestThePersonsPagesAndTheAdminPagesAreApart(t *testing.T) {
+	env := authtest.New(t)
+	env.User(t, "pat", false)
+	env.User(t, "root", true)
+	base := site(t, env)
+
+	// A visitor: the landing page, with no rail and nothing of anyone's.
+	resp, body := newBrowser(t, base).get("/")
+	require.Equal(t, http.StatusOK, resp.code)
+	require.Contains(t, body, `<a class="button" href="/login">Sign in</a>`)
+	require.NotContains(t, body, `class="rail"`)
+	require.NotContains(t, body, "/admin")
+	require.NotContains(t, body, "/connections")
+
+	// Someone who is not an administrator: no page of theirs leads to /admin.
+	pat := newBrowser(t, base)
+	pat.signIn("pat", authtest.Password)
+	for _, path := range []string{"/", "/connections", "/account"} {
+		resp, body = pat.get(path)
+		require.Equal(t, http.StatusOK, resp.code, path)
+		require.NotContains(t, body, "/admin", path)
+		require.Contains(t, body, `>Overview</a>`, path)
+		require.Contains(t, body, `>Account</a>`, path)
+	}
+	_, body = pat.get("/")
+	require.Contains(t, body, `<a href="/" aria-current="page">Overview</a>`)
+	require.Contains(t, body, "No connections yet.")
+	require.NotContains(t, body, `id="needs-you"`)
+
+	// An administrator uses toolrack like anyone else, with one way across.
+	root := newBrowser(t, base)
+	root.signIn("root", authtest.Password)
+	for _, path := range []string{"/", "/connections", "/account"} {
+		_, body = root.get(path)
+		require.Equal(t, 1, strings.Count(body, `href="/admin`), path)
+		require.Contains(t, body, `<a href="/admin">Administration</a>`, path)
+		require.NotContains(t, body, "/admin/users", path)
+	}
+
+	// Under /admin: the service's pages, the way back, and no page of a person's.
+	for _, path := range []string{"/admin", "/admin/users"} {
+		resp, body = root.get(path)
+		require.Equal(t, http.StatusOK, resp.code, path)
+		require.Contains(t, body, `<a href="/">Back to toolrack</a>`, path)
+		require.Contains(t, body, `href="/admin/users"`, path)
+		require.NotContains(t, body, `href="/connections"`, path)
+		require.NotContains(t, body, `>Overview</a>`, path)
+	}
+}
+
+func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
+	env := authtest.New(t)
+	pat := env.User(t, "pat", false)
+	env.User(t, "sam", false)
+	base := site(t, env)
+	svc := tools(t, env)
+	ctx := t.Context()
+	upstream := mcptest.New(t)
+
+	c, err := svc.CreateConnection(ctx, pat.ID, gateway.NewConnection{Name: "notes", Address: upstream.URL, AuthKind: gateway.AuthNone})
+	require.NoError(t, err)
+	_, err = svc.Refresh(ctx, pat.ID, c.ID)
+	require.NoError(t, err)
+	all, _, err := svc.Tools(ctx, pat.ID, c.ID, gateway.ToolFilter{Query: "Returns"})
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	_, _, err = svc.SetModes(ctx, pat.ID, c.ID, []gateway.Seen{{ToolID: all[0].ID, Hash: all[0].Hash, Mode: gateway.ModeDirect}})
+	require.NoError(t, err)
+	page := "/connections/" + strconv.FormatInt(c.ID, 10)
+
+	b := newBrowser(t, base)
+	b.signIn("pat", authtest.Password)
+	_, body := b.get("/")
+	require.Contains(t, body, `<a href="`+page+`"><code>notes</code></a>`)
+	require.Contains(t, body, `<span class="state ok">ready</span>`)
+	require.NotContains(t, body, `id="needs-you"`, "nothing waits")
+
+	// The server changes the tool that is on.
+	upstream.SetTool("echo", "Now does something else.")
+	_, err = svc.Refresh(ctx, pat.ID, c.ID)
+	require.NoError(t, err)
+	_, body = b.get("/")
+	require.Contains(t, body, `id="needs-you"`)
+	require.Contains(t, body, `<a href="`+page+`#changed"><code>notes</code></a>`)
+	require.Contains(t, body, "The server changed a tool you turned on.")
+	require.NotContains(t, body, "Now does something else.", "the overview does not repeat a server's text")
+
+	// The server goes away.
+	upstream.Token = "now-required"
+	_, err = svc.Refresh(ctx, pat.ID, c.ID)
+	require.Error(t, err)
+	_, body = b.get("/")
+	require.Contains(t, body, "could not be reached when its tools were last listed")
+
+	// Someone else's overview has none of it.
+	other := newBrowser(t, base)
+	other.signIn("sam", authtest.Password)
+	_, body = other.get("/")
+	require.NotContains(t, body, "notes")
+	require.NotContains(t, body, `id="needs-you"`)
+	require.Contains(t, body, "No connections yet.")
 }

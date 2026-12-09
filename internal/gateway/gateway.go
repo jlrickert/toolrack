@@ -114,8 +114,8 @@ type Connection struct {
 	ListedAt   *time.Time
 	ListFailed bool
 	// Tools and Direct count the connection's tools and those agents can
-	// call. Filled by Connections and Connection.
-	Tools, Direct int
+	// call; Changed, those held until their owner accepts a new definition.
+	Tools, Direct, Changed int
 }
 
 // NewConnection describes a connection to add.
@@ -293,12 +293,14 @@ const connectionColumns = `c.id, c.user_id, c.name, c.kind, c.address, c.auth_ki
 	c.credential IS NOT NULL, c.created_at, c.listed_at, c.list_failed,
 	(SELECT count(*) FROM toolrack.tools t WHERE t.connection_id = c.id AND t.missing_at IS NULL),
 	(SELECT count(*) FROM toolrack.tools t WHERE t.connection_id = c.id AND t.missing_at IS NULL
-		AND t.mode = 'direct' AND t.hash = t.accepted_hash)`
+		AND t.mode = 'direct' AND t.hash = t.accepted_hash),
+	(SELECT count(*) FROM toolrack.tools t WHERE t.connection_id = c.id AND t.missing_at IS NULL
+		AND t.hash <> t.accepted_hash)`
 
 func scanConnection(row pgx.Row) (Connection, error) {
 	var c Connection
 	err := row.Scan(&c.ID, &c.UserID, &c.Name, &c.Kind, &c.Address, &c.AuthKind, &c.AuthHeader,
-		&c.HasCredential, &c.CreatedAt, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct)
+		&c.HasCredential, &c.CreatedAt, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Changed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Connection{}, ErrNotFound
 	}
