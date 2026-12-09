@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path"
 	"strings"
 )
 
@@ -22,6 +23,11 @@ const (
 	PasswordPath = "/account/password"
 	// LoginPath is the sign-in page.
 	LoginPath = "/login"
+
+	// TokenPathPrefix is the one part of the server an access token works
+	// in. Everywhere else a request that presents one is refused, so a route
+	// has to be put here on purpose before a script or an agent can reach it.
+	TokenPathPrefix = "/api/"
 
 	// maxFormBytes bounds a form body read to find the CSRF token.
 	maxFormBytes = 1 << 20
@@ -169,7 +175,8 @@ func bearer(r *http.Request) string {
 
 // Middleware authenticates each request. It runs for every route:
 //
-//   - An access token in the Authorization header puts its owner in the
+//   - An access token in the Authorization header is refused outside
+//     TokenPathPrefix, valid or not. Inside, it puts its owner in the
 //     request's context. A token that is not valid is refused outright; the
 //     request does not fall back to a cookie or to being anonymous.
 //   - A valid session cookie puts the user in the request's context.
@@ -182,6 +189,10 @@ func bearer(r *http.Request) string {
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if plain := bearer(r); plain != "" {
+			if !acceptsToken(r.URL.Path) {
+				http.Error(w, tokenRefused, http.StatusForbidden)
+				return
+			}
 			tok, user, err := s.authenticateToken(r.Context(), plain)
 			if errors.Is(err, ErrInvalidToken) {
 				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
@@ -242,6 +253,12 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), ctxKey{}, identity{user: user, session: &sess})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// acceptsToken reports whether a request for p may present an access token.
+// The path is cleaned first, so "/api/../admin" is judged as "/admin".
+func acceptsToken(p string) bool {
+	return strings.HasPrefix(path.Clean("/"+p)+"/", TokenPathPrefix)
 }
 
 func allowedBeforePasswordChange(path string) bool {
@@ -312,9 +329,9 @@ func toLogin(w http.ResponseWriter, r *http.Request) {
 // where only a browser session will do.
 const tokenRefused = "An access token cannot be used here. Sign in with a browser."
 
-// RequireUser lets a request through only when someone is signed in, by a
-// browser session or by an access token. A browser that is not is sent to
-// the sign-in page; any other client gets 401.
+// RequireUser lets a request through only when someone is signed in: by a
+// browser session, or under TokenPathPrefix by an access token. A browser
+// that is not is sent to the sign-in page; any other client gets 401.
 func RequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := UserFrom(r.Context()); !ok {
@@ -326,9 +343,9 @@ func RequireUser(next http.Handler) http.Handler {
 }
 
 // RequireSession lets a request through only for a person signed in with a
-// browser. An access token is refused: what sits behind this (a person's
-// password, their tokens, approving a CLI sign-in) must not be reachable
-// with a credential a script or an agent holds.
+// browser. An access token is refused, under TokenPathPrefix too: what sits
+// behind this (a person's password, their tokens, approving a CLI sign-in)
+// must not be reachable with a credential a script or an agent holds.
 func RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := TokenFrom(r.Context()); ok {

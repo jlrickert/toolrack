@@ -144,6 +144,22 @@ func (s *Service) RevokeToken(ctx context.Context, userID, tokenID int64) error 
 	return nil
 }
 
+// RevokeTokens ends every token of a user, and reports how many it ended.
+// An administrator uses it when a user's tokens may have leaked.
+func (s *Service) RevokeTokens(ctx context.Context, userID int64) (int64, error) {
+	tag, err := s.pool.Exec(ctx, revokeTokens, userID, s.clock.Now())
+	if err != nil {
+		return 0, err
+	}
+	s.log.Info("access tokens revoked", "user_id", userID, "count", tag.RowsAffected())
+	return tag.RowsAffected(), nil
+}
+
+// revokeTokens ends every live token of user $1 at time $2.
+//
+//nolint:gosec // a statement, not a credential
+const revokeTokens = `UPDATE toolrack.tokens SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`
+
 // authenticateToken returns the token and its owner for a presented token,
 // or ErrInvalidToken.
 func (s *Service) authenticateToken(ctx context.Context, plain string) (Token, User, error) {

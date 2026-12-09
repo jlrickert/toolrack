@@ -53,29 +53,40 @@ func TestTokenAuthenticatesButNeverAdministers(t *testing.T) {
 	plain, _, err := e.Auth.CreateToken(t.Context(), root.ID, "agent", auth.KindPersonal, 0)
 	require.NoError(t, err)
 
-	code, body := withToken(t, e, plain, "/members")
+	code, body := withToken(t, e, plain, "/api/members")
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, "members", body)
-	_, body = withToken(t, e, plain, "/open")
+	_, body = withToken(t, e, plain, "/api/open")
 	require.Equal(t, "hello root", body)
 
-	// The owner is an administrator. The token is still refused.
-	code, body = withToken(t, e, plain, "/admin")
+	// The owner is an administrator. The token is still refused, under
+	// /api as well.
+	code, body = withToken(t, e, plain, "/api/admin")
 	require.Equal(t, http.StatusForbidden, code)
 	require.Contains(t, body, "access token cannot be used here")
-	code, _ = withToken(t, e, plain, "/session-only")
+	code, _ = withToken(t, e, plain, "/api/session-only")
 	require.Equal(t, http.StatusForbidden, code)
+
+	// Outside /api a token is refused whatever the route asks for: a route
+	// has to be put under /api before a token reaches it.
+	for _, path := range []string{"/open", "/members", "/admin", "/session-only", "/nowhere", "/apix/open", "/api/../members", "//members"} {
+		code, body = withToken(t, e, plain, path)
+		require.Equal(t, http.StatusForbidden, code, path)
+		require.Contains(t, body, "access token cannot be used here", path)
+	}
 
 	// A token that is not valid is refused outright, even on a route open
 	// to everyone and even beside a good session cookie.
 	for _, bad := range []string{"trk_" + strings.Repeat("0", 64), "not-a-token", plain + "0"} {
-		code, _ = withToken(t, e, bad, "/open")
+		code, _ = withToken(t, e, bad, "/api/open")
 		require.Equal(t, http.StatusUnauthorized, code, bad)
 	}
 	signedIn := signIn(t, e, "root")
-	rec := signedIn.do(http.MethodGet, "/admin", nil, http.Header{"Authorization": {"Bearer trk_bad"}})
+	rec := signedIn.do(http.MethodGet, "/api/admin", nil, http.Header{"Authorization": {"Bearer trk_bad"}})
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
 	// And a valid token beside a session is still a token.
+	rec = signedIn.do(http.MethodGet, "/api/admin", nil, http.Header{"Authorization": {"Bearer " + plain}})
+	require.Equal(t, http.StatusForbidden, rec.Code)
 	rec = signedIn.do(http.MethodGet, "/admin", nil, http.Header{"Authorization": {"Bearer " + plain}})
 	require.Equal(t, http.StatusForbidden, rec.Code)
 
@@ -102,12 +113,12 @@ func TestTokensEndByRevocationExpiryAndDisabling(t *testing.T) {
 
 	// Nobody revokes another user's token, and it does not say it exists.
 	require.ErrorIs(t, e.Auth.RevokeToken(ctx, bob.ID, revokedTok.ID), auth.ErrNotFound)
-	code, _ := withToken(t, e, revoked, "/members")
+	code, _ := withToken(t, e, revoked, "/api/members")
 	require.Equal(t, http.StatusOK, code)
 
 	require.NoError(t, e.Auth.RevokeToken(ctx, ada.ID, revokedTok.ID))
 	require.ErrorIs(t, e.Auth.RevokeToken(ctx, ada.ID, revokedTok.ID), auth.ErrNotFound)
-	code, _ = withToken(t, e, revoked, "/members")
+	code, _ = withToken(t, e, revoked, "/api/members")
 	require.Equal(t, http.StatusUnauthorized, code)
 
 	tokens, err := e.Auth.Tokens(ctx, ada.ID)
@@ -115,22 +126,62 @@ func TestTokensEndByRevocationExpiryAndDisabling(t *testing.T) {
 	require.Len(t, tokens, 2)
 
 	e.Clock.Advance(time.Hour + time.Second)
-	code, _ = withToken(t, e, short, "/members")
+	code, _ = withToken(t, e, short, "/api/members")
 	require.Equal(t, http.StatusUnauthorized, code, "expired")
-	code, _ = withToken(t, e, lasting, "/members")
+	code, _ = withToken(t, e, lasting, "/api/members")
 	require.Equal(t, http.StatusOK, code)
 	tokens, err = e.Auth.Tokens(ctx, ada.ID)
 	require.NoError(t, err)
 	require.Len(t, tokens, 1)
 	require.NotNil(t, tokens[0].LastUsed)
 
-	// A password reset does not end tokens; disabling the user does.
-	require.NoError(t, e.Auth.SetPassword(ctx, ada.ID, "a temporary password", true))
-	code, _ = withToken(t, e, lasting, "/members")
-	require.Equal(t, http.StatusOK, code)
+	// Disabling the user ends their tokens, and enabling them again does
+	// not bring a revoked one back.
 	require.NoError(t, e.Auth.SetDisabled(ctx, ada.ID, true))
-	code, _ = withToken(t, e, lasting, "/members")
+	code, _ = withToken(t, e, lasting, "/api/members")
 	require.Equal(t, http.StatusUnauthorized, code)
+	require.NoError(t, e.Auth.SetDisabled(ctx, ada.ID, false))
+	code, _ = withToken(t, e, lasting, "/api/members")
+	require.Equal(t, http.StatusOK, code)
+
+	// An administrator's password reset revokes every token of the user,
+	// and nobody else's.
+	bobs, _, err := e.Auth.CreateToken(ctx, bob.ID, "bob's", auth.KindPersonal, 0)
+	require.NoError(t, err)
+	require.NoError(t, e.Auth.SetPassword(ctx, ada.ID, "a temporary password", true))
+	code, _ = withToken(t, e, lasting, "/api/members")
+	require.Equal(t, http.StatusUnauthorized, code)
+	code, _ = withToken(t, e, bobs, "/api/members")
+	require.Equal(t, http.StatusOK, code)
+
+	// So does revoking them all, which says how many it ended.
+	_, _, err = e.Auth.CreateToken(ctx, bob.ID, "another", auth.KindCLI, 0)
+	require.NoError(t, err)
+	n, err := e.Auth.RevokeTokens(ctx, bob.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, n)
+	code, _ = withToken(t, e, bobs, "/api/members")
+	require.Equal(t, http.StatusUnauthorized, code)
+	n, err = e.Auth.RevokeTokens(ctx, bob.ID)
+	require.NoError(t, err)
+	require.Zero(t, n)
+}
+
+func TestStartingCLISignInsIsLimitedPerAddress(t *testing.T) {
+	e := authtest.New(t)
+	ctx := t.Context()
+	for range 20 {
+		_, err := e.Auth.StartDevice(ctx, "", "192.0.2.1")
+		require.NoError(t, err)
+	}
+	_, err := e.Auth.StartDevice(ctx, "", "192.0.2.1")
+	require.ErrorIs(t, err, auth.ErrThrottled)
+	// Another address is not held back by the first.
+	_, err = e.Auth.StartDevice(ctx, "", "192.0.2.2")
+	require.NoError(t, err)
+	e.Clock.Advance(11 * time.Minute)
+	_, err = e.Auth.StartDevice(ctx, "", "192.0.2.1")
+	require.NoError(t, err)
 }
 
 func TestDeviceSignIn(t *testing.T) {
@@ -138,7 +189,7 @@ func TestDeviceSignIn(t *testing.T) {
 	ada := e.User(t, "ada", false)
 	ctx := t.Context()
 
-	start, err := e.Auth.StartDevice(ctx, "ada's\tlaptop\n")
+	start, err := e.Auth.StartDevice(ctx, "ada's\tlaptop\n", "192.0.2.1")
 	require.NoError(t, err)
 	require.Regexp(t, `^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$`, start.UserCode)
 	require.Equal(t, 10*time.Minute, start.ExpiresIn)
@@ -167,7 +218,7 @@ func TestDeviceSignIn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, auth.KindCLI, tok.Kind)
 	require.Equal(t, "toolrack CLI on ada'slaptop", tok.Name)
-	code, _ := withToken(t, e, plain, "/members")
+	code, _ := withToken(t, e, plain, "/api/members")
 	require.Equal(t, http.StatusOK, code)
 
 	// The device code worked once.
@@ -183,7 +234,7 @@ func TestDeviceSignInDeniedExpiredOrByADisabledUser(t *testing.T) {
 	ada := e.User(t, "ada", false)
 	ctx := t.Context()
 
-	denied, err := e.Auth.StartDevice(ctx, "")
+	denied, err := e.Auth.StartDevice(ctx, "", "192.0.2.1")
 	require.NoError(t, err)
 	require.NoError(t, e.Auth.DecideDevice(ctx, ada.ID, denied.UserCode, false))
 	_, _, err = e.Auth.PollDevice(ctx, denied.DeviceCode)
@@ -191,7 +242,7 @@ func TestDeviceSignInDeniedExpiredOrByADisabledUser(t *testing.T) {
 	_, _, err = e.Auth.PollDevice(ctx, denied.DeviceCode)
 	require.ErrorIs(t, err, auth.ErrExpiredToken, "a denial uses the code up")
 
-	late, err := e.Auth.StartDevice(ctx, "")
+	late, err := e.Auth.StartDevice(ctx, "", "192.0.2.1")
 	require.NoError(t, err)
 	e.Clock.Advance(10*time.Minute + time.Second)
 	_, err = e.Auth.LookupDevice(ctx, ada.ID, late.UserCode)
@@ -201,7 +252,7 @@ func TestDeviceSignInDeniedExpiredOrByADisabledUser(t *testing.T) {
 	require.ErrorIs(t, err, auth.ErrExpiredToken)
 
 	// Approved, then the approver is disabled before the CLI collects.
-	stale, err := e.Auth.StartDevice(ctx, "")
+	stale, err := e.Auth.StartDevice(ctx, "", "192.0.2.1")
 	require.NoError(t, err)
 	require.NoError(t, e.Auth.DecideDevice(ctx, ada.ID, stale.UserCode, true))
 	require.NoError(t, e.Auth.SetDisabled(ctx, ada.ID, true))
@@ -216,7 +267,7 @@ func TestGuessingUserCodesIsThrottled(t *testing.T) {
 	e := authtest.New(t)
 	ada := e.User(t, "ada", false)
 	ctx := t.Context()
-	start, err := e.Auth.StartDevice(ctx, "")
+	start, err := e.Auth.StartDevice(ctx, "", "192.0.2.1")
 	require.NoError(t, err)
 
 	for range 5 {

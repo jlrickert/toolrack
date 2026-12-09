@@ -89,10 +89,11 @@ func userCmd(rt *toolkit.Runtime) *cobra.Command {
 
 	reset := &cobra.Command{
 		Use:   "reset-password <username>",
-		Short: "Give a user a temporary password and sign them out everywhere",
+		Short: "Give a user a temporary password, sign them out, and revoke their tokens",
 		Long: "Give a user a temporary password.\n\n" +
 			"The password is read the way `user create` reads it. The user is signed\n" +
-			"out everywhere and must choose their own password at the next sign-in.",
+			"out everywhere, their access tokens are revoked, and they must choose\n" +
+			"their own password at the next sign-in.",
 		Args: cobra.ExactArgs(1),
 		RunE: run(func(ctx context.Context, cmd *cobra.Command, svc *auth.Service, args []string) error {
 			u, err := svc.UserByUsername(ctx, args[0])
@@ -112,7 +113,7 @@ func userCmd(rt *toolkit.Runtime) *cobra.Command {
 	}
 	reset.Flags().StringVar(&passwordFile, "password-file", "", "read the password from this file instead of standard input")
 
-	// toggle builds the four commands that flip one flag on one user.
+	// toggle builds the commands that make one change to one user.
 	toggle := func(use, short, done string, apply func(ctx context.Context, svc *auth.Service, id int64) error) *cobra.Command {
 		return &cobra.Command{
 			Use:   use + " <username>",
@@ -168,6 +169,11 @@ func userCmd(rt *toolkit.Runtime) *cobra.Command {
 			func(ctx context.Context, svc *auth.Service, id int64) error { return svc.SetDisabled(ctx, id, false) }),
 		toggle("grant-admin", "Make a user an administrator", "made an administrator of",
 			func(ctx context.Context, svc *auth.Service, id int64) error { return svc.SetAdmin(ctx, id, true) }),
+		toggle("revoke-tokens", "Revoke every access token of a user", "revoked the access tokens of",
+			func(ctx context.Context, svc *auth.Service, id int64) error {
+				_, err := svc.RevokeTokens(ctx, id)
+				return err
+			}),
 		toggle("revoke-admin", "Remove a user's administrator grant", "removed the administrator grant of",
 			func(ctx context.Context, svc *auth.Service, id int64) error { return svc.SetAdmin(ctx, id, false) }),
 	)

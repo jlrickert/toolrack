@@ -420,9 +420,11 @@ func (s *Service) SetAdmin(ctx context.Context, id int64, admin bool) error {
 		WHERE u.id = $1 AND (u.oidc_admin OR u.disabled_at IS NOT NULL OR `+otherAdminExists+`)`, id)
 }
 
-// SetPassword gives an account a new password and signs it out everywhere.
-// An administrator uses it to reset someone's password; mustChange then
-// makes the user choose their own at the next sign-in.
+// SetPassword gives an account a new password, signs it out everywhere, and
+// revokes its access tokens: a reset is what an administrator reaches for
+// when an account may be in the wrong hands, and a token made by those hands
+// must not outlive it. mustChange makes the user choose their own password
+// at the next sign-in.
 func (s *Service) SetPassword(ctx context.Context, id int64, password string, mustChange bool) error {
 	u, err := s.UserByID(ctx, id)
 	if err != nil {
@@ -440,7 +442,10 @@ func (s *Service) SetPassword(ctx context.Context, id int64, password string, mu
 			id, hash, mustChange); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM toolrack.sessions WHERE user_id = $1`, id)
+		if _, err := tx.Exec(ctx, `DELETE FROM toolrack.sessions WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, revokeTokens, id, s.clock.Now())
 		return err
 	})
 }

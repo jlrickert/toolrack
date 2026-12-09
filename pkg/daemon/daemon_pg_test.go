@@ -213,6 +213,18 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.Contains(t, body, "<p>fake page body</p>")
 	require.Contains(t, body, `aria-current="page">Fake things</a>`)
 
+	// An access token is refused outside /api/ before it reaches a route,
+	// an extension's included.
+	for _, path := range []string{"/fake", "/fake/mine", "/admin/ext/fake/things"} {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+path, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer trk_0000")
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, http.StatusForbidden, resp.StatusCode, path)
+	}
+
 	// An extension's own route can ask who is signed in.
 	code, body = get("/fake/mine")
 	require.Equal(t, http.StatusOK, code)

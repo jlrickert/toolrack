@@ -29,17 +29,22 @@ type browser struct {
 	c    *http.Client
 }
 
-// site serves the interface the way toolrackd does, on a real listener.
-func site(t *testing.T, env *authtest.Env) string {
-	t.Helper()
-	h := server.New(server.Options{
+// assemble returns the handler toolrackd serves: the API and the interface
+// behind the sign-in middleware.
+func assemble(env *authtest.Env) http.Handler {
+	return server.New(server.Options{
 		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
 		Mounts: []func(chi.Router){
 			api.MountAccount(api.AccountOptions{Auth: env.Auth}),
 			ui.Mount(ui.Options{Auth: env.Auth, Clock: env.Clock, Migrations: current}),
 		},
 	})
-	srv := httptest.NewServer(h)
+}
+
+// site serves the interface the way toolrackd does, on a real listener.
+func site(t *testing.T, env *authtest.Env) string {
+	t.Helper()
+	srv := httptest.NewServer(assemble(env))
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
@@ -325,12 +330,106 @@ func TestAccessTokensOnTheAccountPage(t *testing.T) {
 	require.Contains(t, body, "No access tokens.")
 }
 
+// An access token works under /api/ and nowhere else. This asks every route
+// the server has, so a route added later is covered without being listed.
+func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
+	env := authtest.New(t)
+	root := env.User(t, "root", true)
+	plain, _, err := env.Auth.CreateToken(t.Context(), root.ID, "agent", auth.KindPersonal, 0)
+	require.NoError(t, err)
+	h := assemble(env)
+
+	fill := regexp.MustCompile(`\{[^}]+\}|\*`)
+	seen := map[string]bool{}
+	walk := func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		seen[route] = true
+		req := httptest.NewRequestWithContext(t.Context(), method, fill.ReplaceAllString(route, "1"), nil)
+		req.Header.Set("Authorization", "Bearer "+plain)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		refused := rec.Code == http.StatusForbidden && strings.Contains(rec.Body.String(), "access token cannot be used here")
+		if strings.HasPrefix(route, auth.TokenPathPrefix) {
+			require.False(t, refused, "%s %s", method, route)
+		} else {
+			require.True(t, refused, "%s %s answered %d", method, route, rec.Code)
+		}
+		return nil
+	}
+	routes, ok := h.(chi.Routes)
+	require.True(t, ok)
+	require.NoError(t, chi.Walk(routes, walk))
+	// The walk saw the routes that matter most, not an empty router.
+	for _, route := range []string{"/", "/healthz", "/login", "/device", "/account/tokens", "/admin/users/{id}/password", "/oauth/token", "/api/v1/whoami"} {
+		require.True(t, seen[route], route)
+	}
+}
+
+func TestAdministratorRevokesAUsersTokens(t *testing.T) {
+	env := authtest.New(t)
+	env.User(t, "root", true)
+	sam := env.User(t, "sam", false)
+	amy := env.User(t, "amy", false)
+	ctx := t.Context()
+	mint := func(u auth.User, name string) auth.Token {
+		_, tok, err := env.Auth.CreateToken(ctx, u.ID, name, auth.KindPersonal, 0)
+		require.NoError(t, err)
+		return tok
+	}
+	first, amys := mint(sam, "sam <one>"), mint(amy, "amy's")
+	mint(sam, "sam two")
+	mint(sam, "sam three")
+	live := func(u auth.User) int {
+		tokens, err := env.Auth.Tokens(ctx, u.ID)
+		require.NoError(t, err)
+		return len(tokens)
+	}
+
+	base := site(t, env)
+	b := newBrowser(t, base)
+	b.signIn("root", authtest.Password)
+	page := "/admin/users/" + strconv.FormatInt(sam.ID, 10)
+	_, body := b.get(page)
+	require.Contains(t, body, "sam &lt;one&gt;")
+	require.Contains(t, body, first.Prefix+"…")
+	require.NotContains(t, body, "amy's")
+	token := b.csrf(page)
+
+	// One token, and only one of this user's: another user's id in this
+	// user's address revokes nothing.
+	resp, _ := b.post(page+"/tokens/"+strconv.FormatInt(amys.ID, 10)+"/revoke", "csrf", token)
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Equal(t, 1, live(amy))
+	resp, _ = b.post(page+"/tokens/"+strconv.FormatInt(first.ID, 10)+"/revoke", "csrf", token)
+	require.Equal(t, page+"?notice=token-revoked", resp.header.Get("Location"))
+	require.Equal(t, 2, live(sam))
+
+	// All of them.
+	resp, _ = b.post(page+"/tokens/revoke", "csrf", token)
+	require.Equal(t, page+"?notice=tokens-revoked", resp.header.Get("Location"))
+	require.Zero(t, live(sam))
+	require.Equal(t, 1, live(amy))
+	_, body = b.get(page + "?notice=tokens-revoked")
+	require.Contains(t, body, "access tokens were revoked")
+	require.Contains(t, body, "No access tokens.")
+
+	// A reset says what it does to tokens. Only an administrator does any
+	// of this.
+	mint(sam, "sam four")
+	resp, _ = b.post(page+"/password", "csrf", token, "password", "a temporary password")
+	require.Equal(t, page+"?notice=password-reset", resp.header.Get("Location"))
+	require.Zero(t, live(sam))
+	other := newBrowser(t, base)
+	other.signIn("amy", authtest.Password)
+	resp, _ = other.post(page+"/tokens/revoke", "csrf", other.csrf("/account"))
+	require.Equal(t, http.StatusForbidden, resp.code)
+}
+
 func TestApprovingACLISignIn(t *testing.T) {
 	env := authtest.New(t)
 	root := env.User(t, "root", true)
 	b := newBrowser(t, site(t, env))
 
-	start, err := env.Auth.StartDevice(t.Context(), "<laptop>")
+	start, err := env.Auth.StartDevice(t.Context(), "<laptop>", "192.0.2.1")
 	require.NoError(t, err)
 
 	// Not signed in: sign in first, then come back to the code.
@@ -366,7 +465,7 @@ func TestApprovingACLISignIn(t *testing.T) {
 	require.Equal(t, root.ID, tok.UserID)
 
 	// Anything but an explicit approval is a denial.
-	second, err := env.Auth.StartDevice(t.Context(), "")
+	second, err := env.Auth.StartDevice(t.Context(), "", "192.0.2.1")
 	require.NoError(t, err)
 	resp, _ = b.post("/device", "csrf", b.csrf("/account"), "user_code", second.UserCode, "decision", "")
 	require.Equal(t, "/device?notice=cli-denied", resp.header.Get("Location"))
@@ -381,7 +480,7 @@ func TestAccountPagesHaveNothingInline(t *testing.T) {
 	_, body := b.get("/login")
 	pages := map[string]string{"/login": body}
 	b.signIn("root", authtest.Password)
-	start, err := env.Auth.StartDevice(t.Context(), "laptop")
+	start, err := env.Auth.StartDevice(t.Context(), "laptop", "192.0.2.1")
 	require.NoError(t, err)
 	for _, path := range []string{"/account", "/account/password", "/device", "/device?user_code=" + start.UserCode, "/admin/users", "/admin/users/" + strconv.FormatInt(root.ID, 10)} {
 		resp, body := b.get(path)

@@ -133,8 +133,8 @@ func MountAccount(opts AccountOptions) func(chi.Router) {
 
 		r.Post(DeviceAuthorizationPath, func(w http.ResponseWriter, req *http.Request) {
 			req.Body = http.MaxBytesReader(w, req.Body, maxFormBytes)
-			start, err := opts.Auth.StartDevice(req.Context(), req.PostFormValue("client_name"))
-			if errors.Is(err, auth.ErrDeviceBusy) {
+			start, err := opts.Auth.StartDevice(req.Context(), req.PostFormValue("client_name"), opts.Auth.ClientAddr(req))
+			if errors.Is(err, auth.ErrDeviceBusy) || errors.Is(err, auth.ErrThrottled) {
 				oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", err.Error())
 				return
 			}

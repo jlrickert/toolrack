@@ -100,9 +100,13 @@ A request to the HTTP API carries the token in a header:
 Authorization: Bearer trk_...
 ```
 
-**A token cannot administer.** Whoever its owner is, a token is refused on every page under `/admin`, cannot change a password, cannot create or revoke other tokens, and cannot approve a CLI sign-in. Those need a person signed in with a browser. The one thing a token can end is itself.
+**A token works only on the HTTP API**, the addresses under `/api/`. Anywhere else a request that presents one is refused with status 403, whatever the page is.
 
-Your account page lists your tokens with when each was last used, and revokes any of them. A token also stops working when it expires or when its owner is disabled. Resetting or changing a password does not revoke tokens; revoke them yourself if one may have leaked.
+**A token cannot administer.** Whoever its owner is, a token cannot reach the pages under `/admin`, change a password, create or revoke other tokens, or approve a CLI sign-in. Those need a person signed in with a browser. The one thing a token can end is itself.
+
+Your account page lists your tokens with when each was last used, and revokes any of them. A token also stops working when it expires or when its owner is disabled. Changing your own password does not revoke your tokens; revoke them yourself if one may have leaked.
+
+An administrator sees a user's tokens on that user's page under **Users**, and can revoke one or all of them. Resetting a user's password there also revokes all of that user's tokens. From the server, `toolrackd user revoke-tokens USERNAME` does the same without a sign-in.
 
 ## Managing users
 
@@ -111,7 +115,8 @@ Administrators manage accounts at `/admin/users`:
 - create a user, with a temporary password, optionally as an administrator;
 - make a user an administrator, or remove that;
 - disable a user, which signs them out everywhere and refuses their sign-in until they are enabled again;
-- reset a user's password, which also signs them out everywhere.
+- reset a user's password, which also signs them out everywhere and revokes their access tokens;
+- revoke a user's access tokens, one or all.
 
 Usernames are 1 to 63 lower-case letters, digits, dots, hyphens, or underscores, and start with a letter or digit. Capital letters are folded to lower case, so `Sam` and `sam` are the same user.
 
@@ -131,6 +136,7 @@ toolrackd user disable NAME
 toolrackd user enable NAME
 toolrackd user grant-admin NAME
 toolrackd user revoke-admin NAME
+toolrackd user revoke-tokens NAME
 ```
 
 `create` and `reset-password` read the temporary password from standard input: typed without echo at a terminal, or the first line of piped input. `--password-file` reads it from a file instead. A password is never taken as an argument, because arguments show up in process lists and shell history.

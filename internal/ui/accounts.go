@@ -17,10 +17,13 @@ const maxFormBytes = 1 << 20
 
 // notices are the messages a page shows after a change. A redirect names one
 // by key, so the address never carries text to display.
+//
+//nolint:gosec // messages about passwords and tokens, not credentials
 var notices = map[string]string{
 	"created":        "The user was created.",
 	"updated":        "The change was saved.",
-	"password-reset": "The password was reset. The user was signed out everywhere.",
+	"password-reset": "The password was reset. The user was signed out everywhere, and their access tokens were revoked.",
+	"tokens-revoked": "The user's access tokens were revoked.",
 	"password":       "Your password was changed. Your other browsers were signed out.",
 	"sessions":       "Your other browsers were signed out.",
 	"token-revoked":  "The access token was revoked.",
@@ -71,6 +74,8 @@ func (h *handler) mountAccounts(r, admin chi.Router) {
 	admin.Post("/admin/users/{id}/admin", h.postUserAdmin)
 	admin.Post("/admin/users/{id}/disabled", h.postUserDisabled)
 	admin.Post("/admin/users/{id}/password", h.postUserPassword)
+	admin.Post("/admin/users/{id}/tokens/revoke", h.postUserTokens)
+	admin.Post("/admin/users/{id}/tokens/{token}/revoke", h.postUserToken)
 }
 
 // userText returns the text of an error written for the person using
@@ -166,6 +171,26 @@ type tokenRow struct {
 	Name, Prefix, Kind, Created, LastUsed, Expires string
 }
 
+// tokenRows prepares tokens for a page.
+func tokenRows(tokens []auth.Token) []tokenRow {
+	when := func(t *time.Time) string {
+		if t == nil {
+			return "never"
+		}
+		return t.UTC().Format(timeLayout)
+	}
+	rows := make([]tokenRow, 0, len(tokens))
+	for _, t := range tokens {
+		rows = append(rows, tokenRow{
+			ID: t.ID, Name: t.Name, Prefix: t.Prefix, Kind: t.Kind,
+			Created:  t.CreatedAt.UTC().Format(timeLayout),
+			LastUsed: when(t.LastUsed),
+			Expires:  when(t.ExpiresAt),
+		})
+	}
+	return rows
+}
+
 // lifetime is one choice of how long a new token lasts.
 type lifetime struct {
 	Value, Label string
@@ -214,21 +239,7 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		h.fail(w, "listing tokens failed", err)
 		return
 	}
-	data := accountData{Lifetimes: lifetimes, NewToken: newToken}
-	when := func(t *time.Time, none string) string {
-		if t == nil {
-			return none
-		}
-		return t.UTC().Format(timeLayout)
-	}
-	for _, t := range tokens {
-		data.Tokens = append(data.Tokens, tokenRow{
-			ID: t.ID, Name: t.Name, Prefix: t.Prefix, Kind: t.Kind,
-			Created:  t.CreatedAt.UTC().Format(timeLayout),
-			LastUsed: when(t.LastUsed, "never"),
-			Expires:  when(t.ExpiresAt, "never"),
-		})
-	}
+	data := accountData{Lifetimes: lifetimes, NewToken: newToken, Tokens: tokenRows(tokens)}
 	for _, s := range sessions {
 		data.Sessions = append(data.Sessions, sessionRow{
 			CreatedAt: s.CreatedAt.UTC().Format(timeLayout),
@@ -469,6 +480,8 @@ type userData struct {
 	Subject auth.User
 	Created string
 	MinLen  int
+	// Tokens are the subject's live access tokens.
+	Tokens []tokenRow
 }
 
 // subject returns the user a /admin/users/{id} request is about, or answers
@@ -492,8 +505,13 @@ func (h *handler) subject(w http.ResponseWriter, r *http.Request) (auth.User, bo
 }
 
 func (h *handler) renderUser(w http.ResponseWriter, r *http.Request, u auth.User, problem string) {
+	tokens, err := h.opts.Auth.Tokens(r.Context(), u.ID)
+	if err != nil {
+		h.fail(w, "listing a user's tokens failed", err)
+		return
+	}
 	v := h.adminView(r, u.Username, "/admin/users")
-	v.Data = userData{Subject: u, Created: u.CreatedAt.UTC().Format(timeLayout), MinLen: auth.MinPasswordLen}
+	v.Data = userData{Subject: u, Created: u.CreatedAt.UTC().Format(timeLayout), MinLen: auth.MinPasswordLen, Tokens: tokenRows(tokens)}
 	code := http.StatusOK
 	if problem != "" {
 		v.Error, code = problem, http.StatusUnprocessableEntity
@@ -535,6 +553,10 @@ func (h *handler) change(w http.ResponseWriter, r *http.Request, what, notice st
 // from the page.
 const errOwnAccount = auth.UserError("You cannot remove your own access. Ask another administrator.")
 
+// errNoSuchToken answers a revocation of a token that is not a live token
+// of the user in the address.
+const errNoSuchToken = auth.UserError("That is not one of this user's access tokens. It may already be revoked.")
+
 func (h *handler) postUserAdmin(w http.ResponseWriter, r *http.Request) {
 	h.change(w, r, "administrator grant changed", "updated", func(u auth.User) error {
 		if actor, _ := auth.UserFrom(r.Context()); actor.ID == u.ID && r.PostFormValue("value") != "1" {
@@ -556,6 +578,30 @@ func (h *handler) postUserDisabled(w http.ResponseWriter, r *http.Request) {
 func (h *handler) postUserPassword(w http.ResponseWriter, r *http.Request) {
 	h.change(w, r, "password reset", "password-reset", func(u auth.User) error {
 		return h.opts.Auth.SetPassword(r.Context(), u.ID, r.PostFormValue("password"), true)
+	})
+}
+
+// postUserTokens revokes every access token of a user.
+func (h *handler) postUserTokens(w http.ResponseWriter, r *http.Request) {
+	h.change(w, r, "access tokens revoked", "tokens-revoked", func(u auth.User) error {
+		_, err := h.opts.Auth.RevokeTokens(r.Context(), u.ID)
+		return err
+	})
+}
+
+// postUserToken revokes one access token of a user.
+func (h *handler) postUserToken(w http.ResponseWriter, r *http.Request) {
+	h.change(w, r, "access token revoked", "token-revoked", func(u auth.User) error {
+		id, err := strconv.ParseInt(chi.URLParam(r, "token"), 10, 64)
+		if err != nil {
+			return errNoSuchToken
+		}
+		// RevokeToken takes the owner too, so the token in the address must
+		// be this user's.
+		if err := h.opts.Auth.RevokeToken(r.Context(), u.ID, id); !errors.Is(err, auth.ErrNotFound) {
+			return err
+		}
+		return errNoSuchToken
 	})
 }
 

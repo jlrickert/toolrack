@@ -32,6 +32,12 @@ const (
 	userCodeLen      = 8
 
 	deviceLimiterPrefix = "device|"
+	// maxDeviceStarts is how many sign-ins one address may start within
+	// the limiter's window. It is well above what a person or a build
+	// machine does, and far below maxPendingDevices, so one client cannot
+	// use up the table for everyone.
+	maxDeviceStarts          = 20
+	deviceStartLimiterPrefix = "device-start|"
 )
 
 // DeviceError is an RFC 8628 error code, sent to the CLI as it is.
@@ -115,8 +121,15 @@ func cleanClientName(name string) string {
 	return b.String()
 }
 
-// StartDevice begins a CLI sign-in. It needs no sign-in itself.
-func (s *Service) StartDevice(ctx context.Context, clientName string) (DeviceStart, error) {
+// StartDevice begins a CLI sign-in. It needs no sign-in itself, so it is
+// limited per client address: remoteAddr, as ClientAddr gives it.
+func (s *Service) StartDevice(ctx context.Context, clientName, remoteAddr string) (DeviceStart, error) {
+	key := deviceStartLimiterPrefix + remoteAddr
+	if !s.limiter.allowN(key, maxDeviceStarts) {
+		s.log.Warn("CLI sign-in refused: too many started from one address", "remote", remoteAddr)
+		return DeviceStart{}, ErrThrottled
+	}
+	s.limiter.fail(key)
 	device, err := newSecret(32)
 	if err != nil {
 		return DeviceStart{}, err

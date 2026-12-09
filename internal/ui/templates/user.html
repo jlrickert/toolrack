@@ -48,10 +48,48 @@
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <label>Temporary password
         <input type="password" name="password" autocomplete="new-password" minlength="{{$.Data.MinLen}}" required>
-        <small>At least {{$.Data.MinLen}} characters. This signs the user out everywhere, and they choose their own at the next sign-in.</small>
+        <small>At least {{$.Data.MinLen}} characters. This signs the user out everywhere and revokes their access tokens, and they choose their own password at the next sign-in.</small>
       </label>
       <button type="submit" class="button quiet">Reset password</button>
     </form>
+  </section>
+
+  <section class="panel wide">
+    <h2>Access tokens</h2>
+    <table class="data">
+      <thead>
+        <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Made by</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"></th></tr>
+      </thead>
+      <tbody>
+        {{- range $.Data.Tokens}}
+        <tr>
+          <td>{{.Name}}</td>
+          <td>{{.Prefix}}…</td>
+          <td>{{.Kind}}</td>
+          <td>{{.Created}}</td>
+          <td>{{.LastUsed}}</td>
+          <td>{{.Expires}}</td>
+          <td>
+            <form method="post" action="/admin/users/{{$.Data.Subject.ID}}/tokens/{{.ID}}/revoke">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <button type="submit" class="link danger">Revoke</button>
+            </form>
+          </td>
+        </tr>
+        {{- else}}
+        <tr><td colspan="7" class="empty">No access tokens.</td></tr>
+        {{- end}}
+      </tbody>
+    </table>
+    {{- if $.Data.Tokens}}
+    <div class="actions-row">
+      <form method="post" action="/admin/users/{{.ID}}/tokens/revoke">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button type="submit" class="button quiet danger">Revoke all</button>
+      </form>
+    </div>
+    {{- end}}
+    <p class="meta pad">A token acts as this user from a script or an agent. Revoke one that may be in the wrong hands; the user can make another on their account page.</p>
   </section>
 </div>
 {{- end}}

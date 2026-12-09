@@ -159,22 +159,26 @@ func TestChangePassword(t *testing.T) {
 // app is a tiny site behind the auth middleware.
 func app(e *authtest.Env) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/open", func(w http.ResponseWriter, r *http.Request) {
-		if u, ok := auth.UserFrom(r.Context()); ok {
-			_, _ = w.Write([]byte("hello " + u.Username))
-			return
-		}
-		_, _ = w.Write([]byte("hello stranger"))
-	})
-	mux.Handle("/members", auth.RequireUser(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("members"))
-	})))
-	mux.Handle("/admin", auth.RequireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("admin " + r.Method)) //nolint:gosec // a test handler
-	})))
-	mux.Handle("/session-only", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("in person"))
-	})))
+	// Each route exists twice: as a page, and under /api, the one place an
+	// access token is accepted.
+	for _, prefix := range []string{"", "/api"} {
+		mux.HandleFunc(prefix+"/open", func(w http.ResponseWriter, r *http.Request) {
+			if u, ok := auth.UserFrom(r.Context()); ok {
+				_, _ = w.Write([]byte("hello " + u.Username))
+				return
+			}
+			_, _ = w.Write([]byte("hello stranger"))
+		})
+		mux.Handle(prefix+"/members", auth.RequireUser(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("members"))
+		})))
+		mux.Handle(prefix+"/admin", auth.RequireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("admin " + r.Method)) //nolint:gosec // a test handler
+		})))
+		mux.Handle(prefix+"/session-only", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("in person"))
+		})))
+	}
 	mux.HandleFunc(auth.PasswordPath, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("change it")) })
 	return e.Auth.Middleware(mux)
 }
