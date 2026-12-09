@@ -1,0 +1,30 @@
+{{define "content"}}
+<main class="narrow">
+  <h1>Sign in the CLI</h1>
+  {{- if .Notice}}
+  <p class="flash ok" role="status">{{.Notice}}</p>
+  {{- end}}
+  {{- if .Error}}
+  <p class="flash err" role="alert">{{.Error}}</p>
+  {{- end}}
+  {{- if .Data.Pending}}
+  <p>A <code>toolrack</code> command{{if .Data.Pending.ClientName}} on <strong>{{.Data.Pending.ClientName}}</strong>{{end}} is asking to sign in as <strong>{{.User.Username}}</strong>.</p>
+  <p class="code" aria-label="Code">{{.Data.Pending.UserCode}}</p>
+  <p class="flash warn">Approve only if this is the code your terminal shows, and you started that command yourself. Whoever holds it will act as you. It cannot administer toolrack.</p>
+  <form method="post" action="/device" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="user_code" value="{{.Data.Pending.UserCode}}">
+    <button type="submit" name="decision" value="approve" class="button">Approve</button>
+    <button type="submit" name="decision" value="deny" class="button quiet">Deny</button>
+  </form>
+  {{- else if not .Notice}}
+  <p>Enter the code <code>toolrack login</code> shows in your terminal.</p>
+  <form method="get" action="/device" class="stack">
+    <label>Code
+      <input type="text" name="user_code" value="{{.Data.Entered}}" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus>
+    </label>
+    <button type="submit" class="button">Continue</button>
+  </form>
+  {{- end}}
+</main>
+{{end}}

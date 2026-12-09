@@ -4,7 +4,16 @@
   {{- if .Notice}}
   <p class="flash ok" role="status">{{.Notice}}</p>
   {{- end}}
-  <div class="panels">
+  {{- if .Error}}
+  <p class="flash err" role="alert">{{.Error}}</p>
+  {{- end}}
+  {{- if .Data.NewToken}}
+  <div class="flash ok" role="status">
+    <p>Your new access token. Copy it now: it is not shown again.</p>
+    <p class="code">{{.Data.NewToken}}</p>
+  </div>
+  {{- end}}
+  <div class="panels account">
     <section class="panel">
       <h2>Profile</h2>
       <table class="data">
@@ -39,6 +48,50 @@
         <button type="submit" class="button quiet">Sign out the others</button>
       </form>
       {{- end}}
+    </section>
+
+    <section class="panel wide">
+      <h2>Access tokens</h2>
+      <table class="data">
+        <thead>
+          <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Made by</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"></th></tr>
+        </thead>
+        <tbody>
+          {{- range .Data.Tokens}}
+          <tr>
+            <td>{{.Name}}</td>
+            <td>{{.Prefix}}…</td>
+            <td>{{.Kind}}</td>
+            <td>{{.Created}}</td>
+            <td>{{.LastUsed}}</td>
+            <td>{{.Expires}}</td>
+            <td>
+              <form method="post" action="/account/tokens/{{.ID}}/revoke">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button type="submit" class="link danger">Revoke</button>
+              </form>
+            </td>
+          </tr>
+          {{- else}}
+          <tr><td colspan="7" class="empty">No access tokens.</td></tr>
+          {{- end}}
+        </tbody>
+      </table>
+      <form method="post" action="/account/tokens" class="row">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Name
+          <input type="text" name="name" autocomplete="off" maxlength="100" required>
+        </label>
+        <label>Expires
+          <select name="lifetime">
+            {{- range .Data.Lifetimes}}
+            <option value="{{.Value}}"{{if .Default}} selected{{end}}>{{.Label}}</option>
+            {{- end}}
+          </select>
+        </label>
+        <button type="submit" class="button quiet">Create token</button>
+      </form>
+      <p class="meta pad">A token acts as you from a script or an agent: set it as <code>TOOLRACK_TOKEN</code>. It cannot administer toolrack, change your password, or make more tokens. <code>toolrack login</code> makes one for the CLI by itself.</p>
     </section>
   </div>
 </main>

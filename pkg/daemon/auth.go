@@ -17,6 +17,10 @@ type User struct {
 	Name string
 	// Admin reports whether the user is an administrator.
 	Admin bool
+	// Token is true when the request presented an access token, and false
+	// for a person signed in with a browser. A script or an agent may hold a
+	// token, so an action only a person should take must check this.
+	Token bool
 }
 
 // UserFrom returns the signed-in user for a request's context. It is false
@@ -26,7 +30,8 @@ func UserFrom(ctx context.Context) (User, bool) {
 	if !ok {
 		return User{}, false
 	}
-	return User{ID: u.ID, Username: u.Username, Name: u.Name(), Admin: u.Admin()}, true
+	_, viaToken := auth.TokenFrom(ctx)
+	return User{ID: u.ID, Username: u.Username, Name: u.Name(), Admin: u.Admin(), Token: viaToken}, true
 }
 
 // Auth guards an extension's own routes. toolrackd passes one to Init in Env.
@@ -39,9 +44,15 @@ func UserFrom(ctx context.Context) (User, bool) {
 // already.
 type Auth struct{}
 
-// RequireUser lets a request through only when someone is signed in. A
-// browser that is not is sent to the sign-in page.
+// RequireUser lets a request through only when someone is signed in, with a
+// browser or with an access token. A browser that is not is sent to the
+// sign-in page; another client gets 401.
 func (*Auth) RequireUser(next http.Handler) http.Handler { return auth.RequireUser(next) }
 
-// RequireAdmin lets a request through only for a signed-in administrator.
+// RequireSession lets a request through only for a person signed in with a
+// browser. An access token is refused.
+func (*Auth) RequireSession(next http.Handler) http.Handler { return auth.RequireSession(next) }
+
+// RequireAdmin lets a request through only for an administrator signed in
+// with a browser. An access token never administers, whoever owns it.
 func (*Auth) RequireAdmin(next http.Handler) http.Handler { return auth.RequireAdmin(next) }

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"github.com/jlrickert/toolrack/internal/api"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -12,7 +13,8 @@ func TestCapabilitiesValidate(t *testing.T) {
 
 	require.NoError(t, c.Add("invoices"))
 	require.NoError(t, c.Retire("invoices-preview"))
-	require.Equal(t, []string{"billing.invoices"}, reg.offered)
+	// The extension's name joins the ones every toolrackd offers.
+	require.Equal(t, append(append([]string{}, api.Core...), "billing.invoices"), reg.offered)
 	require.Equal(t, []string{"billing.invoices-preview"}, reg.retired)
 
 	require.ErrorContains(t, c.Add("invoices"), "already declared")
