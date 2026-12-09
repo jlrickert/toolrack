@@ -45,12 +45,14 @@ commit_parsers = [
   { message = "^perf",      group = "⚡ Performance"    },
   { message = "^refactor",  group = "🚜 Refactor"       },
   { message = "^test",      group = "🧪 Testing"        },
-  { message = "^chore|^ci", group = "⚙️ Miscellaneous" },
+  { message = "^chore|^ci|^build", group = "⚙️ Miscellaneous" },
   { message = "^revert",    group = "◀️ Revert"         },
 ]
 filter_commits = true
 tag_pattern = "v[0-9].*"
 
 [bump]
+# With no tag yet, the first version must still match tag_pattern.
+initial_tag = "v0.1.0"
 features_always_bump_minor = true
 breaking_always_bump_major = false
