@@ -2,10 +2,14 @@
 go = "1.26"
 golangci-lint = "2"
 
-[env]
 # Local development defaults; they match compose.yml. Never put real secrets here.
+[[env]]
 TOOLRACK_LISTEN = "127.0.0.1:8080"
 TOOLRACK_DATABASE_URL = "postgres://toolrack:toolrack@127.0.0.1:56432/toolrack?sslmode=disable"
+
+# Optional overrides from a git-ignored .env (see .env.example). Loaded last, so it wins.
+[[env]]
+_.file = ".env"
 
 [tasks.build]
 description = "Build ./bin/toolrackd and ./bin/toolrack"
@@ -21,8 +25,7 @@ run = "go test -race ./..."
 [tasks."test:pg"]
 description = "All tests, against the compose test database"
 depends = ["db:test:up"]
-env = { TEST_DATABASE_URL = "postgres://toolrack:toolrack@127.0.0.1:56433/toolrack_test?sslmode=disable" }
-run = "go test -race ./..."
+run = 'TEST_DATABASE_URL="${TEST_DATABASE_URL:-postgres://toolrack:toolrack@127.0.0.1:56433/toolrack_test?sslmode=disable}" go test -race ./...'
 
 [tasks.lint]
 description = "go vet and golangci-lint"
@@ -54,13 +57,29 @@ description = "Start the throwaway test database"
 run = "podman compose --profile test up -d --wait postgres-test"
 
 [tasks."db:down"]
-description = "Stop the development and test databases"
-run = "podman compose --profile test down"
+description = "Stop every container of this project (the database volume is kept)"
+run = "podman compose --profile test --profile stack down"
 
 [tasks.migrate]
 description = "Apply database migrations to the development database"
 depends = ["db:up"]
 run = "go run ./cmd/toolrackd migrate up"
+
+[tasks.stack]
+description = "Run everything in containers: PostgreSQL, migrations, and toolrackd"
+depends = ["image"]
+run = [
+  "podman compose --profile stack up -d --wait",
+  'echo "toolrackd is running in a container on http://127.0.0.1:${TOOLRACK_PORT:-8080} (logs: mise run stack:logs)"',
+]
+
+[tasks."stack:logs"]
+description = "Follow the containerized toolrackd's logs"
+run = "podman compose --profile stack logs -f toolrackd"
+
+[tasks."stack:down"]
+description = "Stop the container stack (the database volume is kept)"
+run = "podman compose --profile test --profile stack down"
 
 [tasks.image]
 description = "Build the container image with Podman"

@@ -58,6 +58,20 @@ podman run --rm --env TOOLRACK_DATABASE_URL_FILE=... IMAGE migrate up
 
 This is optional. When `TOOLRACK_MIGRATE_DATABASE_URL` is unset, `migrate` uses `TOOLRACK_DATABASE_URL`, and one role does both jobs. Granting the runtime role its privileges is up to you; `toolrackd` does not manage roles.
 
+## Running with compose
+
+The repository's `compose.yml` runs a complete local instance in containers: PostgreSQL, a one-off `toolrackd migrate up`, and then `toolrackd serve`.
+
+```sh
+mise run stack         # build the image and start everything
+mise run stack:logs    # follow toolrackd's logs
+mise run stack:down    # stop the containers; the database volume is kept
+```
+
+toolrackd then answers on `http://127.0.0.1:8080`. This setup is meant for trying toolrack out and for development. Its default database password is a fixed development value.
+
+To change the defaults, copy `.env.example` to `.env` and edit it. Compose reads that file for the port numbers and the database password, and passes every `TOOLRACK_*` variable in it to toolrackd. The stack sets the listen address and the database URLs itself, so those are ignored. Keep `.env` out of version control; the repository's `.gitignore` already excludes it.
+
 ## Health endpoints
 
 | Endpoint       | Meaning                                                                                             |

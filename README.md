@@ -30,9 +30,15 @@ mise run lint         # go vet and golangci-lint
 mise run lint:leak    # fail on private details or key material in tracked files
 mise run check        # all of the above
 mise run dev          # start PostgreSQL, migrate, and run toolrackd on 127.0.0.1:8080
-mise run db:down      # stop the database containers
 mise run image        # container image
+mise run stack        # the same as dev, with toolrackd in a container too
+mise run stack:logs   # follow the containerized toolrackd's logs
+mise run stack:down   # stop every container; the database volume is kept
 ```
+
+`mise run dev` runs toolrackd on your machine with `go run`. `mise run stack` builds the container image and runs the migrations and toolrackd in containers next to PostgreSQL. Both use the same development database and the same port, so run one at a time.
+
+Everything works without configuration. To change a port, the database password, or a `TOOLRACK_*` setting, copy [.env.example](.env.example) to `.env`. Compose and mise both read it, and it is git-ignored.
 
 Contributor and agent rules are in [AGENTS.md](AGENTS.md). User documentation is in [docs](docs/README.md).
 

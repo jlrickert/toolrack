@@ -9,7 +9,7 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - **Never import `internal/` types into a `pkg/` signature.** A downstream build cannot name them.
 - **Never commit private deployment details.** That means internal hostnames, IP ranges, ports, identity-provider realm names, or home paths. Run `mise run lint:leak`.
 - **Don't reveal that private things exist.** Don't name, hint at, or describe anyone's private hosts, deployments, repositories, or other private systems, even as placeholders. A placeholder derived from a real name is still a leak. Use neutral examples (`mcp.example.com`, `db.example.internal`). Keep private leak patterns outside the repo, in `~/.config/leak-check/patterns`.
-- **Never commit real keys or credentials, including in tests.** Tests generate keys at runtime. The database credentials in `compose.yml`, `mise.toml`, and CI are throwaway values for local containers.
+- **Never commit real keys or credentials, including in tests.** Tests generate keys at runtime. The database credentials in `compose.yml`, `mise.toml`, and CI are throwaway values for local containers. Never commit `.env`; `.env.example` holds only commented-out defaults and neutral example values.
 - **Never edit a shipped migration.** Add a new one in `internal/migrations/sql/`.
 - **Never interpolate values into SQL.** Use protocol placeholders (`$1`). An identifier that cannot be a placeholder must be a constant or validated against a strict pattern first.
 - **Never return secret plaintext** from any API, MCP tool, log line, or error.
@@ -37,7 +37,8 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | `internal/migrations`   | Embedded goose migrations. The core owns schema `toolrack`.                                   |
 | `internal/server`       | HTTP handler (chi). Surfaces mount here.                                                      |
 | `internal/testutil`     | `NewDB(t)` and `NewPool(t)`: a fresh database per test.                                       |
-| `compose.yml`           | Development and test PostgreSQL containers.                                                   |
+| `compose.yml`           | Development and test PostgreSQL containers, and toolrackd in containers (profile `stack`).    |
+| `.env.example`          | Template for the optional, git-ignored `.env` that compose and mise read.                     |
 | `docs`                  | User-facing documentation only.                                                               |
 | `scripts/leak-check.sh` | The leak check behind `mise run lint:leak`.                                                   |
 
@@ -52,4 +53,5 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - toolrackd binds loopback by default and speaks plain HTTP. A reverse proxy terminates TLS.
 - Logs go to stderr. `TOOLRACK_LOG_FORMAT=json` selects JSON lines; `TOOLRACK_LOG_LEVEL=debug` enables debug output.
 - New code goes under `internal/` unless a downstream build has to import it.
+- `mise run dev` runs toolrackd on the host; `mise run stack` runs it from the container image. A new setting needs no compose change: the stack passes every `TOOLRACK_*` variable in `.env` to toolrackd.
 - Container files are named `Containerfile`, build with Podman, and use fully qualified base image names.
