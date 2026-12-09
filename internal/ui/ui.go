@@ -33,6 +33,7 @@ import (
 	"github.com/jlrickert/cli-toolkit/clock"
 
 	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/gateway"
 	"github.com/jlrickert/toolrack/internal/migrations"
 )
 
@@ -110,6 +111,12 @@ type Options struct {
 	Logger *slog.Logger
 	// Clock tells the time. Nil means the system clock.
 	Clock clock.Clock
+	// Gateway holds connections and tools. Nil leaves out their pages. It
+	// needs Auth.
+	Gateway *gateway.Service
+	// BaseURL is the address people reach the server at. Empty means the
+	// address each request came to.
+	BaseURL string
 	// Gallery serves the component gallery at GalleryPath, for people
 	// working on the interface.
 	Gallery bool
@@ -140,8 +147,8 @@ type view struct {
 	CSRF string
 	// CanSignIn is false when the interface was built without accounts.
 	CanSignIn bool
-	// Notice and Error are messages for the top of the page.
-	Notice, Error string
+	// Notice, Warning, and Error are messages for the top of the page.
+	Notice, Warning, Error string
 	// Data is page-specific.
 	Data any
 }
@@ -167,6 +174,9 @@ type status struct {
 	Extensions []extension
 	// Capabilities names what the server offers the CLI, sorted.
 	Capabilities []string
+	// Gateway is totals for the whole service, or nil when they are not
+	// known. They name no person, connection, or tool.
+	Gateway *gateway.Counts
 }
 
 // checks is the outcome of one round of database checks.
@@ -196,6 +206,7 @@ type handler struct {
 	caps    []string
 
 	home, admin, page, fragment, gallery *template.Template
+	conns, conn                          *template.Template
 	acct                                 accountTemplates
 }
 
@@ -222,6 +233,10 @@ func Mount(opts Options) func(chi.Router) {
 	if opts.Auth != nil {
 		h.acct = parseAccountTemplates(parse)
 		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Users", URL: "/admin/users"})
+	}
+	if opts.Gateway != nil {
+		h.conns = parse("templates/connections.html")
+		h.conn = parse("templates/connection.html")
 	}
 	if opts.Gallery {
 		h.gallery = parse("templates/gallery.html")
@@ -265,6 +280,9 @@ func Mount(opts Options) func(chi.Router) {
 		}
 		if opts.Auth != nil {
 			h.mountAccounts(r, admin)
+		}
+		if opts.Gateway != nil {
+			h.mountConnections(r)
 		}
 		if opts.Gallery {
 			admin.Get(GalleryPath, h.serveGallery)
@@ -318,12 +336,16 @@ func (h *handler) view(r *http.Request, title string) view {
 		CSRF:      auth.CSRFToken(r.Context()),
 		CanSignIn: h.opts.Auth != nil,
 		Notice:    notices[r.URL.Query().Get("notice")],
+		Warning:   warnings[r.URL.Query().Get("warning")],
 	}
 	if user, ok := auth.UserFrom(r.Context()); ok {
 		v.User = &user
 	}
 	return v
 }
+
+// toolsNav is the rail group for a person's own connections and tools.
+var toolsNav = navGroup{Title: "Tools", Items: []navItem{{Title: "Connections", URL: connectionsPath}}}
 
 // accountNav is the rail group every signed-in person gets.
 var accountNav = navGroup{Title: "You", Items: []navItem{{Title: "Account", URL: "/account"}}}
@@ -335,6 +357,9 @@ func (h *handler) railView(r *http.Request, title, active string) view {
 	v.Active = active
 	if v.User != nil && v.User.Admin() {
 		v.Nav = append(v.Nav, h.nav...)
+	}
+	if h.opts.Gateway != nil && v.User != nil {
+		v.Nav = append(v.Nav, toolsNav)
 	}
 	if h.opts.Auth != nil {
 		v.Nav = append(v.Nav, accountNav)
@@ -399,7 +424,16 @@ func (h *handler) servePage(p Page) http.HandlerFunc {
 // as a state; its cause is never sent to the browser.
 func (h *handler) status(ctx context.Context) status {
 	c := h.check(ctx)
+	var totals *gateway.Counts
+	if h.opts.Gateway != nil && c.dbReady {
+		if counts, err := h.opts.Gateway.Counts(ctx); err != nil {
+			h.log.Error("counting connections failed", "error", err)
+		} else {
+			totals = &counts
+		}
+	}
 	return status{
+		Gateway:      totals,
 		Version:      h.opts.Version,
 		GoVersion:    runtime.Version(),
 		Started:      h.started.UTC().Format(timeLayout),

@@ -32,12 +32,14 @@ type browser struct {
 
 // assemble returns the handler toolrackd serves: the API and the interface
 // behind the sign-in middleware.
-func assemble(env *authtest.Env) http.Handler {
+func assemble(t *testing.T, env *authtest.Env) http.Handler {
+	t.Helper()
 	return server.New(server.Options{
 		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
 		Mounts: []func(chi.Router){
 			api.MountAccount(api.AccountOptions{Auth: env.Auth}),
-			ui.Mount(ui.Options{Auth: env.Auth, Clock: env.Clock, Migrations: current}),
+			api.MountGateway(api.GatewayOptions{Gateway: tools(t, env)}),
+			ui.Mount(ui.Options{Auth: env.Auth, Clock: env.Clock, Migrations: current, Gateway: tools(t, env)}),
 		},
 	})
 }
@@ -45,7 +47,7 @@ func assemble(env *authtest.Env) http.Handler {
 // site serves the interface the way toolrackd does, on a real listener.
 func site(t *testing.T, env *authtest.Env) string {
 	t.Helper()
-	srv := httptest.NewServer(assemble(env))
+	srv := httptest.NewServer(assemble(t, env))
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
@@ -338,7 +340,7 @@ func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
 	root := env.User(t, "root", true)
 	plain, _, err := env.Auth.CreateToken(t.Context(), root.ID, "agent", auth.KindPersonal, 0)
 	require.NoError(t, err)
-	h := assemble(env)
+	h := assemble(t, env)
 
 	fill := regexp.MustCompile(`\{[^}]+\}|\*`)
 	seen := map[string]bool{}
@@ -360,7 +362,8 @@ func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
 	require.True(t, ok)
 	require.NoError(t, chi.Walk(routes, walk))
 	// The walk saw the routes that matter most, not an empty router.
-	for _, route := range []string{"/", "/healthz", "/login", "/device", "/account/tokens", "/admin/users/{id}/password", "/oauth/token", "/api/v1/whoami"} {
+	for _, route := range []string{"/", "/healthz", "/login", "/device", "/account/tokens", "/admin/users/{id}/password", "/oauth/token", "/api/v1/whoami",
+		"/api/mcp", "/connections", "/connections/{id}/credential", "/connections/{id}/modes", "/connections/{id}/tools/{tool}/accept"} {
 		require.True(t, seen[route], route)
 	}
 }

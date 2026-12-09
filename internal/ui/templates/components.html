@@ -1,10 +1,13 @@
 {{/* Shared components. Each takes the arguments its comment lists; build
      them with dict. The gallery shows every one. */}}
 
-{{/* flashes: the view. Shows its Notice and Error. */}}
+{{/* flashes: the view. Shows its Notice, Warning, and Error. */}}
 {{define "flashes"}}
 {{- if .Notice}}
 <p class="flash ok" role="status">{{.Notice}}</p>
+{{- end}}
+{{- if .Warning}}
+<p class="flash warn" role="status">{{.Warning}}</p>
 {{- end}}
 {{- if .Error}}
 <p class="flash err" role="alert">{{.Error}}</p>

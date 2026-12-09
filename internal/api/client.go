@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -219,4 +220,59 @@ func (c *Client) Require(ctx context.Context, capability string) error {
 		Server:     c.Server,
 		Version:    info.Version,
 	}
+}
+
+// maxMCPAnswer bounds one MCP answer from the server.
+const maxMCPAnswer = 64 << 20
+
+// ProtocolVersionHeader carries the MCP version a client and the server
+// agreed on.
+const ProtocolVersionHeader = "Mcp-Protocol-Version"
+
+// MCP posts one MCP message to the server as the signed-in user and returns
+// its answer: the status, and the body when the answer is JSON. A message
+// that expects no answer gets status 202 and no body. version is the MCP
+// version agreed on, once there is one.
+func (c *Client) MCP(ctx context.Context, message []byte, version string) (int, []byte, error) {
+	endpoint, err := c.endpoint(MCPPath)
+	if err != nil {
+		return 0, nil, err
+	}
+	if c.Token == "" {
+		return 0, nil, ErrNotSignedIn
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(message))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if c.UserAgent != "" {
+		req.Header.Set("User-Agent", c.UserAgent)
+	}
+	if version != "" {
+		req.Header.Set(ProtocolVersionHeader, version)
+	}
+	client := c.HTTP
+	if client == nil {
+		// A tool call may take as long as the server lets it.
+		client = &http.Client{Timeout: 90 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("reach the server at %s: %w", c.Server, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return resp.StatusCode, nil, ErrNotSignedIn
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMCPAnswer))
+	if err != nil {
+		return resp.StatusCode, nil, fmt.Errorf("read the answer from %s: %w", c.Server, err)
+	}
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		body = nil
+	}
+	return resp.StatusCode, body, nil
 }

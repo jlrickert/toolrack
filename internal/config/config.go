@@ -42,6 +42,20 @@ const (
 	EnvDevGallery = "TOOLRACK_DEV_GALLERY"
 )
 
+// Names of the settings for connections to MCP servers.
+const (
+	// EnvSecretKey is the key credentials for those servers are sealed
+	// with: 32 random bytes in base64. It also has a _FILE form. Without it
+	// no credential can be stored.
+	EnvSecretKey = "TOOLRACK_SECRET_KEY" //nolint:gosec // a variable's name, not a credential
+	// EnvSecretKeyOld is the key that was replaced, kept until
+	// `toolrackd secrets rotate` has run. It also has a _FILE form.
+	EnvSecretKeyOld = "TOOLRACK_SECRET_KEY_OLD" //nolint:gosec // a variable's name, not a credential
+	// EnvUpstreamAllow lists private addresses a connection may reach:
+	// addresses or CIDR ranges, separated by commas.
+	EnvUpstreamAllow = "TOOLRACK_UPSTREAM_ALLOW"
+)
+
 // Names of the settings for sign-in through an OpenID Connect provider. It
 // is on when the issuer and the client id are both set.
 const (
@@ -100,6 +114,11 @@ type Config struct {
 	OIDC OIDC
 	// DevGallery serves the web interface's component gallery.
 	DevGallery bool
+	// Keys seal the credentials of connections.
+	Keys Keys
+	// UpstreamAllow lists the private addresses a connection may reach.
+	// Every other private, loopback, or link-local address is refused.
+	UpstreamAllow []netip.Prefix
 }
 
 // Load reads the configuration from rt's environment. Secret variables are
@@ -120,7 +139,15 @@ func Load(rt *toolkit.Runtime) (*Config, error) {
 			return nil, fmt.Errorf("config: %s must be an http or https address without a path, such as https://mcp.example.com", EnvBaseURL)
 		}
 	}
-	proxies, err := parseProxies(rt.Get(EnvTrustedProxies))
+	proxies, err := parseAddresses(EnvTrustedProxies, rt.Get(EnvTrustedProxies))
+	if err != nil {
+		return nil, err
+	}
+	keys, err := LoadKeys(rt)
+	if err != nil {
+		return nil, err
+	}
+	allow, err := parseAddresses(EnvUpstreamAllow, rt.Get(EnvUpstreamAllow))
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +165,34 @@ func Load(rt *toolkit.Runtime) (*Config, error) {
 		BootstrapUser:      strings.TrimSpace(rt.Get(EnvBootstrapUser)),
 		BootstrapPassword:  bootstrapPassword,
 		DevGallery:         strings.TrimSpace(rt.Get(EnvDevGallery)) == "1",
+		Keys:               keys,
+		UpstreamAllow:      allow,
 	}, nil
+}
+
+// Keys are the keys credentials for upstream servers are sealed with.
+type Keys struct {
+	// Current seals. Empty means no credential can be stored.
+	Current Secret
+	// Old opens what a replaced key sealed, until `toolrackd secrets
+	// rotate` has sealed it again.
+	Old Secret
+}
+
+// LoadKeys reads the keys and nothing else.
+func LoadKeys(rt *toolkit.Runtime) (Keys, error) {
+	current, err := loadSecret(rt, EnvSecretKey)
+	if err != nil {
+		return Keys{}, err
+	}
+	old, err := loadSecret(rt, EnvSecretKeyOld)
+	if err != nil {
+		return Keys{}, err
+	}
+	if current.Empty() && !old.Empty() {
+		return Keys{}, fmt.Errorf("config: %s is set without %s: the old key only opens, so set the key that seals too", EnvSecretKeyOld, EnvSecretKey)
+	}
+	return Keys{Current: current, Old: old}, nil
 }
 
 // Database is the part of the configuration that says where the database
@@ -167,8 +221,8 @@ func LoadDatabase(rt *toolkit.Runtime) (Database, error) {
 	return Database{URL: dbURL, MigrateURL: migrateURL}, nil
 }
 
-// parseProxies reads a comma-separated list of addresses and CIDR ranges.
-func parseProxies(list string) ([]netip.Prefix, error) {
+// parseAddresses reads the setting called name: a comma-separated list of addresses and CIDR ranges.
+func parseAddresses(name, list string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, item := range strings.Split(list, ",") {
 		item = strings.TrimSpace(item)
@@ -181,7 +235,7 @@ func parseProxies(list string) ([]netip.Prefix, error) {
 		}
 		prefix, err := netip.ParsePrefix(item)
 		if err != nil {
-			return nil, fmt.Errorf("config: %s: %q is not an address or a CIDR range such as 198.51.100.0/24", EnvTrustedProxies, item)
+			return nil, fmt.Errorf("config: %s: %q is not an address or a CIDR range such as 198.51.100.0/24", name, item)
 		}
 		out = append(out, prefix.Masked())
 	}

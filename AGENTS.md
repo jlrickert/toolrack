@@ -24,10 +24,14 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - **Never match a provider sign-in to a user by username or email.** A person from an OpenID Connect provider is the issuer and subject in `toolrack.identities`, and nothing else. Linking by a name the provider controls is an account takeover.
 - **Never believe an ID token before it is verified**: signature, issuer, audience, expiry, and the nonce toolrack sent. The state is single-use and bound to the browser that started the sign-in. Tests use the provider in `internal/auth/oidctest`; do not add an identity-provider container.
 - **Never let a sign-in failure say why.** An unknown username, a wrong password, and a disabled account get the same message and take about as long.
-- **Never show an error's text to a browser unless it is an `auth.UserError` or `*auth.PasswordError`.** Those are written for the person; everything else goes to the log and the page says "internal error".
+- **Never show an error's text to a browser unless it is an `auth.UserError`, a `*auth.PasswordError`, or a `gateway.UserError`.** Those are written for the person; everything else goes to the log and the page says "internal error".
 - **Never remove the last administrator.** Changes to the administrator grant or the disabled state go through `auth.Service`, which keeps one enabled administrator.
 - **Never use inline scripts or styles.** The Content-Security-Policy allows only files toolrackd serves. No `<script>` bodies, `<style>` elements, `style=` attributes, or `on*=` attributes, and do not loosen the policy to make one work.
-- **Treat all MCP input and all upstream tool output as hostile.**
+- **Treat all MCP input and all upstream tool output as hostile.** A tool's name, title, description, schema, result, and error are an upstream server's own text. Store them, show them as text, and pass them on; never interpret one, put one in a log line a person acts on, or show an upstream error to a browser or an agent. A definition that changes is held back until its owner accepts it (`internal/gateway`), and nothing may offer a tool around that check.
+- **Never return a connection's credential.** It is sealed with `internal/secretbox`, bound to its row, opened only to send it to the server it is for, and no method, page, API, or log line gives it back. A form never echoes one.
+- **Never let an agent change what it may do.** Adding a connection, replacing a credential, setting a tool's mode, and accepting a changed tool are a person's decisions: those routes sit behind `auth.RequireSession`, outside `/api/`. The agent endpoint (`/api/mcp`) lists and calls, and nothing more.
+- **Never show one person's connections, tools, or calls to another**, an administrator included. Every query in `internal/gateway` goes through `canUse`; admin pages show counts only.
+- **Never call an address a person typed with a plain HTTP client.** Use `netguard.Guard`'s client: it refuses private, loopback, and link-local addresses at the moment it connects, and follows no redirect.
 - **No AI attribution.** Commits and PRs never name an AI assistant as author or co-author.
 
 ## Workflow
@@ -42,10 +46,13 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | Path                    | What                                                                                          |
 | ----------------------- | --------------------------------------------------------------------------------------------- |
 | `cmd/toolrackd`         | Daemon entrypoint. A few lines that call `pkg/daemon`.                                        |
-| `cmd/toolrack`          | CLI and stdio MCP server entrypoint. A few lines that call `internal/cli`.                    |
-| `pkg/daemon`            | Assembles toolrackd: root command, `serve`, `migrate`, `user`, the `Extension` interface. Public API. |
+| `cmd/toolrack`          | CLI entrypoint, which is also what an agent runs to reach its tools over stdio. A few lines that call `internal/cli`. |
+| `pkg/daemon`            | Assembles toolrackd: root command, `serve`, `migrate`, `user`, `secrets`, the `Extension` interface. Public API. |
 | `internal/cli`          | Assembles the CLI: root command, `mcp`, `server`, `login`, `logout`, `whoami`, `update`, and the update notice. |
-| `internal/api`          | The HTTP API the CLI uses: server description, whoami, CLI sign-in; its client; capability rules. |
+| `internal/api`          | The HTTP API the CLI and agents use: server description, whoami, CLI sign-in, the agent's MCP endpoint; its client; capability rules. |
+| `internal/gateway`      | Connections to MCP servers, the catalog of their tools, each tool's mode, and the calls agents make. `mcptest` is an MCP server for tests and for trying things by hand. |
+| `internal/secretbox`    | Seals and opens stored credentials.                                                           |
+| `internal/netguard`     | The HTTP client for addresses a person supplied: refuses private addresses and redirects.     |
 | `internal/auth`         | Accounts, passwords, sessions, access tokens, CLI sign-in, OpenID Connect sign-in, and the middleware that says who a request is from. |
 | `internal/update`       | Finds, verifies, and installs releases for `toolrack update`. Holds the release public key.   |
 | `internal/boot`         | Process setup both binaries share: runtime, logger, signals.                                  |
@@ -53,7 +60,7 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | `internal/db`           | Opens the PostgreSQL pool.                                                                    |
 | `internal/migrations`   | Embedded goose migrations. The core owns schema `toolrack`.                                   |
 | `internal/server`       | HTTP handler (chi). Surfaces mount here.                                                      |
-| `internal/ui`           | Web interface: home, sign-in, account, and admin pages; embedded templates and static files.  |
+| `internal/ui`           | Web interface: home, sign-in, account, connections, and admin pages; embedded templates and static files.  |
 | `internal/testutil`     | `NewDB(t)` and `NewPool(t)`: a fresh database per test. `internal/auth/authtest` adds users.  |
 | `compose.yml`           | Development and test PostgreSQL containers, and toolrackd in containers (profile `stack`).    |
 | `.env.example`          | Template for the optional, git-ignored `.env` that compose and mise read.                     |

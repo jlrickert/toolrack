@@ -18,16 +18,11 @@ type galleryStep struct {
 	State, StateClass string
 }
 
-type galleryDiffLine struct {
-	// Class is "add", "del", or empty for a line both sides share.
-	Class, Old, New, Mark, Text string
-}
-
 type galleryData struct {
 	Rows   []galleryRow
 	Pagers []pager
 	Steps  []galleryStep
-	Diff   []galleryDiffLine
+	Diff   []diffLine
 }
 
 var gallerySample = galleryData{
@@ -70,7 +65,7 @@ var gallerySample = galleryData{
 			State:     "skipped, because step 4 failed", StateClass: "warn",
 		},
 	},
-	Diff: []galleryDiffLine{
+	Diff: []diffLine{
 		{"", "1", "1", " ", "# Changelog"},
 		{"", "2", "2", " ", ""},
 		{"del", "3", "", "-", "## Unreleased"},

@@ -6,9 +6,10 @@
 | -------------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
 | `/`            | Anyone           | The home page.                                                                                         |
 | `/login`       | Anyone           | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured.          |
-| `/account`     | Signed-in users  | Your username and role, your password, the browsers you are signed in on, and your access tokens.      |
+| `/account`     | Signed-in users  | Your username and role, your password, the browsers you are signed in on, your access tokens, and how to connect an agent. |
+| `/connections` | Signed-in users  | Your [connections](connections.md) to MCP servers, their tools, and each tool's mode.                  |
 | `/device`      | Signed-in users  | Approval of a `toolrack login` started in a terminal.                                                  |
-| `/admin`       | Administrators   | Instance status: version, start time, database readiness, migration state, and the build's extensions. |
+| `/admin`       | Administrators   | Instance status: version, start time, database readiness, migration state, totals of connections, tools, and calls, and the build's extensions. |
 | `/admin/users` | Administrators   | The user accounts, and the form that creates one.                                                      |
 
 [Users and sign-in](users.md) covers accounts, the first administrator, and passwords.

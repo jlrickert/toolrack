@@ -147,6 +147,7 @@ select {
 input[type="text"],
 input[type="password"],
 input[type="search"],
+input[type="url"],
 select {
   width: 100%;
   padding: var(--s2) var(--s2);
@@ -157,7 +158,8 @@ select {
 
 input[type="text"],
 input[type="password"],
-input[type="search"] {
+input[type="search"],
+input[type="url"] {
   font-family: var(--mono);
 }
 

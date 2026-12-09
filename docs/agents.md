@@ -1,0 +1,69 @@
+# Connecting an agent
+
+An agent reaches your tools through toolrack. It sees the tools you set to direct under [Connections](connections.md), from all your connections at once, and nothing else. Each tool is named after its connection: the tool `search` of the connection `notes` is `notes__search`.
+
+There are two ways to connect. Both act as you.
+
+## Over HTTP
+
+For an agent that connects to MCP servers by address. Give it:
+
+- the address `https://mcp.example.com/api/mcp`, with your server's address in place of the example;
+- an [access token](users.md#access-tokens), sent as a bearer token.
+
+Create the token on your **Account** page, which also shows the address for your server. Many agents take both in a configuration like this:
+
+```json
+{
+  "mcpServers": {
+    "toolrack": {
+      "type": "http",
+      "url": "https://mcp.example.com/api/mcp",
+      "headers": { "Authorization": "Bearer ${TOOLRACK_TOKEN}" }
+    }
+  }
+}
+```
+
+Keep the token out of files you share. Most agents can read it from an environment variable, as above.
+
+## As a program
+
+For an agent that starts MCP servers as programs and talks to them over standard input and output.
+
+1. Install the `toolrack` command: see [Installing and updating](installing.md).
+2. Sign in once: `toolrack login --server https://mcp.example.com`.
+3. Have the agent run `toolrack mcp`.
+
+```json
+{
+  "mcpServers": {
+    "toolrack": {
+      "command": "toolrack",
+      "args": ["mcp"],
+      "env": { "TOOLRACK_SERVER": "https://mcp.example.com" }
+    }
+  }
+}
+```
+
+`toolrack mcp` passes each message to the server and returns the answer. It keeps no tools of its own. To use a token without signing in, set `TOOLRACK_TOKEN`.
+
+## What an agent can and cannot do
+
+An agent can list and call your direct tools.
+
+An agent cannot add a connection, read or replace a credential, change a tool's mode, or accept a changed tool. Those need you, signed in with a browser. An access token is refused on every one of those pages, whoever it belongs to.
+
+Changes take effect on the agent's next request. A tool you hide is gone from the next list, and a call to it is refused. Revoke the access token and the agent is refused at once.
+
+## When something does not work
+
+| What the agent reports                                | What to do                                                                 |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- |
+| No tools                                              | Set the tools you want to **direct** on the connection's page.              |
+| A tool it used before is gone                         | The server changed the tool, or stopped offering it. Open the connection's page. |
+| `toolrack is not signed in`                           | Run `toolrack login`, or create a new access token.                         |
+| `does not offer "gateway"`                            | The server is older than this feature. Upgrade `toolrackd`.                 |
+| `toolrack could not reach this tool's server`         | The connection's server is down or its credential stopped working. Press **List tools again** to see which. |
+| `This tool's server did not answer in time`           | The call took longer than 50 seconds. It may still have run.                |

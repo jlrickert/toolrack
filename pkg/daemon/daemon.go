@@ -30,7 +30,9 @@ import (
 	"github.com/jlrickert/toolrack/internal/boot"
 	"github.com/jlrickert/toolrack/internal/config"
 	"github.com/jlrickert/toolrack/internal/db"
+	"github.com/jlrickert/toolrack/internal/gateway"
 	"github.com/jlrickert/toolrack/internal/migrations"
+	"github.com/jlrickert/toolrack/internal/netguard"
 	"github.com/jlrickert/toolrack/internal/server"
 	"github.com/jlrickert/toolrack/internal/ui"
 )
@@ -97,7 +99,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, exts ...Extension) *cobra.C
 	root.SetOut(streams.Out)
 	root.SetErr(streams.Err)
 
-	root.AddCommand(serveCmd(rt, version, exts), migrateCmd(rt, exts), userCmd(rt), boot.VersionCmd("toolrackd", version))
+	root.AddCommand(serveCmd(rt, version, exts), migrateCmd(rt, exts), userCmd(rt), secretsCmd(rt), boot.VersionCmd("toolrackd", version))
 	for _, ext := range exts {
 		root.AddCommand(ext.Commands(rt)...)
 	}
@@ -217,6 +219,20 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 					config.EnvTrustedProxies + " to the proxy's address")
 			}
 
+			box, err := newBox(cfg.Keys)
+			if err != nil {
+				return err
+			}
+			if !box.HasKey() {
+				log.Warn("connections cannot store credentials: set " + config.EnvSecretKey + " (or its _FILE form) to 32 random bytes in base64")
+			}
+			tools := gateway.New(pool, gateway.Options{
+				Box: box, Guard: netguard.Guard{Allow: cfg.UpstreamAllow},
+				Logger: log, Clock: rt.Clock(), Version: version,
+			})
+			// Deferred after the pool, so it runs before the pool closes.
+			defer tools.Close()
+
 			mounts := make([]func(chi.Router), 0, len(exts)+2)
 			names := make([]string, 0, len(exts))
 			admin := &adminRegistry{}
@@ -263,7 +279,8 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				Retired:      caps.retired,
 			})
 			account := api.MountAccount(api.AccountOptions{Auth: accounts, BaseURL: cfg.BaseURL, Logger: log})
-			mounts = append([]func(chi.Router){describe, account, ui.Mount(ui.Options{
+			agents := api.MountGateway(api.GatewayOptions{Gateway: tools, Version: version, Logger: log})
+			mounts = append([]func(chi.Router){describe, account, agents, ui.Mount(ui.Options{
 				Version:      version,
 				Extensions:   names,
 				Capabilities: caps.offered,
@@ -278,6 +295,8 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				Logger:    log,
 				Clock:     rt.Clock(),
 				Gallery:   cfg.DevGallery,
+				Gateway:   tools,
+				BaseURL:   cfg.BaseURL,
 			})}, mounts...)
 
 			srv := &http.Server{

@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/gateway"
 )
 
 // maxFormBytes bounds a posted form.
@@ -31,6 +32,18 @@ var notices = map[string]string{
 	"token-revoked":  "The access token was revoked.",
 	"cli-approved":   "The CLI is signed in. You can close this page.",
 	"cli-denied":     "The sign-in was denied. The CLI was not signed in.",
+
+	"connection-added":   "The connection was added. Its tools are hidden until you turn them on.",
+	"connection-removed": "The connection was removed.",
+	"refreshed":          "The tools were listed again.",
+	"credential-saved":   "The credential was replaced.",
+	"modes-saved":        "The modes were saved.",
+	"tool-accepted":      "The tool's new definition was accepted. Agents can call it again.",
+}
+
+// warnings are notices for a change that did not go all the way.
+var warnings = map[string]string{
+	"modes-stale": "Some tools changed while you were looking and were left as they were. Read them again.",
 }
 
 // accountTemplates holds the pages that exist only with sign-in.
@@ -95,6 +108,10 @@ func userText(err error) string {
 	var pe *auth.PasswordError
 	if errors.As(err, &pe) {
 		return pe.Error()
+	}
+	var ge gateway.UserError
+	if errors.As(err, &ge) {
+		return ge.Error()
 	}
 	return ""
 }
@@ -251,6 +268,9 @@ type accountData struct {
 	Lifetimes []lifetime
 	// NewToken is a token made by this request, shown this once.
 	NewToken string
+	// AgentAddress is where an agent reaches this person's tools, or empty
+	// when the server has no gateway.
+	AgentAddress string
 }
 
 func (h *handler) serveAccount(w http.ResponseWriter, r *http.Request) {
@@ -276,6 +296,9 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		return
 	}
 	data := accountData{Lifetimes: lifetimes, NewToken: newToken, Tokens: tokenRows(tokens)}
+	if h.opts.Gateway != nil {
+		data.AgentAddress = h.agentAddress(r)
+	}
 	for _, s := range sessions {
 		data.Sessions = append(data.Sessions, sessionRow{
 			CreatedAt: s.CreatedAt.UTC().Format(timeLayout),

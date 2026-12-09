@@ -12,6 +12,12 @@ TOOLRACK_BOOTSTRAP_ADMIN_USER = "admin"
 TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD = "toolrack-dev-admin"
 # The page of interface components, at /admin/components.
 TOOLRACK_DEV_GALLERY = "1"
+# The key that seals the credentials of connections. This one is public: it
+# is for a development database only.
+TOOLRACK_SECRET_KEY = "dG9vbHJhY2sgZGV2ZWxvcG1lbnQga2V5OiBwdWJsaWM="
+# Lets a connection reach an MCP server on this machine, such as the test
+# server (`mise run mcptest`).
+TOOLRACK_UPSTREAM_ALLOW = "127.0.0.1"
 
 # Optional overrides from a git-ignored .env (see .env.example). Loaded last, so it wins.
 [[env]]
@@ -53,6 +59,10 @@ run = [
   "go run ./cmd/toolrackd migrate up",
   "go run ./cmd/toolrackd serve",
 ]
+
+[tasks.mcptest]
+description = "Run the test MCP server on 127.0.0.1:9090, to add as a connection"
+run = "go run ./internal/gateway/mcptest/cmd/mcptest -addr 127.0.0.1:9090"
 
 [tasks."db:up"]
 description = "Start the development database"

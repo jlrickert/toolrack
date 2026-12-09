@@ -36,21 +36,7 @@ func lastPage(total, perPage int) int {
 // newPager describes page of a list at path. query holds the list's filter;
 // its empty values are left out of the addresses.
 func newPager(path string, query url.Values, page, perPage, total int) pager {
-	address := func(n int) string {
-		q := url.Values{}
-		for name, values := range query {
-			if len(values) > 0 && values[0] != "" {
-				q.Set(name, values[0])
-			}
-		}
-		if n > 1 {
-			q.Set("page", strconv.Itoa(n))
-		}
-		if len(q) == 0 {
-			return path
-		}
-		return path + "?" + q.Encode()
-	}
+	address := func(n int) string { return pageURL(path, query, n) }
 	p := pager{Total: total}
 	if total == 0 {
 		return p
@@ -64,4 +50,22 @@ func newPager(path string, query url.Values, page, perPage, total int) pager {
 		p.Next = address(page + 1)
 	}
 	return p
+}
+
+// pageURL is the address of page n of a list at path. query holds the
+// list's filter; its empty values are left out.
+func pageURL(path string, query url.Values, n int) string {
+	q := url.Values{}
+	for name, values := range query {
+		if len(values) > 0 && values[0] != "" {
+			q.Set(name, values[0])
+		}
+	}
+	if n > 1 {
+		q.Set("page", strconv.Itoa(n))
+	}
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
 }
