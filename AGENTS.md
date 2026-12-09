@@ -9,14 +9,19 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - **Never import `internal/` types into a `pkg/` signature.** A downstream build cannot name them.
 - **Never commit private deployment details.** That means internal hostnames, IP ranges, ports, identity-provider realm names, or home paths. Run `mise run lint:leak`.
 - **Don't reveal that private things exist.** Don't name, hint at, or describe anyone's private hosts, deployments, repositories, or other private systems, even as placeholders. A placeholder derived from a real name is still a leak. Use neutral examples (`mcp.example.com`, `db.example.internal`). Keep private leak patterns outside the repo, in `~/.config/leak-check/patterns`.
-- **Never commit real keys or credentials, including in tests.** Tests generate keys at runtime. The database credentials in `compose.yml`, `mise.toml`, and CI are throwaway values for local containers. Never commit `.env`; `.env.example` holds only commented-out defaults and neutral example values.
+- **Never commit real keys or credentials, including in tests.** Tests generate keys at runtime. The database credentials and the first administrator's temporary password in `compose.yml`, `mise.toml`, and CI are throwaway values for local containers. Never commit `.env`; `.env.example` holds only commented-out defaults and neutral example values.
 - **Never edit a shipped migration.** Add a new one in `internal/migrations/sql/`.
 - **Never interpolate values into SQL.** Use protocol placeholders (`$1`). An identifier that cannot be a placeholder must be a constant or validated against a strict pattern first.
 - **Never change what a released capability name means.** The CLI and a server agree through capability names, not versions, so one CLI works with every server. Changed behavior gets a new name; a dropped one is listed as retired. The rules are in the `internal/api` package comment.
 - **Never add a version check between the CLI and a server**, and never add a CLI command that only works against one build of the server. A command that needs a server feature calls `api.Client.Require` with its capability.
 - **Never commit the release signing key.** Only its public half, `internal/update/release.pub`, is tracked. Replacing that key stops every released `toolrack` from updating itself.
 - **Never return secret plaintext** from any API, MCP tool, log line, or error.
-- **Never put anything sensitive on a web page yet.** The web interface has no sign-in. Until it does, a page may show only what is safe for anyone who can reach the listen address, and it must not change state.
+- **Never serve an admin page without `auth.RequireAdmin`.** Everything under `/admin` is for administrators, extension pages included. A page for any signed-in user sits behind `auth.RequireUser`. Only the home page, sign-in, the health endpoints, `/api/v1/server`, and `/static` answer anyone.
+- **Never change state on a GET.** A change is a POST from a form that carries the session's CSRF token (the hidden `csrf` field; htmx sends the `X-CSRF-Token` header by itself). Do not exempt a route from the token or from the cross-origin check.
+- **Never store a secret a client presents.** A session cookie is stored only as its SHA-256, and a password only as an Argon2id hash. Nothing reads either back.
+- **Never let a sign-in failure say why.** An unknown username, a wrong password, and a disabled account get the same message and take about as long.
+- **Never show an error's text to a browser unless it is an `auth.UserError` or `*auth.PasswordError`.** Those are written for the person; everything else goes to the log and the page says "internal error".
+- **Never remove the last administrator.** Changes to the administrator grant or the disabled state go through `auth.Service`, which keeps one enabled administrator.
 - **Never use inline scripts or styles.** The Content-Security-Policy allows only files toolrackd serves. No `<script>` bodies, `<style>` elements, `style=` attributes, or `on*=` attributes, and do not loosen the policy to make one work.
 - **Treat all MCP input and all upstream tool output as hostile.**
 - **No AI attribution.** Commits and PRs never name an AI assistant as author or co-author.
@@ -34,17 +39,18 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | ----------------------- | --------------------------------------------------------------------------------------------- |
 | `cmd/toolrackd`         | Daemon entrypoint. A few lines that call `pkg/daemon`.                                        |
 | `cmd/toolrack`          | CLI and stdio MCP server entrypoint. A few lines that call `internal/cli`.                    |
-| `pkg/daemon`            | Assembles toolrackd: root command, `serve`, `migrate`, the `Extension` interface. Public API. |
+| `pkg/daemon`            | Assembles toolrackd: root command, `serve`, `migrate`, `user`, the `Extension` interface. Public API. |
 | `internal/cli`          | Assembles the CLI: root command, `mcp`, `server`, `update`, and the update notice.            |
 | `internal/api`          | The server description at `/api/v1/server`, its client, and the capability rules.             |
+| `internal/auth`         | Accounts, passwords, browser sessions, and the middleware that says who a request is from.    |
 | `internal/update`       | Finds, verifies, and installs releases for `toolrack update`. Holds the release public key.   |
 | `internal/boot`         | Process setup both binaries share: runtime, logger, signals.                                  |
 | `internal/config`       | Environment configuration (`TOOLRACK_*`).                                                     |
 | `internal/db`           | Opens the PostgreSQL pool.                                                                    |
 | `internal/migrations`   | Embedded goose migrations. The core owns schema `toolrack`.                                   |
 | `internal/server`       | HTTP handler (chi). Surfaces mount here.                                                      |
-| `internal/ui`           | Web interface: home page, admin pages, embedded templates and static files.                   |
-| `internal/testutil`     | `NewDB(t)` and `NewPool(t)`: a fresh database per test.                                       |
+| `internal/ui`           | Web interface: home, sign-in, account, and admin pages; embedded templates and static files.  |
+| `internal/testutil`     | `NewDB(t)` and `NewPool(t)`: a fresh database per test. `internal/auth/authtest` adds users.  |
 | `compose.yml`           | Development and test PostgreSQL containers, and toolrackd in containers (profile `stack`).    |
 | `.env.example`          | Template for the optional, git-ignored `.env` that compose and mise read.                     |
 | `docs`                  | User-facing documentation only.                                                               |

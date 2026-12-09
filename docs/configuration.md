@@ -7,10 +7,15 @@
 | `TOOLRACK_DATABASE_URL`         | none, required   | PostgreSQL connection the daemon serves from.                         |
 | `TOOLRACK_MIGRATE_DATABASE_URL` | the database URL | PostgreSQL connection used only by `toolrackd migrate`.               |
 | `TOOLRACK_LISTEN`               | `127.0.0.1:8080` | Address the HTTP server binds. `toolrackd serve --addr` overrides it. |
+| `TOOLRACK_BASE_URL`             | none             | Public address, such as `https://mcp.example.com`. See [Users](users.md#behind-a-reverse-proxy). |
+| `TOOLRACK_BOOTSTRAP_ADMIN_USER` | none             | Username of the first administrator. Used only while no user exists.  |
+| `TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD` | none         | Temporary password of the first administrator. Also has a `_FILE` form. |
 | `TOOLRACK_LOG_FORMAT`           | text             | Set to `json` for JSON log lines.                                     |
 | `TOOLRACK_LOG_LEVEL`            | info             | Least severe level to log: `debug`, `info`, `warn`, or `error`.       |
 
-`toolrackd` speaks plain HTTP. Put a reverse proxy in front of it to terminate TLS.
+`toolrackd` speaks plain HTTP. Put a reverse proxy in front of it to terminate TLS, and set `TOOLRACK_BASE_URL` to the address the proxy serves.
+
+The two bootstrap settings create the first account on a new install. [Users and sign-in](users.md#the-first-administrator) explains them.
 
 The `toolrack` command-line tool reads these:
 
@@ -76,7 +81,9 @@ mise run stack:logs    # follow toolrackd's logs
 mise run stack:down    # stop the containers; the database volume is kept
 ```
 
-toolrackd then answers on `http://127.0.0.1:8080`. This setup is meant for trying toolrack out and for development. Its default database password is a fixed development value.
+toolrackd then answers on `http://127.0.0.1:8080`. On a new database, sign in as `admin` with the password `toolrack-dev-admin`; you are asked to choose your own straight away. `mise run dev` uses the same pair.
+
+This setup is meant for trying toolrack out and for development. Its default database password and first administrator password are fixed development values.
 
 To change the defaults, copy `.env.example` to `.env` and edit it. Compose reads that file for the port numbers and the database password, and passes every `TOOLRACK_*` variable in it to toolrackd. The stack sets the listen address and the database URLs itself, so those are ignored. Keep `.env` out of version control; the repository's `.gitignore` already excludes it.
 
@@ -89,4 +96,4 @@ To change the defaults, copy `.env.example` to `.env` and edit it. Compose reads
 
 ## Server description
 
-`GET /api/v1/server` returns the server's version, its extensions, and the capabilities it offers, as JSON. `toolrack server info` prints it. It needs no sign-in and holds nothing the status page does not show. See [which versions work together](installing.md#which-versions-work-together).
+`GET /api/v1/server` returns the server's version, its extensions, and the capabilities it offers, as JSON. `toolrack server info` prints it. It needs no sign-in and says nothing about the instance's users or data. See [which versions work together](installing.md#which-versions-work-together).
