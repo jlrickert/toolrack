@@ -1,0 +1,7 @@
+{{define "content"}}
+<p class="crumbs">admin</p>
+<h1>Status</h1>
+<div id="status" hx-get="/admin/status" hx-trigger="every 5s" hx-swap="innerHTML">
+{{template "status" .Data}}
+</div>
+{{end}}

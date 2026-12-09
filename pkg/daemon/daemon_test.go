@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html/template"
 	"io/fs"
 	"net/http"
 	"testing"
@@ -39,7 +40,16 @@ DROP SCHEMA fake_ext CASCADE;
 
 func (e *fakeExt) Init(_ context.Context, env daemon.Env) error {
 	e.env = &env
-	return nil
+	if env.Admin == nil {
+		return nil
+	}
+	return env.Admin.AddPage(daemon.AdminPage{
+		Path:  "things",
+		Title: "Fake things",
+		Body: func(*http.Request) (template.HTML, error) {
+			return "<p>fake page body</p>", nil
+		},
+	})
 }
 
 func (e *fakeExt) Routes(r chi.Router) {
@@ -114,4 +124,10 @@ func TestServeAndMigrateNeedADatabaseURL(t *testing.T) {
 		err := root.Execute()
 		require.ErrorContains(t, err, "TOOLRACK_DATABASE_URL", args)
 	}
+}
+
+func TestAdminAddPageNeedsARunningInit(t *testing.T) {
+	var none *daemon.Admin
+	err := none.AddPage(daemon.AdminPage{Title: "Page", Body: func(*http.Request) (template.HTML, error) { return "", nil }})
+	require.Error(t, err)
 }

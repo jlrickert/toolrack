@@ -1,0 +1,78 @@
+{{define "status"}}
+<dl class="tiles">
+  <div class="tile">
+    <dt>Database</dt>
+    <dd>{{if .DBReady}}<span class="state ok">ready</span>{{else}}<span class="state err">not ready</span>{{end}}</dd>
+  </div>
+  <div class="tile">
+    <dt>Schema</dt>
+    <dd>
+      {{- if not .SetsKnown}}<span class="state">unknown</span>
+      {{- else if .Pending}}<span class="state warn">{{.Pending}} pending</span>
+      {{- else}}<span class="state ok">current</span>{{end -}}
+    </dd>
+  </div>
+  <div class="tile">
+    <dt>Extensions</dt>
+    <dd>{{len .Extensions}}</dd>
+  </div>
+  <div class="tile">
+    <dt>Uptime</dt>
+    <dd>{{.Uptime}}</dd>
+  </div>
+</dl>
+
+<div class="panels">
+  <section class="panel">
+    <h2>Instance</h2>
+    <table class="data">
+      <tbody>
+        <tr><th scope="row">Version</th><td>{{.Version}}</td></tr>
+        <tr><th scope="row">Started</th><td>{{.Started}}</td></tr>
+        <tr><th scope="row">Go</th><td>{{.GoVersion}}</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Migrations</h2>
+    {{- if .SetsKnown}}
+    <table class="data">
+      <thead>
+        <tr><th scope="col">Set</th><th scope="col" class="num">Version</th><th scope="col" class="num">Pending</th></tr>
+      </thead>
+      <tbody>
+        {{- range .Sets}}
+        <tr><td>{{.Name}}</td><td class="num">{{.Version}}</td><td class="num">{{.Pending}}</td></tr>
+        {{- end}}
+      </tbody>
+    </table>
+    {{- else}}
+    <p>The migration state could not be read. The cause is in the toolrackd log.</p>
+    {{- end}}
+  </section>
+
+  <section class="panel">
+    <h2>Extensions</h2>
+    {{- if .Extensions}}
+    <table class="data">
+      <thead>
+        <tr><th scope="col">Name</th><th scope="col">Pages</th></tr>
+      </thead>
+      <tbody>
+        {{- range .Extensions}}
+        <tr>
+          <td>{{.Name}}</td>
+          <td>{{range $i, $p := .Pages}}{{if $i}}, {{end}}<a href="{{$p.URL}}">{{$p.Title}}</a>{{else}}none{{end}}</td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+    {{- else}}
+    <p>This build has no extensions.</p>
+    {{- end}}
+  </section>
+</div>
+
+<p class="checked">checked {{.Checked}} · refreshes every 5 s</p>
+{{end}}

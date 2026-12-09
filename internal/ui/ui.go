@@ -1,0 +1,386 @@
+// Package ui serves toolrackd's web interface: a home page at /, the admin
+// pages under /admin, and the static files under /static.
+//
+// Pages are server-rendered html/template files, embedded in the binary.
+// htmx refreshes parts of a page; there is no build step. Every script and
+// stylesheet is a file under /static, because the Content-Security-Policy
+// toolrackd sends allows nothing inline.
+//
+// Nothing here checks who is asking yet. Until toolrackd has sign-in, an
+// admin page may show only what is safe for anyone who can reach the listen
+// address.
+package ui
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jlrickert/cli-toolkit/clock"
+
+	"github.com/jlrickert/toolrack/internal/migrations"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static
+var staticFS embed.FS
+
+// checkTimeout bounds the database checks behind one status render.
+const checkTimeout = 2 * time.Second
+
+// checkLifetime is how long a status check's result is reused. The status
+// page needs no sign-in and every open tab polls it, so requests share one
+// check instead of each reaching the database.
+const checkLifetime = 2 * time.Second
+
+// timeLayout is how the status page prints a moment.
+const timeLayout = "2006-01-02 15:04:05 UTC"
+
+// Theme is a color scheme the theme menu offers. Each has a matching
+// [data-theme] block in static/app.css.
+type Theme struct{ ID, Name string }
+
+// Themes lists the color schemes, the default first.
+var Themes = []Theme{
+	{"kanagawa-wave", "Kanagawa Wave"},
+	{"kanagawa-dragon", "Kanagawa Dragon"},
+	{"kanagawa-lotus", "Kanagawa Lotus"},
+	{"gruvbox-dark", "Gruvbox Dark"},
+	{"tokyo-night", "Tokyo Night"},
+}
+
+// Page is an admin page contributed by an extension.
+type Page struct {
+	// Extension is the name of the extension that owns the page.
+	Extension string
+	// Path is the page's address below /admin/ext/<Extension>. Empty means
+	// that address itself.
+	Path string
+	// Title is the navigation label and the page heading.
+	Title string
+	// Body returns the page's content, which is placed inside the admin layout.
+	Body func(r *http.Request) (template.HTML, error)
+}
+
+var pagePath = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// ValidPagePath reports whether path can be a Page's Path: empty, or
+// lower-case letters and digits in groups joined by single hyphens.
+func ValidPagePath(path string) bool { return path == "" || pagePath.MatchString(path) }
+
+// URL returns the page's address.
+func (p Page) URL() string {
+	u := "/admin/ext/" + p.Extension
+	if p.Path != "" {
+		u += "/" + p.Path
+	}
+	return u
+}
+
+// Options configures the interface.
+type Options struct {
+	// Version is toolrackd's version string.
+	Version string
+	// Extensions names the build's extensions, in registration order.
+	Extensions []string
+	// Pages are the extensions' admin pages. The caller has validated them.
+	Pages []Page
+	// Ready reports whether the database answers. Nil means always ready.
+	Ready func(ctx context.Context) error
+	// Migrations reports each migration set's state. Nil means unknown.
+	Migrations func(ctx context.Context) ([]migrations.SetStatus, error)
+	// Logger receives render and check failures. Nil discards them.
+	Logger *slog.Logger
+	// Clock tells the time. Nil means the system clock.
+	Clock clock.Clock
+}
+
+// navGroup is a titled list of links in the admin sidebar.
+type navGroup struct {
+	Title string
+	Items []navItem
+}
+
+type navItem struct{ Title, URL string }
+
+// view is what every template renders from.
+type view struct {
+	Title        string
+	Version      string
+	DefaultTheme string
+	Themes       []Theme
+	// Nav is the admin sidebar. Empty outside /admin.
+	Nav []navGroup
+	// Active is the URL of the current sidebar entry.
+	Active string
+	// Crumb, Body: an extension page's breadcrumb and content.
+	Crumb string
+	Body  template.HTML
+	// Data is page-specific.
+	Data any
+}
+
+// extension is one row of the status page's extension table.
+type extension struct {
+	Name  string
+	Pages []Page
+}
+
+// status is the status page's data.
+type status struct {
+	Version   string
+	GoVersion string
+	Started   string
+	Uptime    string
+	Checked   string
+	DBReady   bool
+	// SetsKnown is false when the migration state could not be read.
+	SetsKnown  bool
+	Sets       []migrations.SetStatus
+	Pending    int
+	Extensions []extension
+}
+
+// checks is the outcome of one round of database checks.
+type checks struct {
+	at        time.Time
+	dbReady   bool
+	setsKnown bool
+	sets      []migrations.SetStatus
+	pending   int
+}
+
+type handler struct {
+	opts    Options
+	log     *slog.Logger
+	clock   clock.Clock
+	started time.Time
+	// etags maps a static file's path below /static/ to its entity tag.
+	etags map[string]string
+
+	// mu guards last, and serializes the checks so concurrent requests
+	// wait for one result instead of each running their own.
+	mu      sync.Mutex
+	checked bool
+	last    checks
+	nav     []navGroup
+	exts    []extension
+
+	home, admin, page, fragment *template.Template
+}
+
+// Mount returns a function that registers the interface's routes.
+func Mount(opts Options) func(chi.Router) {
+	h := &handler{opts: opts, log: opts.Logger, clock: clock.OrDefault(opts.Clock)}
+	if h.log == nil {
+		h.log = slog.New(slog.DiscardHandler)
+	}
+	h.started = h.clock.Now()
+
+	parse := func(files ...string) *template.Template {
+		return template.Must(template.ParseFS(templateFS, files...))
+	}
+	h.home = parse("templates/layout.html", "templates/home.html")
+	h.admin = parse("templates/layout.html", "templates/status.html", "templates/admin.html")
+	h.page = parse("templates/layout.html", "templates/page.html")
+	h.fragment = parse("templates/status.html")
+
+	h.nav = []navGroup{{Title: "Instance", Items: []navItem{{Title: "Status", URL: "/admin"}}}}
+	for _, name := range opts.Extensions {
+		ext := extension{Name: name}
+		for _, p := range opts.Pages {
+			if p.Extension == name {
+				ext.Pages = append(ext.Pages, p)
+			}
+		}
+		h.exts = append(h.exts, ext)
+		if len(ext.Pages) == 0 {
+			continue
+		}
+		group := navGroup{Title: name}
+		for _, p := range ext.Pages {
+			group.Items = append(group.Items, navItem{Title: p.Title, URL: p.URL()})
+		}
+		h.nav = append(h.nav, group)
+	}
+
+	static, err := fs.Sub(staticFS, "static")
+	if err != nil {
+		// The directory is embedded at build time; this cannot fail.
+		panic(err)
+	}
+	files := http.StripPrefix("/static/", http.FileServerFS(static))
+	h.etags = staticETags(static)
+
+	return func(r chi.Router) {
+		r.Get("/", h.serveHome)
+		r.Get("/admin", h.serveAdmin)
+		r.Get("/admin/status", h.serveStatus)
+		for _, p := range opts.Pages {
+			r.Get(p.URL(), h.servePage(p))
+		}
+		r.Get("/static/*", func(w http.ResponseWriter, req *http.Request) {
+			// Files only: no directory listings.
+			if strings.HasSuffix(req.URL.Path, "/") {
+				http.NotFound(w, req)
+				return
+			}
+			// The browser revalidates on every use, and the entity tag
+			// turns an unchanged file into a 304 with no body. Embedded
+			// files carry no modification time to compare instead.
+			w.Header().Set("Cache-Control", "no-cache")
+			if tag, ok := h.etags[strings.TrimPrefix(req.URL.Path, "/static/")]; ok {
+				w.Header().Set("ETag", tag)
+			}
+			files.ServeHTTP(w, req)
+		})
+	}
+}
+
+// staticETags returns an entity tag for every embedded static file, keyed by
+// its path. A tag is derived from the file's content, so it changes exactly
+// when the file does.
+func staticETags(static fs.FS) map[string]string {
+	tags := map[string]string{}
+	err := fs.WalkDir(static, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(static, path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(data)
+		tags[path] = `"` + hex.EncodeToString(sum[:16]) + `"`
+		return nil
+	})
+	if err != nil {
+		// The files are embedded at build time; this cannot fail.
+		panic(err)
+	}
+	return tags
+}
+
+func (h *handler) view(title string) view {
+	return view{Title: title, Version: h.opts.Version, DefaultTheme: Themes[0].ID, Themes: Themes}
+}
+
+func (h *handler) adminView(title, active string) view {
+	v := h.view(title)
+	v.Nav, v.Active = h.nav, active
+	return v
+}
+
+func (h *handler) serveHome(w http.ResponseWriter, _ *http.Request) {
+	h.render(w, h.home, "layout", h.view("Home"))
+}
+
+func (h *handler) serveAdmin(w http.ResponseWriter, r *http.Request) {
+	v := h.adminView("Status", "/admin")
+	v.Data = h.status(r.Context())
+	h.render(w, h.admin, "layout", v)
+}
+
+func (h *handler) serveStatus(w http.ResponseWriter, r *http.Request) {
+	h.render(w, h.fragment, "status", h.status(r.Context()))
+}
+
+func (h *handler) servePage(p Page) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := p.Body(r)
+		if err != nil {
+			// The cause stays in the log.
+			h.log.Error("admin page failed", "extension", p.Extension, "page", p.URL(), "error", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		v := h.adminView(p.Title, p.URL())
+		v.Crumb, v.Body = p.Extension, body
+		h.render(w, h.page, "layout", v)
+	}
+}
+
+// status gathers the status page's data. A failed check is logged and shown
+// as a state; its cause is never sent to the browser.
+func (h *handler) status(ctx context.Context) status {
+	c := h.check(ctx)
+	return status{
+		Version:    h.opts.Version,
+		GoVersion:  runtime.Version(),
+		Started:    h.started.UTC().Format(timeLayout),
+		Uptime:     c.at.Sub(h.started).Truncate(time.Second).String(),
+		Checked:    c.at.UTC().Format(timeLayout),
+		DBReady:    c.dbReady,
+		SetsKnown:  c.setsKnown,
+		Sets:       c.sets,
+		Pending:    c.pending,
+		Extensions: h.exts,
+	}
+}
+
+// check returns the database checks' result, running them only when the
+// last result is older than checkLifetime.
+func (h *handler) check(ctx context.Context) checks {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	now := h.clock.Now()
+	if h.checked && now.Sub(h.last.at) < checkLifetime {
+		return h.last
+	}
+
+	// Other requests reuse this result, so it must not fail just because
+	// the request that started it went away.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkTimeout)
+	defer cancel()
+
+	c := checks{at: now, dbReady: true}
+	if h.opts.Ready != nil {
+		if err := h.opts.Ready(ctx); err != nil {
+			h.log.Warn("status: readiness check failed", "error", err)
+			c.dbReady = false
+		}
+	}
+	if h.opts.Migrations != nil && c.dbReady {
+		sets, err := h.opts.Migrations(ctx)
+		if err != nil {
+			h.log.Warn("status: reading the migration state failed", "error", err)
+		} else {
+			c.setsKnown, c.sets = true, sets
+			for _, s := range sets {
+				c.pending += s.Pending
+			}
+		}
+	}
+	h.checked, h.last = true, c
+	return c
+}
+
+// render executes a template into a buffer first, so a failure produces a
+// clean 500 and never half a page.
+func (h *handler) render(w http.ResponseWriter, t *template.Template, name string, data any) {
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, name, data); err != nil {
+		h.log.Error("render failed", "template", name, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Pages show live state.
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(buf.Bytes())
+}
