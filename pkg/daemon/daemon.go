@@ -277,6 +277,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				OIDCLabel: cfg.OIDC.Label,
 				Logger:    log,
 				Clock:     rt.Clock(),
+				Gallery:   cfg.DevGallery,
 			})}, mounts...)
 
 			srv := &http.Server{

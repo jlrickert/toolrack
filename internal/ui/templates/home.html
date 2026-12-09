@@ -1,13 +1,21 @@
 {{define "content"}}
-<main class="home">
-  <h1><span class="mark" aria-hidden="true">≋</span> toolrack</h1>
-  <p class="lede">A multi-user gateway for MCP servers. It decides which tools each agent sees, and whether a call runs directly or is recorded into a draft that a person reviews and applies.</p>
+<main class="solo wide">
+  <h1>toolrack</h1>
+  <p class="lede">A multi-user gateway for MCP servers. It decides which tools each agent sees, and how each call runs.</p>
+  <section class="unit direct">
+    <div class="unit-label"><h2>Direct</h2></div>
+    <div class="unit-body"><p>The call runs at once. For reading, and for work that is safe to do again.</p></div>
+  </section>
+  <section class="unit draft">
+    <div class="unit-label"><h2>Draft</h2></div>
+    <div class="unit-body"><p>The call is recorded into a draft. A person reads the draft and applies it.</p></div>
+  </section>
   <p class="actions">
     {{- if and .User .User.Admin}}<a class="button" href="/admin">Open admin</a>
     {{- else if .User}}<a class="button" href="/account">Your account</a>
     {{- else if .CanSignIn}}<a class="button" href="/login">Sign in</a>
     {{- else}}<a class="button" href="/admin">Open admin</a>{{end -}}
   </p>
-  <p class="meta">toolrackd {{.Version}}</p>
+  <p class="hint">toolrackd {{.Version}}</p>
 </main>
 {{end}}

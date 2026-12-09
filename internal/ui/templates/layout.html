@@ -1,60 +1,72 @@
 {{define "layout"}}<!doctype html>
-<html lang="en" data-theme="{{.DefaultTheme}}">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"selfRequestsOnly":true}'>
-<title>{{.Title}} · toolrack</title>
+<title>{{.Title}} - toolrack</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/static/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css">
-<script src="/static/theme.js"></script>
+<script src="/static/scheme.js"></script>
+<script src="/static/dialog.js" defer></script>
 <script src="/static/vendor/htmx.min.js" defer></script>
 </head>
 <body{{if .CSRF}} hx-headers='{"X-CSRF-Token":"{{.CSRF}}"}'{{end}}>
-<header class="top">
-  <a class="brand" href="/"><span class="mark" aria-hidden="true">≋</span>toolrack</a>
-  <span class="version">{{.Version}}</span>
-  <nav class="topnav" aria-label="Sections">
-    {{- if and .User .User.Admin}}
-    <a href="/admin"{{if .Nav}} aria-current="true"{{end}}>Admin</a>
-    {{- end}}
-  </nav>
-  <label class="theme" hidden>theme
-    <select id="theme">
-      {{- range .Themes}}
-      <option value="{{.ID}}">{{.Name}}</option>
-      {{- end}}
-    </select>
-  </label>
-  <div class="who">
-    {{- if .User}}
-    <a href="/account">{{.User.Name}}</a>
-    <form method="post" action="/logout">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="link">Sign out</button>
-    </form>
-    {{- else if .CanSignIn}}
-    <a href="/login">Sign in</a>
-    {{- end}}
-  </div>
-</header>
 {{- if .Nav}}
 <div class="shell">
-  <nav class="side" aria-label="Admin">
+  <header class="rail">
+    <a class="brand" href="/"><img src="/static/favicon.svg" width="18" height="18" alt="">toolrack</a>
     {{- range .Nav}}
-    <h2>{{.Title}}</h2>
-    <ul>
-      {{- range .Items}}
-      <li><a href="{{.URL}}"{{if eq .URL $.Active}} aria-current="page"{{end}}>{{.Title}}</a></li>
-      {{- end}}
-    </ul>
+    <nav aria-label="{{.Title}}">
+      <h2>{{.Title}}</h2>
+      <ul>
+        {{- range .Items}}
+        <li><a href="{{.URL}}"{{if eq .URL $.Active}} aria-current="page"{{end}}>{{.Title}}</a></li>
+        {{- end}}
+      </ul>
+    </nav>
     {{- end}}
-  </nav>
+    <div class="rail-foot">
+      {{- template "who" .}}
+      {{- template "scheme"}}
+      <p class="hint">toolrackd {{.Version}}</p>
+    </div>
+  </header>
   <main>{{template "content" .}}</main>
 </div>
 {{- else}}
+<header class="solo-head">
+  <a class="brand" href="/"><img src="/static/favicon.svg" width="18" height="18" alt="">toolrack</a>
+  <div>
+    {{- template "scheme"}}
+    {{- template "who" .}}
+  </div>
+</header>
 {{template "content" .}}
 {{- end}}
 </body>
 </html>
+{{end}}
+
+{{define "who"}}
+{{- if .User}}
+<a href="/account">{{.User.Name}}</a>
+<form method="post" action="/logout">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit" class="link">Sign out</button>
+</form>
+{{- else if .CanSignIn}}
+<a href="/login">Sign in</a>
+{{- end}}
+{{end}}
+
+{{define "scheme"}}
+<label class="scheme" hidden>Appearance
+  <select id="scheme">
+    <option value="system">System</option>
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+  </select>
+</label>
 {{end}}

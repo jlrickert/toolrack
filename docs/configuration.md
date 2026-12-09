@@ -11,6 +11,7 @@
 | `TOOLRACK_TRUSTED_PROXIES`      | none             | Addresses or ranges of the reverse proxies in front of toolrackd, separated by commas, such as `198.51.100.0/24`. See [Users](users.md#behind-a-reverse-proxy). |
 | `TOOLRACK_BOOTSTRAP_ADMIN_USER` | none             | Username of the first administrator. Used only while no user exists.  |
 | `TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD` | none         | Temporary password of the first administrator. Also has a `_FILE` form. |
+| `TOOLRACK_DEV_GALLERY`          | off              | Set to `1` to serve the page of interface components at `/admin/components`. For people working on the interface. |
 | `TOOLRACK_LOG_FORMAT`           | text             | Set to `json` for JSON log lines.                                     |
 | `TOOLRACK_LOG_LEVEL`            | info             | Least severe level to log: `debug`, `info`, `warn`, or `error`.       |
 

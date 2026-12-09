@@ -100,7 +100,7 @@ func TestOIDCSignInCreatesThenReusesAUser(t *testing.T) {
 	resp, body = b.get("/account")
 	require.Equal(t, http.StatusOK, resp.code)
 	require.Contains(t, body, "<td>oidc</td>")
-	require.Contains(t, body, "set one", "a provider user may add a password")
+	require.Contains(t, body, "Set a password", "a provider user may add a password")
 
 	// Signing out of toolrack offers, and does not force, signing out at
 	// the provider.

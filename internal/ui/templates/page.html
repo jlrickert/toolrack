@@ -1,5 +1,9 @@
 {{define "content"}}
-<p class="crumbs">admin / {{.Crumb}}</p>
-<h1>{{.Title}}</h1>
+<header class="page-head">
+  <div>
+    <p class="crumbs">{{.Crumb}}</p>
+    <h1>{{.Title}}</h1>
+  </div>
+</header>
 {{.Body}}
 {{end}}

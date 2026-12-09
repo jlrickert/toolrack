@@ -1,0 +1,67 @@
+package ui
+
+import (
+	"net/url"
+	"strconv"
+)
+
+// pager is what the "pager" component renders: which rows a page of a list
+// shows, and the addresses of the pages beside it.
+type pager struct {
+	// From and To are the positions of the first and last row shown, counted
+	// from 1. Both are 0 when the list is empty.
+	From, To, Total int
+	// Prev and Next are empty on the first and the last page.
+	Prev, Next string
+}
+
+// pageNumber reads a page number from a query value. Anything that is not a
+// positive number is the first page.
+func pageNumber(value string) int {
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 1 {
+		return 1
+	}
+	return n
+}
+
+// lastPage returns the number of the last page of total rows.
+func lastPage(total, perPage int) int {
+	if total <= perPage {
+		return 1
+	}
+	return (total + perPage - 1) / perPage
+}
+
+// newPager describes page of a list at path. query holds the list's filter;
+// its empty values are left out of the addresses.
+func newPager(path string, query url.Values, page, perPage, total int) pager {
+	address := func(n int) string {
+		q := url.Values{}
+		for name, values := range query {
+			if len(values) > 0 && values[0] != "" {
+				q.Set(name, values[0])
+			}
+		}
+		if n > 1 {
+			q.Set("page", strconv.Itoa(n))
+		}
+		if len(q) == 0 {
+			return path
+		}
+		return path + "?" + q.Encode()
+	}
+	p := pager{Total: total}
+	if total == 0 {
+		return p
+	}
+	p.From = (page-1)*perPage + 1
+	p.To = min(page*perPage, total)
+	if page > 1 {
+		p.Prev = address(page - 1)
+	}
+	if page < lastPage(total, perPage) {
+		p.Next = address(page + 1)
+	}
+	return p
+}

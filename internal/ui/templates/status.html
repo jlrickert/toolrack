@@ -1,80 +1,84 @@
 {{define "status"}}
-<dl class="tiles">
-  <div class="tile">
-    <dt>Database</dt>
-    <dd>{{if .DBReady}}<span class="state ok">ready</span>{{else}}<span class="state err">not ready</span>{{end}}</dd>
+<section class="unit">
+  <div class="unit-label"><h2>Health</h2></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>Database</dt>
+      <dd>{{if .DBReady}}<span class="state ok">ready</span>{{else}}<span class="state err">not ready</span>{{end}}</dd>
+      <dt>Schema</dt>
+      <dd>
+        {{- if not .SetsKnown}}<span class="state">unknown</span>
+        {{- else if .Pending}}<span class="state warn">{{.Pending}} pending</span>
+        {{- else}}<span class="state ok">current</span>{{end -}}
+      </dd>
+      <dt>Uptime</dt>
+      <dd>{{.Uptime}}</dd>
+    </dl>
+    <p class="hint">Checked {{.Checked}}. This page refreshes every 5 seconds.</p>
   </div>
-  <div class="tile">
-    <dt>Schema</dt>
-    <dd>
-      {{- if not .SetsKnown}}<span class="state">unknown</span>
-      {{- else if .Pending}}<span class="state warn">{{.Pending}} pending</span>
-      {{- else}}<span class="state ok">current</span>{{end -}}
-    </dd>
-  </div>
-  <div class="tile">
-    <dt>Extensions</dt>
-    <dd>{{len .Extensions}}</dd>
-  </div>
-  <div class="tile">
-    <dt>Uptime</dt>
-    <dd>{{.Uptime}}</dd>
-  </div>
-</dl>
+</section>
 
-<div class="panels">
-  <section class="panel">
-    <h2>Instance</h2>
-    <table class="data">
-      <tbody>
-        <tr><th scope="row">Version</th><td>{{.Version}}</td></tr>
-        <tr><th scope="row">Started</th><td>{{.Started}}</td></tr>
-        <tr><th scope="row">Go</th><td>{{.GoVersion}}</td></tr>
-      </tbody>
-    </table>
-  </section>
+<section class="unit">
+  <div class="unit-label"><h2>Instance</h2></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>Version</dt><dd><code>{{.Version}}</code></dd>
+      <dt>Started</dt><dd>{{.Started}}</dd>
+      <dt>Go</dt><dd><code>{{.GoVersion}}</code></dd>
+    </dl>
+  </div>
+</section>
 
-  <section class="panel">
-    <h2>Migrations</h2>
+<section class="unit">
+  <div class="unit-label"><h2>Migrations</h2></div>
+  <div class="unit-body">
     {{- if .SetsKnown}}
-    <table class="data">
-      <thead>
-        <tr><th scope="col">Set</th><th scope="col" class="num">Version</th><th scope="col" class="num">Pending</th></tr>
-      </thead>
-      <tbody>
-        {{- range .Sets}}
-        <tr><td>{{.Name}}</td><td class="num">{{.Version}}</td><td class="num">{{.Pending}}</td></tr>
-        {{- end}}
-      </tbody>
-    </table>
+    <div class="scroll" role="region" aria-label="Migrations" tabindex="0">
+      <table class="data">
+        <thead>
+          <tr><th scope="col">Set</th><th scope="col" class="num">Version</th><th scope="col" class="num">Pending</th></tr>
+        </thead>
+        <tbody>
+          {{- range .Sets}}
+          <tr><td><code>{{.Name}}</code></td><td class="num">{{.Version}}</td><td class="num">{{.Pending}}</td></tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
     {{- else}}
-    <p>The migration state could not be read. The cause is in the toolrackd log.</p>
+    <p class="empty">The migration state could not be read. The cause is in the toolrackd log.</p>
     {{- end}}
-  </section>
+  </div>
+</section>
 
-  <section class="panel">
-    <h2>Extensions</h2>
+<section class="unit">
+  <div class="unit-label"><h2>Extensions</h2><span class="count">{{len .Extensions}}</span></div>
+  <div class="unit-body">
     {{- if .Extensions}}
-    <table class="data">
-      <thead>
-        <tr><th scope="col">Name</th><th scope="col">Pages</th></tr>
-      </thead>
-      <tbody>
-        {{- range .Extensions}}
-        <tr>
-          <td>{{.Name}}</td>
-          <td>{{range $i, $p := .Pages}}{{if $i}}, {{end}}<a href="{{$p.URL}}">{{$p.Title}}</a>{{else}}none{{end}}</td>
-        </tr>
-        {{- end}}
-      </tbody>
-    </table>
+    <div class="scroll" role="region" aria-label="Extensions" tabindex="0">
+      <table class="data">
+        <thead>
+          <tr><th scope="col">Name</th><th scope="col">Pages</th></tr>
+        </thead>
+        <tbody>
+          {{- range .Extensions}}
+          <tr>
+            <td><code>{{.Name}}</code></td>
+            <td>{{range $i, $p := .Pages}}{{if $i}}, {{end}}<a href="{{$p.URL}}">{{$p.Title}}</a>{{else}}none{{end}}</td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
     {{- else}}
-    <p>This build has no extensions.</p>
+    <p class="empty">This build has no extensions.</p>
     {{- end}}
-  </section>
+  </div>
+</section>
 
-  <section class="panel">
-    <h2>Capabilities</h2>
+<section class="unit">
+  <div class="unit-label"><h2>Capabilities</h2><span class="count">{{len .Capabilities}}</span></div>
+  <div class="unit-body">
     {{- if .Capabilities}}
     <ul class="names">
       {{- range .Capabilities}}
@@ -82,10 +86,8 @@
       {{- end}}
     </ul>
     {{- else}}
-    <p>This server offers the CLI nothing yet.</p>
+    <p class="empty">This server offers the CLI nothing yet.</p>
     {{- end}}
-  </section>
-</div>
-
-<p class="checked">checked {{.Checked}} · refreshes every 5 s</p>
+  </div>
+</section>
 {{end}}

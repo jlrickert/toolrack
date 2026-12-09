@@ -4,7 +4,9 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -38,13 +40,13 @@ type accountTemplates struct {
 
 func parseAccountTemplates(parse func(files ...string) *template.Template) accountTemplates {
 	return accountTemplates{
-		login:     parse("templates/layout.html", "templates/login.html"),
-		password:  parse("templates/layout.html", "templates/password.html"),
-		account:   parse("templates/layout.html", "templates/account.html"),
-		users:     parse("templates/layout.html", "templates/users.html"),
-		user:      parse("templates/layout.html", "templates/user.html"),
-		device:    parse("templates/layout.html", "templates/device.html"),
-		signedOut: parse("templates/layout.html", "templates/signedout.html"),
+		login:     parse("templates/login.html"),
+		password:  parse("templates/password.html"),
+		account:   parse("templates/account.html"),
+		users:     parse("templates/users.html"),
+		user:      parse("templates/user.html"),
+		device:    parse("templates/device.html"),
+		signedOut: parse("templates/signedout.html"),
 	}
 }
 
@@ -283,7 +285,7 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		})
 		data.Others = data.Others || !s.Current
 	}
-	v := h.view(r, "Your account")
+	v := h.railView(r, "Your account", "/account")
 	v.Data = data
 	code := http.StatusOK
 	if problem != "" {
@@ -453,21 +455,51 @@ type userForm struct {
 }
 
 type usersData struct {
-	Users  []auth.User
-	Form   userForm
-	MinLen int
+	Users []auth.User
+	// Query and Role are the filter as given. Filtered is true when either
+	// narrows the list.
+	Query, Role string
+	Filtered    bool
+	Pager       pager
+	Form        userForm
+	MinLen      int
 }
+
+// usersPerPage is how many accounts one page of the users list shows.
+const usersPerPage = 20
 
 // renderUsers shows the list, with the new-user form as it was posted when
 // the post was refused.
 func (h *handler) renderUsers(w http.ResponseWriter, r *http.Request, form userForm, problem string) {
-	users, err := h.opts.Auth.Users(r.Context())
+	q := r.URL.Query()
+	data := usersData{Query: strings.TrimSpace(q.Get("q")), Form: form, MinLen: auth.MinPasswordLen}
+	if role := q.Get("role"); role == auth.RoleAdmin || role == auth.RoleUser {
+		data.Role = role
+	}
+	data.Filtered = data.Query != "" || data.Role != ""
+	page := pageNumber(q.Get("page"))
+
+	find := func() (total int, err error) {
+		data.Users, total, err = h.opts.Auth.FindUsers(r.Context(), auth.UserFilter{
+			Query: data.Query, Role: data.Role, Limit: usersPerPage, Offset: (page - 1) * usersPerPage,
+		})
+		return total, err
+	}
+	total, err := find()
+	if last := lastPage(total, usersPerPage); err == nil && page > last {
+		// A page past the end, from an old link or a shrunken list: show the
+		// last one there is.
+		page = last
+		total, err = find()
+	}
 	if err != nil {
 		h.fail(w, "listing users failed", err)
 		return
 	}
+	data.Pager = newPager("/admin/users", url.Values{"q": {data.Query}, "role": {data.Role}}, page, usersPerPage, total)
+
 	v := h.adminView(r, "Users", "/admin/users")
-	v.Data = usersData{Users: users, Form: form, MinLen: auth.MinPasswordLen}
+	v.Data = data
 	code := http.StatusOK
 	if problem != "" {
 		v.Error, code = problem, http.StatusUnprocessableEntity

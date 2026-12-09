@@ -1,0 +1,255 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <p class="crumbs">Development</p>
+    <h1>Components</h1>
+  </div>
+  <a class="button quiet" href="#unit">A page-head action</a>
+</header>
+<p class="flash">Every part a page may be built from, in each of its states. A page uses only what is shown here. The data is made up, and nothing on this page changes anything.</p>
+
+<section class="unit" id="unit">
+  <div class="unit-label"><h2>Unit</h2><span class="count">unit</span></div>
+  <div class="unit-body">
+    <p>A page is a stack of units. The label on the left names the unit; a count or a class name may sit under it. Content goes here.</p>
+    <p class="hint">A <code>hint</code> gives a short explanation under a unit's content or a field.</p>
+  </div>
+</section>
+<section class="unit direct">
+  <div class="unit-label"><h2>Unit, direct</h2><span class="count">unit direct</span></div>
+  <div class="unit-body"><p>The edge marks something that runs at once. <span class="mode direct">direct</span></p></div>
+</section>
+<section class="unit draft">
+  <div class="unit-label"><h2>Unit, draft</h2><span class="count">unit draft</span></div>
+  <div class="unit-body"><p>The edge marks something recorded for review. <span class="mode draft">draft</span></p></div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Facts</h2><span class="count">facts</span></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>Version</dt><dd><code>1.4.0</code></dd>
+      <dt>Started</dt><dd>2026-01-05 09:30:00 UTC</dd>
+      <dt>Database</dt><dd><span class="state ok">ready</span></dd>
+    </dl>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>State</h2><span class="count">state</span></div>
+  <div class="unit-body">
+    <p class="actions">
+      <span class="state">unknown</span>
+      <span class="state ok">ready</span>
+      <span class="state warn">2 pending</span>
+      <span class="state err">not ready</span>
+    </p>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Flash</h2><span class="count">flash</span></div>
+  <div class="unit-body">
+    <p class="flash">A plain note.</p>
+    <p class="flash ok" role="status">The change was saved.</p>
+    <p class="flash warn">You are using a password someone else chose. Choose your own to continue.</p>
+    <p class="flash err" role="alert">That username is taken. Choose another.</p>
+    <div class="flash ok" role="status">
+      <p>Your new access token. Copy it now: it is not shown again.</p>
+      <p class="secret">trk_example0000000000000000000000000000</p>
+    </div>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Button</h2><span class="count">button, link</span></div>
+  <div class="unit-body">
+    <p class="actions">
+      <button type="button" class="button">Save changes</button>
+      <button type="button" class="button quiet">Cancel</button>
+      <button type="button" class="button danger">Revoke token</button>
+      <button type="button" class="button quiet danger">Disable</button>
+      <button type="button" class="button" disabled>Unavailable</button>
+      <a class="button quiet" href="#unit">A link as a button</a>
+      <button type="button" class="link">A button as a link</button>
+      <button type="button" class="link danger">Revoke</button>
+    </p>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Field</h2><span class="count">field, stack</span></div>
+  <div class="unit-body">
+    <form method="get" action="{{$.Active}}" class="stack">
+      {{- template "field" (dict "ID" "g-username" "Name" "username" "Label" "Username" "Autocomplete" "off" "Capitalize" "none")}}
+      {{- template "field" (dict "ID" "g-password" "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "off" "Hint" "At least 12 characters. The user chooses their own at first sign-in.")}}
+      {{- template "field" (dict "ID" "g-taken" "Name" "taken" "Label" "Username" "Value" "alex" "Autocomplete" "off" "Error" "That username is taken. Choose another.")}}
+      <div class="field">
+        <label for="g-expires">Expires</label>
+        <select id="g-expires" name="expires">
+          <option>in 30 days</option>
+          <option selected>in 90 days</option>
+          <option>never</option>
+        </select>
+      </div>
+      <div class="field check">
+        <input type="checkbox" id="g-admin" name="admin" value="1">
+        <label for="g-admin">Administrator</label>
+      </div>
+    </form>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Form in a row</h2><span class="count">row</span></div>
+  <div class="unit-body">
+    <form method="get" action="{{$.Active}}" class="row">
+      {{- template "field" (dict "ID" "g-name" "Name" "name" "Label" "Name" "Autocomplete" "off" "Prose" true)}}
+      <div class="field">
+        <label for="g-lifetime">Expires</label>
+        <select id="g-lifetime" name="lifetime">
+          <option>in 90 days</option>
+        </select>
+      </div>
+      <button type="submit" class="button quiet">Create token</button>
+    </form>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>List</h2><span class="count">filters, scroll, data</span></div>
+  <div class="unit-body">
+    <search>
+      <form method="get" action="{{$.Active}}" class="filters">
+        {{- template "field" (dict "ID" "g-q" "Name" "q" "Label" "Username or name" "Type" "search" "Autocomplete" "off")}}
+        <div class="field">
+          <label for="g-role">Role</label>
+          <select id="g-role" name="role">
+            <option value="">Any</option>
+            <option>Administrator</option>
+            <option>User</option>
+          </select>
+        </div>
+        <button type="submit" class="button quiet">Apply</button>
+        <a href="{{$.Active}}">Clear</a>
+      </form>
+    </search>
+    <div class="scroll" role="region" aria-label="Sample accounts" tabindex="0">
+      <table class="data collapse">
+        <thead>
+          <tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">State</th><th scope="col" class="num">Tokens</th></tr>
+        </thead>
+        <tbody>
+          {{- range $i, $row := .Data.Rows}}
+          <tr>
+            <td data-label="Username"><a href="#unit"><code>{{.Username}}</code></a></td>
+            <td data-label="Name">{{.Name}}</td>
+            <td data-label="Role">{{.Role}}</td>
+            <td data-label="State"><span class="state {{.StateClass}}">{{.State}}</span></td>
+            <td data-label="Tokens" class="num">{{$i}}</td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">A table marked <code>collapse</code> turns each row into a labeled block when its unit is narrow. <code>nowrap</code> keeps cells on one line and lets the region scroll instead. A column with no visible heading still names itself with <code>visually-hidden</code> text:</p>
+    <div class="scroll" role="region" aria-label="Sample browsers" tabindex="0">
+      <table class="data nowrap">
+        <thead>
+          <tr><th scope="col">Signed in</th><th scope="col">Last used</th><th scope="col">With</th><th scope="col"><span class="visually-hidden">This browser</span></th></tr>
+        </thead>
+        <tbody>
+          <tr><td>2026-01-05 09:30:00 UTC</td><td>2026-01-05 11:02:41 UTC</td><td>password</td><td>this one</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="unit" id="pager">
+  <div class="unit-label"><h2>Pager</h2><span class="count">pager</span></div>
+  <div class="unit-body">
+    {{- range .Data.Pagers}}
+    {{- template "pager" .}}
+    {{- end}}
+    <p class="hint">First page, a middle page, the last page. A list that fits on one page shows no pager.</p>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Empty</h2><span class="count">empty</span></div>
+  <div class="unit-body">
+    <p class="empty">No access tokens. Create one below, or run <code>toolrack login</code> to make one for the CLI.</p>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Confirm</h2><span class="count">confirm</span></div>
+  <div class="unit-body">
+    <div class="actions">
+      {{- template "confirm" (dict "ID" "g-confirm" "Open" "Sign out the others" "Title" "Sign out your other browsers?" "Text" "Every browser except this one is signed out now. Access tokens keep working." "Action" $.Active "CSRF" $.CSRF "Submit" "Sign out the others")}}
+      {{- template "confirm" (dict "ID" "g-danger" "Class" "button quiet danger" "Open" "Disable" "Title" "Disable sam?" "Text" "They are signed out everywhere and their access tokens stop working. You can enable the account again later." "Action" $.Active "CSRF" $.CSRF "Submit" "Disable user" "Danger" true)}}
+      {{- template "confirm" (dict "ID" "g-field" "Open" "Reset password" "Title" "Reset the password of sam?" "Text" "This signs the user out everywhere and revokes their access tokens." "Action" $.Active "CSRF" $.CSRF "Submit" "Reset password" "Danger" true "Field" (dict "ID" "g-reset" "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "off" "Autofocus" true "Hint" "At least 12 characters."))}}
+    </div>
+    <p class="hint">A change that cannot be taken back, or that ends someone's access, asks first. Cancel has the focus unless the dialog asks for a value.</p>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Code</h2><span class="count">code, secret, names</span></div>
+  <div class="unit-body">
+    <p>Inline: set it as <code>TOOLRACK_TOKEN</code>.</p>
+    <pre class="code">{"tool": "issues.comment", "arguments": {"issue": 42, "body": "The release notes are ready to read."}}</pre>
+    <p class="hint">A secret is shown once and selects whole:</p>
+    <p class="secret">WDJB-MJHT</p>
+    <p class="hint">A list of names:</p>
+    <ul class="names">
+      <li>accounts.v1</li>
+      <li>tokens.v1</li>
+      <li>device-login.v1</li>
+    </ul>
+  </div>
+</section>
+
+<section class="unit draft">
+  <div class="unit-label"><h2>Steps</h2><span class="count">steps, step, mode</span></div>
+  <div class="unit-body">
+    <ol class="steps">
+      {{- range .Data.Steps}}
+      <li class="step {{.Mode}}">
+        <div>
+          <h3><code>{{.Tool}}</code> <span class="mode {{.Mode}}">{{.Mode}}</span> <span class="state {{.StateClass}}">{{.State}}</span></h3>
+          <pre class="code">{{.Arguments}}</pre>
+          {{- if .Result}}
+          <p class="hint">{{.Result}}</p>
+          {{- end}}
+        </div>
+      </li>
+      {{- end}}
+    </ol>
+  </div>
+</section>
+
+<section class="unit draft">
+  <div class="unit-label"><h2>Diff</h2><span class="count">diff</span></div>
+  <div class="unit-body">
+    <div class="scroll" role="region" aria-label="Sample change to CHANGELOG.md" tabindex="0">
+      <table class="diff">
+        <tbody>
+          {{- range .Data.Diff}}
+          <tr{{if .Class}} class="{{.Class}}"{{end}}><td class="num">{{.Old}}</td><td class="num">{{.New}}</td><td>{{.Mark}}</td><td>{{.Text}}</td></tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<div class="decide">
+  <p><strong>decide</strong>: the bar at the foot of a draft. 5 steps, 1 failed.</p>
+  <div class="actions">
+    <button type="button" class="button quiet danger">Reject draft</button>
+    <button type="button" class="button">Apply draft</button>
+  </div>
+</div>
+{{end}}

@@ -1,54 +1,73 @@
 {{define "content"}}
-<p class="crumbs">admin</p>
-<h1>Users</h1>
-{{- if .Notice}}
-<p class="flash ok" role="status">{{.Notice}}</p>
-{{- end}}
-{{- if .Error}}
-<p class="flash err" role="alert">{{.Error}}</p>
-{{- end}}
-<div class="panels">
-  <section class="panel wide">
-    <h2>Accounts</h2>
-    <table class="data">
-      <thead>
-        <tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Signs in with</th><th scope="col">State</th></tr>
-      </thead>
-      <tbody>
-        {{- range .Data.Users}}
-        <tr>
-          <td><a href="/admin/users/{{.ID}}">{{.Username}}</a></td>
-          <td>{{.DisplayName}}</td>
-          <td>{{if .Admin}}administrator{{else}}user{{end}}</td>
-          <td>{{if .HasPassword}}password{{else}}provider{{end}}</td>
-          <td>
-            {{- if .Disabled}}<span class="state err">disabled</span>
-            {{- else if .MustChangePassword}}<span class="state warn">must change password</span>
-            {{- else}}<span class="state ok">active</span>{{end -}}
-          </td>
-        </tr>
+<header class="page-head">
+  <h1>Users</h1>
+  <a class="button" href="#new-user">New user</a>
+</header>
+{{- template "flashes" .}}
+<section class="unit">
+  <div class="unit-label"><h2>Accounts</h2><span class="count">{{.Data.Pager.Total}}</span></div>
+  <div class="unit-body">
+    <search>
+      <form method="get" action="/admin/users" class="filters">
+        {{- template "field" (dict "Name" "q" "Label" "Username or name" "Type" "search" "Value" .Data.Query "Autocomplete" "off")}}
+        <div class="field">
+          <label for="f-role">Role</label>
+          <select id="f-role" name="role">
+            <option value="">Any</option>
+            <option value="admin"{{if eq .Data.Role "admin"}} selected{{end}}>Administrator</option>
+            <option value="user"{{if eq .Data.Role "user"}} selected{{end}}>User</option>
+          </select>
+        </div>
+        <button type="submit" class="button quiet">Apply</button>
+        {{- if .Data.Filtered}}
+        <a href="/admin/users">Clear</a>
         {{- end}}
-      </tbody>
-    </table>
-  </section>
+      </form>
+    </search>
+    {{- if .Data.Users}}
+    <div class="scroll" role="region" aria-label="Accounts" tabindex="0">
+      <table class="data collapse">
+        <thead>
+          <tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Signs in with</th><th scope="col">State</th></tr>
+        </thead>
+        <tbody>
+          {{- range .Data.Users}}
+          <tr>
+            <td data-label="Username"><a href="/admin/users/{{.ID}}"><code>{{.Username}}</code></a></td>
+            <td data-label="Name">{{.DisplayName}}</td>
+            <td data-label="Role">{{if .Admin}}administrator{{else}}user{{end}}</td>
+            <td data-label="Signs in with">{{if .HasPassword}}password{{else}}provider{{end}}</td>
+            <td data-label="State">
+              {{- if .Disabled}}<span class="state err">disabled</span>
+              {{- else if .MustChangePassword}}<span class="state warn">must change password</span>
+              {{- else}}<span class="state ok">active</span>{{end -}}
+            </td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    {{- template "pager" .Data.Pager}}
+    {{- else}}
+    <p class="empty">No account matches. <a href="/admin/users">Show every account</a>.</p>
+    {{- end}}
+  </div>
+</section>
 
-  <section class="panel">
-    <h2>New user</h2>
+<section class="unit" id="new-user">
+  <div class="unit-label"><h2>New user</h2></div>
+  <div class="unit-body">
     <form method="post" action="/admin/users" class="stack">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Username
-        <input type="text" name="username" value="{{.Data.Form.Username}}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-      </label>
-      <label>Name (optional)
-        <input type="text" name="display_name" value="{{.Data.Form.DisplayName}}" autocomplete="off">
-      </label>
-      <label>Temporary password
-        <input type="password" name="password" autocomplete="new-password" minlength="{{.Data.MinLen}}" required>
-        <small>At least {{.Data.MinLen}} characters. The user chooses their own at first sign-in.</small>
-      </label>
-      <label class="check"><input type="checkbox" name="admin" value="1"{{if .Data.Form.Admin}} checked{{end}}> Administrator</label>
+      {{- template "field" (dict "Name" "username" "Label" "Username" "Value" .Data.Form.Username "Autocomplete" "off" "Capitalize" "none" "Required" true)}}
+      {{- template "field" (dict "Name" "display_name" "Label" "Name (optional)" "Value" .Data.Form.DisplayName "Autocomplete" "off" "Prose" true)}}
+      {{- template "field" (dict "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "new-password" "MinLength" .Data.MinLen "Required" true "Hint" (print "At least " .Data.MinLen " characters. The user chooses their own at first sign-in."))}}
+      <div class="field check">
+        <input type="checkbox" id="f-admin" name="admin" value="1"{{if .Data.Form.Admin}} checked{{end}}>
+        <label for="f-admin">Administrator</label>
+      </div>
       <button type="submit" class="button">Create user</button>
     </form>
-  </section>
-</div>
+  </div>
+</section>
 {{end}}

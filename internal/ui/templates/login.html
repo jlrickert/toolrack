@@ -1,22 +1,15 @@
 {{define "content"}}
-<main class="narrow">
+<main class="solo">
   <h1>Sign in</h1>
-  {{- if .Error}}
-  <p class="flash err" role="alert">{{.Error}}</p>
-  {{- end}}
+  {{- template "flashes" .}}
   <form method="post" action="/login" class="stack">
     <input type="hidden" name="next" value="{{.Data.Next}}">
-    <label>Username
-      <input type="text" name="username" value="{{.Data.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
-    </label>
-    <label>Password
-      <input type="password" name="password" autocomplete="current-password" required>
-    </label>
+    {{- template "field" (dict "Name" "username" "Label" "Username" "Value" .Data.Username "Autocomplete" "username" "Capitalize" "none" "Required" true "Autofocus" true)}}
+    {{- template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Autocomplete" "current-password" "Required" true)}}
     <button type="submit" class="button">Sign in</button>
   </form>
   {{- if .Data.OIDCURL}}
-  <p class="or">or</p>
-  <p class="actions"><a class="button quiet wide" href="{{.Data.OIDCURL}}">{{.Data.OIDCLabel}}</a></p>
+  <p class="actions"><a class="button quiet" href="{{.Data.OIDCURL}}">{{.Data.OIDCLabel}}</a></p>
   {{- end}}
 </main>
 {{end}}

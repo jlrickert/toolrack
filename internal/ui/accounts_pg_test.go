@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -496,4 +497,73 @@ func TestAccountPagesHaveNothingInline(t *testing.T) {
 			require.True(t, strings.HasPrefix(part, ` src="/static/`), "%s has an inline script", path)
 		}
 	}
+}
+
+func TestUsersListFiltersAndPages(t *testing.T) {
+	env := authtest.New(t)
+	env.User(t, "root", true)
+	for i := range 24 {
+		env.User(t, fmt.Sprintf("member%02d", i), false)
+	}
+	_, err := env.Auth.CreateUser(t.Context(), auth.NewUser{Username: "pat", DisplayName: "Pat 100%", Password: authtest.Password})
+	require.NoError(t, err)
+	b := newBrowser(t, site(t, env))
+	b.signIn("root", authtest.Password)
+
+	// 26 accounts: a full first page, and the way to the second.
+	_, body := b.get("/admin/users")
+	require.Equal(t, 20, strings.Count(body, `data-label="Username"`))
+	require.Contains(t, body, "1 to 20 of 26")
+	require.Contains(t, body, `<a href="/admin/users?page=2" rel="next">Next</a>`)
+	require.Contains(t, body, `<span aria-disabled="true">Previous</span>`)
+
+	_, body = b.get("/admin/users?page=2")
+	require.Equal(t, 6, strings.Count(body, `data-label="Username"`))
+	require.Contains(t, body, "21 to 26 of 26")
+	require.Contains(t, body, `<a href="/admin/users" rel="prev">Previous</a>`)
+
+	// A page past the end, or one that is no number, still shows a page.
+	_, body = b.get("/admin/users?page=99")
+	require.Contains(t, body, "21 to 26 of 26")
+	_, body = b.get("/admin/users?page=-3")
+	require.Contains(t, body, "1 to 20 of 26")
+
+	// The filter narrows the list and travels with the pager.
+	_, body = b.get("/admin/users?q=MEMBER")
+	require.Contains(t, body, "1 to 20 of 24")
+	require.Contains(t, body, `<a href="/admin/users?page=2&amp;q=MEMBER" rel="next">Next</a>`)
+	require.Contains(t, body, `value="MEMBER"`)
+
+	_, body = b.get("/admin/users?role=admin")
+	require.Equal(t, 1, strings.Count(body, `data-label="Username"`))
+	require.Contains(t, body, ">root<")
+	require.NotContains(t, body, `class="pager"`, "one page needs no pager")
+	_, body = b.get("/admin/users?role=user&q=member0")
+	require.Equal(t, 10, strings.Count(body, `data-label="Username"`))
+
+	// A query is plain text: % and _ match themselves only.
+	_, body = b.get("/admin/users?q=" + url.QueryEscape("%"))
+	require.Equal(t, 1, strings.Count(body, `data-label="Username"`))
+	_, body = b.get("/admin/users?q=" + url.QueryEscape("member_0"))
+	require.Contains(t, body, "No account matches.")
+
+	// An unknown role is no filter.
+	_, body = b.get("/admin/users?role=owner")
+	require.Contains(t, body, "1 to 20 of 26")
+}
+
+func TestDangerousChangesAskFirst(t *testing.T) {
+	env := authtest.New(t)
+	env.User(t, "root", true)
+	sam := env.User(t, "sam", false)
+	b := newBrowser(t, site(t, env))
+	b.signIn("root", authtest.Password)
+
+	_, body := b.get("/admin/users/" + strconv.FormatInt(sam.ID, 10))
+	for _, id := range []string{"disable", "reset-password"} {
+		// The page's button only opens the dialog; the form inside makes the change.
+		require.Contains(t, body, `command="show-modal" commandfor="`+id+`"`)
+		require.Contains(t, body, `<dialog class="confirm" id="`+id+`" aria-labelledby="`+id+`-title">`)
+	}
+	require.Contains(t, body, `command="close" commandfor="disable" autofocus`, "Cancel has the focus")
 }

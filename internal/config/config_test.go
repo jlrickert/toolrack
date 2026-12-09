@@ -156,3 +156,13 @@ func TestSecretNeverPrintsItsValue(t *testing.T) {
 		require.NotContains(t, out, "app-password", out)
 	}
 }
+
+func TestDevGalleryIsOffUnlessSetToOne(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "0": false, "true": false, " 1 ": true} {
+		rt := newRuntime(t)
+		require.NoError(t, rt.Set(config.EnvDevGallery, value))
+		cfg, err := config.Load(rt)
+		require.NoError(t, err)
+		require.Equal(t, want, cfg.DevGallery, "%q", value)
+	}
+}

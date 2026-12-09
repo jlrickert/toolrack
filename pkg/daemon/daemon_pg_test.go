@@ -204,7 +204,7 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	// Signed in as an administrator: the status page and the extension's page.
 	code, body = get("/admin")
 	require.Equal(t, http.StatusOK, code)
-	require.Contains(t, body, "<td>test</td>")
+	require.Contains(t, body, "<dd><code>test</code></dd>")
 	require.Contains(t, body, `<a href="/admin/ext/fake/things">Fake things</a>`)
 	require.Contains(t, body, `<span class="state ok">current</span>`)
 

@@ -1,0 +1,88 @@
+package ui
+
+import "net/http"
+
+// The component gallery: every component of the interface, in each of its
+// states, on one page. It is the reference for anyone writing a page, an
+// extension's included, and a test fails when the stylesheet has a class the
+// gallery does not show. The data is made up and fixed.
+
+type galleryRow struct {
+	Username, Name, Role, State, StateClass string
+}
+
+// galleryStep is one recorded tool call of the sample draft.
+type galleryStep struct {
+	Tool, Mode, Arguments, Result string
+	// State and StateClass say what became of the call.
+	State, StateClass string
+}
+
+type galleryDiffLine struct {
+	// Class is "add", "del", or empty for a line both sides share.
+	Class, Old, New, Mark, Text string
+}
+
+type galleryData struct {
+	Rows   []galleryRow
+	Pagers []pager
+	Steps  []galleryStep
+	Diff   []galleryDiffLine
+}
+
+var gallerySample = galleryData{
+	Rows: []galleryRow{
+		{"alex", "Alex Doe", "administrator", "active", "ok"},
+		{"kim", "Kim Roe", "user", "must change password", "warn"},
+		{"sam", "Sam Poe", "user", "disabled", "err"},
+	},
+	Pagers: []pager{
+		{From: 1, To: 20, Total: 64, Next: GalleryPath + "#pager"},
+		{From: 21, To: 40, Total: 64, Prev: GalleryPath + "#pager", Next: GalleryPath + "#pager"},
+		{From: 61, To: 64, Total: 64, Prev: GalleryPath + "#pager"},
+	},
+	Steps: []galleryStep{
+		{
+			Tool: "wiki.read_page", Mode: "direct",
+			Arguments: `{"page": "release-checklist"}`,
+			Result:    "Returned 1 page, 2.1 kB.",
+			State:     "ran", StateClass: "ok",
+		},
+		{
+			Tool: "repo.update_file", Mode: "draft",
+			Arguments: `{"path": "CHANGELOG.md", "branch": "release-1.4"}`,
+			State:     "waiting for review",
+		},
+		{
+			Tool: "issues.comment", Mode: "draft",
+			Arguments: `{"issue": 42, "body": "The release notes are ready to read."}`,
+			State:     "applied", StateClass: "ok",
+		},
+		{
+			Tool: "repo.open_pull_request", Mode: "draft",
+			Arguments: `{"from": "release-1.4", "into": "main"}`,
+			Result:    "The server answered 409: a pull request for this branch is already open.",
+			State:     "failed", StateClass: "err",
+		},
+		{
+			Tool: "chat.post_message", Mode: "draft",
+			Arguments: `{"channel": "releases", "text": "1.4 is ready for review."}`,
+			State:     "skipped, because step 4 failed", StateClass: "warn",
+		},
+	},
+	Diff: []galleryDiffLine{
+		{"", "1", "1", " ", "# Changelog"},
+		{"", "2", "2", " ", ""},
+		{"del", "3", "", "-", "## Unreleased"},
+		{"add", "", "3", "+", "## 1.4.0"},
+		{"add", "", "4", "+", ""},
+		{"add", "", "5", "+", "- Lists can be filtered and paged."},
+		{"", "4", "6", " ", "- Access tokens can be revoked by an administrator."},
+	},
+}
+
+func (h *handler) serveGallery(w http.ResponseWriter, r *http.Request) {
+	v := h.adminView(r, "Components", GalleryPath)
+	v.Data = gallerySample
+	h.render(w, h.gallery, "layout", v)
+}

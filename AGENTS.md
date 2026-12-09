@@ -16,6 +16,7 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - **Never add a version check between the CLI and a server**, and never add a CLI command that only works against one build of the server. A command that needs a server feature calls `api.Client.Require` with its capability.
 - **Never commit the release signing key.** Only its public half, `internal/update/release.pub`, is tracked. Replacing that key stops every released `toolrack` from updating itself.
 - **Never return secret plaintext** from any API, MCP tool, log line, or error.
+- **Never rename or remove a component class without the maintainer's agreement.** Extension pages are written against the class names the gallery shows, and a downstream build cannot see the change coming.
 - **Never serve an admin page without `auth.RequireAdmin`.** Everything under `/admin` is for administrators, extension pages included. A page for any signed-in user sits behind `auth.RequireUser`. Only the home page, sign-in, the health endpoints, `/api/v1/server`, and `/static` answer anyone.
 - **Never change state on a GET.** A change is a POST from a form that carries the session's CSRF token (the hidden `csrf` field; htmx sends the `X-CSRF-Token` header by itself). Do not exempt a route from the token or from the cross-origin check.
 - **Never let an access token administer.** A token works only under `/api/` (`auth.TokenPathPrefix`); the middleware refuses one anywhere else before a route sees it. Put a route under `/api/` only when a script or an agent may call it, and never widen the prefix or add a second one. Under `/api/`, a token is still refused by `auth.RequireAdmin` and `auth.RequireSession`, whoever owns it. Anything that changes who can do what (users, passwords, tokens, approving a sign-in, and later policies, raises, and draft approval) sits behind one of those two, never behind `auth.RequireUser` alone.
@@ -72,7 +73,13 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - Logs go to stderr. `TOOLRACK_LOG_FORMAT=json` selects JSON lines; `TOOLRACK_LOG_LEVEL` is `debug`, `info`, `warn`, or `error`.
 - The web interface is server-rendered `html/template` with htmx for partial updates. There is no Node toolchain and no build step: templates and static files are embedded from `internal/ui`. Third-party files live in `internal/ui/static/vendor`, unmodified, with their version, license, and checksum in the README there.
 - Templates escape by default. Use `template.HTML` only for markup produced by another template.
-- A color scheme is one `[data-theme]` block in `internal/ui/static/app.css` plus one entry in `ui.Themes`. Use the scheme's custom properties, never literal colors, in the rest of the stylesheet.
+- The interface is built from the components in `internal/ui/static/app.css`. `mise run dev` serves a page that shows each one in every state, at `/admin/components` (`TOOLRACK_DEV_GALLERY=1`); read it before writing a page.
+  - A page is a `page-head` and a stack of `unit` sections. Use the partials in `templates/components.html` (`flashes`, `field`, `confirm`, `pager`) instead of writing their markup again.
+  - A new component is one class, added to the stylesheet in alphabetical order, with an entry in `templates/gallery.html` that shows every state, in the same change. Tests fail when a template uses a class the stylesheet lacks, or the stylesheet has one the gallery does not show.
+  - Every color, size, and space is a token from the `:root` block. A color token holds its light and dark values together, and a test checks the contrast of text on each surface.
+  - `direct` and `draft` colors mark how a call runs and nothing else. Never use them as decoration.
+  - A change that cannot be taken back, or that ends someone's access, goes through the `confirm` dialog.
+  - Words in the sans face; monospace (`<code>`) only for what a person copies or compares: names, ids, codes, tool calls. Sentence case, no all-caps labels.
 - New code goes under `internal/` unless a downstream build has to import it.
 - `mise run dev` runs toolrackd on the host; `mise run stack` runs it from the container image. A new setting needs no compose change: the stack passes every `TOOLRACK_*` variable in `.env` to toolrackd.
 - Container files are named `Containerfile`, build with Podman, and use fully qualified base image names.

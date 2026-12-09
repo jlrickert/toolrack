@@ -37,6 +37,9 @@ const (
 	// administrator when no user exists. The password also has a _FILE form.
 	EnvBootstrapUser     = "TOOLRACK_BOOTSTRAP_ADMIN_USER"
 	EnvBootstrapPassword = "TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD" //nolint:gosec // a variable's name, not a credential
+	// EnvDevGallery serves the web interface's component gallery when it is
+	// "1". It is for people working on the interface.
+	EnvDevGallery = "TOOLRACK_DEV_GALLERY"
 )
 
 // Names of the settings for sign-in through an OpenID Connect provider. It
@@ -95,6 +98,8 @@ type Config struct {
 	BootstrapPassword Secret
 	// OIDC is sign-in through a provider, when configured.
 	OIDC OIDC
+	// DevGallery serves the web interface's component gallery.
+	DevGallery bool
 }
 
 // Load reads the configuration from rt's environment. Secret variables are
@@ -132,6 +137,7 @@ func Load(rt *toolkit.Runtime) (*Config, error) {
 		TrustedProxies:     proxies,
 		BootstrapUser:      strings.TrimSpace(rt.Get(EnvBootstrapUser)),
 		BootstrapPassword:  bootstrapPassword,
+		DevGallery:         strings.TrimSpace(rt.Get(EnvDevGallery)) == "1",
 	}, nil
 }
 

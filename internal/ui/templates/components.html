@@ -1,0 +1,85 @@
+{{/* Shared components. Each takes the arguments its comment lists; build
+     them with dict. The gallery shows every one. */}}
+
+{{/* flashes: the view. Shows its Notice and Error. */}}
+{{define "flashes"}}
+{{- if .Notice}}
+<p class="flash ok" role="status">{{.Notice}}</p>
+{{- end}}
+{{- if .Error}}
+<p class="flash err" role="alert">{{.Error}}</p>
+{{- end}}
+{{end}}
+
+{{/* field: Name, Label; optional ID, Type (text), Value, Hint, Error,
+     Autocomplete, MinLength, MaxLength, Capitalize, Required, Autofocus,
+     Prose (a value that is ordinary words, so spelling is checked). */}}
+{{define "field"}}
+{{- $id := or .ID (print "f-" .Name)}}
+<div class="field">
+  <label for="{{$id}}">{{.Label}}</label>
+  <input type="{{or .Type "text"}}" id="{{$id}}" name="{{.Name}}"
+    {{- if .Value}} value="{{.Value}}"{{end}}
+    {{- if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}
+    {{- if .MinLength}} minlength="{{.MinLength}}"{{end}}
+    {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}
+    {{- if .Capitalize}} autocapitalize="{{.Capitalize}}"{{end}}
+    {{- if not .Prose}} spellcheck="false"{{end}}
+    {{- if or .Hint .Error}} aria-describedby="{{if .Hint}}{{$id}}-hint{{end}}{{if and .Hint .Error}} {{end}}{{if .Error}}{{$id}}-error{{end}}"{{end}}
+    {{- if .Error}} aria-invalid="true"{{end}}
+    {{- if .Required}} required{{end}}
+    {{- if .Autofocus}} autofocus{{end}}>
+  {{- if .Hint}}
+  <p class="hint" id="{{$id}}-hint">{{.Hint}}</p>
+  {{- end}}
+  {{- if .Error}}
+  <p class="error" id="{{$id}}-error">{{.Error}}</p>
+  {{- end}}
+</div>
+{{end}}
+
+{{/* confirm: a button that opens a dialog, and the dialog, whose form makes
+     the change. ID, Open (the button's text), Title, Text, Action, CSRF,
+     Submit; optional Class (of the opening button), Danger, Name and Value
+     (one hidden field), Field (a field's arguments, for a change that needs
+     one value typed). */}}
+{{define "confirm"}}
+<button type="button" class="{{or .Class "button quiet"}}" command="show-modal" commandfor="{{.ID}}">{{.Open}}</button>
+<dialog class="confirm" id="{{.ID}}" aria-labelledby="{{.ID}}-title">
+  <h2 id="{{.ID}}-title">{{.Title}}</h2>
+  <form method="post" action="{{.Action}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{- if .Name}}
+    <input type="hidden" name="{{.Name}}" value="{{.Value}}">
+    {{- end}}
+    <p>{{.Text}}</p>
+    {{- if .Field}}
+    {{- template "field" .Field}}
+    {{- end}}
+    <p class="actions">
+      <button type="button" class="button quiet" command="close" commandfor="{{.ID}}"{{if not .Field}} autofocus{{end}}>Cancel</button>
+      <button type="submit" class="button{{if .Danger}} danger{{end}}">{{.Submit}}</button>
+    </p>
+  </form>
+</dialog>
+{{end}}
+
+{{/* pager: From, To, Total, and the addresses Prev and Next, each empty at
+     that end. Shows nothing when everything fits on one page. */}}
+{{define "pager"}}
+{{- if or .Prev .Next}}
+<nav class="pager" aria-label="Pages">
+  {{- if .Prev}}
+  <a href="{{.Prev}}" rel="prev">Previous</a>
+  {{- else}}
+  <span aria-disabled="true">Previous</span>
+  {{- end}}
+  <span>{{.From}} to {{.To}} of {{.Total}}</span>
+  {{- if .Next}}
+  <a href="{{.Next}}" rel="next">Next</a>
+  {{- else}}
+  <span aria-disabled="true">Next</span>
+  {{- end}}
+</nav>
+{{- end}}
+{{end}}

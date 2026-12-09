@@ -17,6 +17,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -52,18 +53,8 @@ const checkLifetime = 2 * time.Second
 // timeLayout is how the status page prints a moment.
 const timeLayout = "2006-01-02 15:04:05 UTC"
 
-// Theme is a color scheme the theme menu offers. Each has a matching
-// [data-theme] block in static/app.css.
-type Theme struct{ ID, Name string }
-
-// Themes lists the color schemes, the default first.
-var Themes = []Theme{
-	{"kanagawa-wave", "Kanagawa Wave"},
-	{"kanagawa-dragon", "Kanagawa Dragon"},
-	{"kanagawa-lotus", "Kanagawa Lotus"},
-	{"gruvbox-dark", "Gruvbox Dark"},
-	{"tokyo-night", "Tokyo Night"},
-}
+// GalleryPath is where the component gallery is served when it is on.
+const GalleryPath = "/admin/components"
 
 // Page is an admin page contributed by an extension.
 type Page struct {
@@ -119,9 +110,12 @@ type Options struct {
 	Logger *slog.Logger
 	// Clock tells the time. Nil means the system clock.
 	Clock clock.Clock
+	// Gallery serves the component gallery at GalleryPath, for people
+	// working on the interface.
+	Gallery bool
 }
 
-// navGroup is a titled list of links in the admin sidebar.
+// navGroup is a titled list of links in the rail.
 type navGroup struct {
 	Title string
 	Items []navItem
@@ -131,13 +125,12 @@ type navItem struct{ Title, URL string }
 
 // view is what every template renders from.
 type view struct {
-	Title        string
-	Version      string
-	DefaultTheme string
-	Themes       []Theme
-	// Nav is the admin sidebar. Empty outside /admin.
+	Title   string
+	Version string
+	// Nav is the rail. Empty on a page that is one narrow column: the home
+	// page, sign-in, and the pages a person passes through on the way in.
 	Nav []navGroup
-	// Active is the URL of the current sidebar entry.
+	// Active is the URL of the current rail entry.
 	Active string
 	// Crumb, Body: an extension page's breadcrumb and content.
 	Crumb string
@@ -202,8 +195,8 @@ type handler struct {
 	exts    []extension
 	caps    []string
 
-	home, admin, page, fragment *template.Template
-	acct                        accountTemplates
+	home, admin, page, fragment, gallery *template.Template
+	acct                                 accountTemplates
 }
 
 // Mount returns a function that registers the interface's routes.
@@ -215,18 +208,23 @@ func Mount(opts Options) func(chi.Router) {
 	h.started = h.clock.Now()
 	h.caps = slices.Sorted(slices.Values(opts.Capabilities))
 
+	// Every page gets the layout and the shared components.
 	parse := func(files ...string) *template.Template {
-		return template.Must(template.ParseFS(templateFS, files...))
+		files = append([]string{"templates/layout.html", "templates/components.html"}, files...)
+		return template.Must(template.New("layout").Funcs(funcs).ParseFS(templateFS, files...))
 	}
-	h.home = parse("templates/layout.html", "templates/home.html")
-	h.admin = parse("templates/layout.html", "templates/status.html", "templates/admin.html")
-	h.page = parse("templates/layout.html", "templates/page.html")
+	h.home = parse("templates/home.html")
+	h.admin = parse("templates/status.html", "templates/admin.html")
+	h.page = parse("templates/page.html")
 	h.fragment = parse("templates/status.html")
 
 	h.nav = []navGroup{{Title: "Instance", Items: []navItem{{Title: "Status", URL: "/admin"}}}}
 	if opts.Auth != nil {
 		h.acct = parseAccountTemplates(parse)
 		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Users", URL: "/admin/users"})
+	}
+	if opts.Gallery {
+		h.gallery = parse("templates/gallery.html")
 	}
 	for _, name := range opts.Extensions {
 		ext := extension{Name: name}
@@ -244,6 +242,9 @@ func Mount(opts Options) func(chi.Router) {
 			group.Items = append(group.Items, navItem{Title: p.Title, URL: p.URL()})
 		}
 		h.nav = append(h.nav, group)
+	}
+	if opts.Gallery {
+		h.nav = append(h.nav, navGroup{Title: "Development", Items: []navItem{{Title: "Components", URL: GalleryPath}}})
 	}
 
 	static, err := fs.Sub(staticFS, "static")
@@ -264,6 +265,9 @@ func Mount(opts Options) func(chi.Router) {
 		}
 		if opts.Auth != nil {
 			h.mountAccounts(r, admin)
+		}
+		if opts.Gallery {
+			admin.Get(GalleryPath, h.serveGallery)
 		}
 		r.Get("/static/*", func(w http.ResponseWriter, req *http.Request) {
 			// Files only: no directory listings.
@@ -309,13 +313,11 @@ func staticETags(static fs.FS) map[string]string {
 
 func (h *handler) view(r *http.Request, title string) view {
 	v := view{
-		Title:        title,
-		Version:      h.opts.Version,
-		DefaultTheme: Themes[0].ID,
-		Themes:       Themes,
-		CSRF:         auth.CSRFToken(r.Context()),
-		CanSignIn:    h.opts.Auth != nil,
-		Notice:       notices[r.URL.Query().Get("notice")],
+		Title:     title,
+		Version:   h.opts.Version,
+		CSRF:      auth.CSRFToken(r.Context()),
+		CanSignIn: h.opts.Auth != nil,
+		Notice:    notices[r.URL.Query().Get("notice")],
 	}
 	if user, ok := auth.UserFrom(r.Context()); ok {
 		v.User = &user
@@ -323,10 +325,45 @@ func (h *handler) view(r *http.Request, title string) view {
 	return v
 }
 
-func (h *handler) adminView(r *http.Request, title, active string) view {
+// accountNav is the rail group every signed-in person gets.
+var accountNav = navGroup{Title: "You", Items: []navItem{{Title: "Account", URL: "/account"}}}
+
+// railView is a view for a page with the rail: the administrator's groups
+// for an administrator, and the person's own account when there are accounts.
+func (h *handler) railView(r *http.Request, title, active string) view {
 	v := h.view(r, title)
-	v.Nav, v.Active = h.nav, active
+	v.Active = active
+	if v.User != nil && v.User.Admin() {
+		v.Nav = append(v.Nav, h.nav...)
+	}
+	if h.opts.Auth != nil {
+		v.Nav = append(v.Nav, accountNav)
+	}
 	return v
+}
+
+func (h *handler) adminView(r *http.Request, title, active string) view {
+	return h.railView(r, title, active)
+}
+
+// funcs are the functions templates may call.
+var funcs = template.FuncMap{
+	// dict builds the argument of a shared component from name and value
+	// pairs: {{template "field" (dict "Name" "username" "Label" "Username")}}.
+	"dict": func(pairs ...any) (map[string]any, error) {
+		if len(pairs)%2 != 0 {
+			return nil, errors.New("dict: a name has no value")
+		}
+		m := make(map[string]any, len(pairs)/2)
+		for i := 0; i < len(pairs); i += 2 {
+			name, ok := pairs[i].(string)
+			if !ok {
+				return nil, errors.New("dict: a name is not a string")
+			}
+			m[name] = pairs[i+1]
+		}
+		return m, nil
+	},
 }
 
 func (h *handler) serveHome(w http.ResponseWriter, r *http.Request) {

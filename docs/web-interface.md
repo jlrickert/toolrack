@@ -15,9 +15,34 @@
 
 The status page refreshes itself every five seconds. If the database stops answering, the page says so; the cause is written to the `toolrackd` log, not to the page.
 
-## Color schemes
+The users list shows 20 accounts a page. Filter it by part of a username or name, and by role.
 
-The menu in the top bar switches the color scheme: Kanagawa Wave (the default), Kanagawa Dragon, Kanagawa Lotus (light), Gruvbox Dark, and Tokyo Night. The choice is stored in your browser, so it applies to that browser only.
+A change that ends someone's access, such as disabling a user or revoking a token, asks you to confirm it first.
+
+## Appearance
+
+The interface has a light and a dark scheme and follows your system's setting. The **Appearance** menu, at the foot of the navigation, fixes it to one of them. The choice is stored in your browser, so it applies to that browser only.
+
+## Pages from extensions
+
+An extension's admin page supplies its content, and toolrack puts it under the page's heading. Build the content from the same parts as the built-in pages:
+
+```html
+<section class="unit">
+  <div class="unit-label"><h2>Invoices</h2><span class="count">3</span></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>Plan</dt><dd>team</dd>
+    </dl>
+    <div class="scroll" role="region" aria-label="Invoices" tabindex="0">
+      <table class="data">…</table>
+    </div>
+    <p class="hint">Invoices are issued on the first of the month.</p>
+  </div>
+</section>
+```
+
+Set `TOOLRACK_DEV_GALLERY=1` to serve a page of every part, in each of its states, at `/admin/components`. The class names shown there are stable.
 
 ## Reaching it from elsewhere
 

@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"html/template"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -107,16 +105,16 @@ func TestHomeLinksToAdmin(t *testing.T) {
 	body := rec.Body.String()
 	require.Contains(t, body, `href="/admin"`)
 	require.Contains(t, body, "1.2.3")
-	require.Contains(t, body, `data-theme="kanagawa-wave"`)
-	for _, th := range ui.Themes {
-		require.Contains(t, body, `<option value="`+th.ID+`">`+th.Name+`</option>`)
+	// The appearance menu offers the system's scheme and the two of ours.
+	for _, scheme := range []string{"system", "light", "dark"} {
+		require.Contains(t, body, `<option value="`+scheme+`">`)
 	}
 }
 
 func TestPagesHaveNothingInline(t *testing.T) {
 	// The Content-Security-Policy allows only files toolrackd serves.
-	opts := ui.Options{Migrations: current}
-	for _, path := range []string{"/", "/admin", "/admin/status"} {
+	opts := ui.Options{Migrations: current, Gallery: true}
+	for _, path := range []string{"/", "/admin", "/admin/status", ui.GalleryPath} {
 		body := get(t, opts, path).Body.String()
 		require.NotContains(t, body, "<style", path)
 		require.NotContains(t, body, " style=", path)
@@ -151,14 +149,14 @@ func TestAdminStatus(t *testing.T) {
 	require.Contains(t, body, `hx-get="/admin/status"`)
 	require.Contains(t, body, `<span class="state ok">ready</span>`)
 	require.Contains(t, body, `<span class="state ok">current</span>`)
-	require.Contains(t, body, "<td>1.2.3</td>")
-	require.Contains(t, body, "<td>2026-01-02 03:04:05 UTC</td>")
+	require.Contains(t, body, "<dd><code>1.2.3</code></dd>")
+	require.Contains(t, body, "<dd>2026-01-02 03:04:05 UTC</dd>")
 	require.Contains(t, body, "<dd>1m30s</dd>")
-	require.Contains(t, body, `<tr><td>core</td><td class="num">3</td><td class="num">0</td></tr>`)
+	require.Contains(t, body, `<tr><td><code>core</code></td><td class="num">3</td><td class="num">0</td></tr>`)
 	require.Contains(t, body, `<a href="/admin/ext/billing/invoices">Invoices</a>`)
 	require.Contains(t, body, `<a href="/admin" aria-current="page">Status</a>`)
 	// An extension without pages is listed, but gets no navigation group.
-	require.Contains(t, body, "<td>plain</td>")
+	require.Contains(t, body, "<td><code>plain</code></td>")
 	require.NotContains(t, body, "<h2>plain</h2>")
 }
 
@@ -260,10 +258,12 @@ func TestExtensionPage(t *testing.T) {
 
 func TestStaticFiles(t *testing.T) {
 	for path, contentType := range map[string]string{
-		"/static/app.css":            "text/css; charset=utf-8",
-		"/static/theme.js":           "text/javascript; charset=utf-8",
-		"/static/favicon.svg":        "image/svg+xml",
-		"/static/vendor/htmx.min.js": "text/javascript; charset=utf-8",
+		"/static/app.css":                     "text/css; charset=utf-8",
+		"/static/scheme.js":                   "text/javascript; charset=utf-8",
+		"/static/dialog.js":                   "text/javascript; charset=utf-8",
+		"/static/fonts/instrument-sans.woff2": "font/woff2",
+		"/static/favicon.svg":                 "image/svg+xml",
+		"/static/vendor/htmx.min.js":          "text/javascript; charset=utf-8",
 	} {
 		rec := get(t, ui.Options{}, path)
 		require.Equal(t, http.StatusOK, rec.Code, path)
@@ -289,15 +289,6 @@ func TestStaticFiles(t *testing.T) {
 	for _, path := range []string{"/static/", "/static/vendor/", "/static/missing.css", "/static/../ui.go"} {
 		require.NotEqual(t, http.StatusOK, get(t, ui.Options{}, path).Code, path)
 	}
-}
-
-func TestEveryThemeHasAStylesheetBlock(t *testing.T) {
-	css, err := fs.ReadFile(os.DirFS("static"), "app.css")
-	require.NoError(t, err)
-	for _, th := range ui.Themes {
-		require.Contains(t, string(css), `[data-theme="`+th.ID+`"]`, th.Name)
-	}
-	require.Equal(t, len(ui.Themes), strings.Count(string(css), `[data-theme="`), "a stylesheet block has no menu entry")
 }
 
 func TestValidPagePath(t *testing.T) {

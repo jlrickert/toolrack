@@ -60,6 +60,8 @@ services:
       # administrator choose a new password at the first sign-in.
       TOOLRACK_BOOTSTRAP_ADMIN_USER: ${TOOLRACK_BOOTSTRAP_ADMIN_USER:-admin}
       TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD: ${TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD:-toolrack-dev-admin}
+      # The page of interface components, at /admin/components.
+      TOOLRACK_DEV_GALLERY: ${TOOLRACK_DEV_GALLERY:-1}
     depends_on:
       postgres:
         condition: service_healthy

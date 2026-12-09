@@ -1,96 +1,98 @@
 {{define "content"}}
-<p class="crumbs">admin / <a href="/admin/users">users</a></p>
-<h1>{{.Data.Subject.Username}}</h1>
-{{- if .Notice}}
-<p class="flash ok" role="status">{{.Notice}}</p>
-{{- end}}
-{{- if .Error}}
-<p class="flash err" role="alert">{{.Error}}</p>
-{{- end}}
+<header class="page-head">
+  <div>
+    <p class="crumbs"><a href="/admin/users">Users</a></p>
+    <h1>{{.Data.Subject.Username}}</h1>
+  </div>
+</header>
+{{- template "flashes" .}}
 {{- with .Data.Subject}}
-<div class="panels">
-  <section class="panel">
-    <h2>Account</h2>
-    <table class="data">
-      <tbody>
-        <tr><th scope="row">Name</th><td>{{.DisplayName}}</td></tr>
-        <tr><th scope="row">Role</th><td>{{if .Admin}}administrator{{if .OIDCAdmin}} (from the identity provider){{end}}{{else}}user{{end}}</td></tr>
-        <tr><th scope="row">Signs in with</th><td>{{if .HasPassword}}password{{else}}provider{{end}}</td></tr>
-        <tr><th scope="row">State</th><td>
-          {{- if .Disabled}}<span class="state err">disabled</span>
-          {{- else if .MustChangePassword}}<span class="state warn">must change password</span>
-          {{- else}}<span class="state ok">active</span>{{end -}}
-        </td></tr>
-        <tr><th scope="row">Created</th><td>{{$.Data.Created}}</td></tr>
-      </tbody>
-    </table>
+<section class="unit">
+  <div class="unit-label"><h2>Account</h2></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>Name</dt><dd>{{.DisplayName}}</dd>
+      <dt>Role</dt><dd>{{if .Admin}}administrator{{if .OIDCAdmin}} (from the identity provider){{end}}{{else}}user{{end}}</dd>
+      <dt>Signs in with</dt><dd>{{if .HasPassword}}password{{else}}provider{{end}}</dd>
+      <dt>State</dt>
+      <dd>
+        {{- if .Disabled}}<span class="state err">disabled</span>
+        {{- else if .MustChangePassword}}<span class="state warn">must change password</span>
+        {{- else}}<span class="state ok">active</span>{{end -}}
+      </dd>
+      <dt>Created</dt><dd>{{$.Data.Created}}</dd>
+    </dl>
     {{- if eq .ID $.User.ID}}
-    <p class="meta pad">This is your own account. Another administrator can change its role or disable it.</p>
+    <p class="hint">This is your own account. Another administrator can change its role or disable it.</p>
     {{- else}}
-    <div class="actions-row">
+    <div class="actions">
+      {{- if .IsAdmin}}
+      {{- template "confirm" (dict "ID" "remove-admin" "Open" "Remove administrator" "Title" (print "Remove administrator from " .Username "?") "Text" "They keep their account and lose the admin pages at once." "Action" (print "/admin/users/" .ID "/admin") "Name" "value" "Value" "0" "CSRF" $.CSRF "Submit" "Remove administrator" "Danger" true)}}
+      {{- else}}
       <form method="post" action="/admin/users/{{.ID}}/admin">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="value" value="{{if .IsAdmin}}0{{else}}1{{end}}">
-        <button type="submit" class="button quiet">{{if .IsAdmin}}Remove administrator{{else}}Make administrator{{end}}</button>
+        <input type="hidden" name="value" value="1">
+        <button type="submit" class="button quiet">Make administrator</button>
       </form>
+      {{- end}}
+      {{- if .Disabled}}
       <form method="post" action="/admin/users/{{.ID}}/disabled">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="value" value="{{if .Disabled}}0{{else}}1{{end}}">
-        <button type="submit" class="button quiet{{if not .Disabled}} danger{{end}}">{{if .Disabled}}Enable{{else}}Disable{{end}}</button>
+        <input type="hidden" name="value" value="0">
+        <button type="submit" class="button quiet">Enable</button>
       </form>
+      {{- else}}
+      {{- template "confirm" (dict "ID" "disable" "Class" "button quiet danger" "Open" "Disable" "Title" (print "Disable " .Username "?") "Text" "They are signed out everywhere and their access tokens stop working. You can enable the account again later." "Action" (print "/admin/users/" .ID "/disabled") "Name" "value" "Value" "1" "CSRF" $.CSRF "Submit" "Disable user" "Danger" true)}}
+      {{- end}}
     </div>
     {{- end}}
-  </section>
+  </div>
+</section>
 
-  <section class="panel">
-    <h2>Reset password</h2>
-    <form method="post" action="/admin/users/{{.ID}}/password" class="stack">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <label>Temporary password
-        <input type="password" name="password" autocomplete="new-password" minlength="{{$.Data.MinLen}}" required>
-        <small>At least {{$.Data.MinLen}} characters. This signs the user out everywhere and revokes their access tokens, and they choose their own password at the next sign-in.</small>
-      </label>
-      <button type="submit" class="button quiet">Reset password</button>
-    </form>
-  </section>
+<section class="unit">
+  <div class="unit-label"><h2>Password</h2></div>
+  <div class="unit-body">
+    <p>Give the user a temporary password. They choose their own at the next sign-in.</p>
+    <div class="actions">
+      {{- template "confirm" (dict "ID" "reset-password" "Open" "Reset password" "Title" (print "Reset the password of " .Username "?") "Text" "This signs the user out everywhere and revokes their access tokens." "Action" (print "/admin/users/" .ID "/password") "CSRF" $.CSRF "Submit" "Reset password" "Danger" true "Field" (dict "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "new-password" "MinLength" $.Data.MinLen "Required" true "Autofocus" true "Hint" (print "At least " $.Data.MinLen " characters.")))}}
+    </div>
+  </div>
+</section>
 
-  <section class="panel wide">
-    <h2>Access tokens</h2>
-    <table class="data">
-      <thead>
-        <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Made by</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"></th></tr>
-      </thead>
-      <tbody>
-        {{- range $.Data.Tokens}}
-        <tr>
-          <td>{{.Name}}</td>
-          <td>{{.Prefix}}…</td>
-          <td>{{.Kind}}</td>
-          <td>{{.Created}}</td>
-          <td>{{.LastUsed}}</td>
-          <td>{{.Expires}}</td>
-          <td>
-            <form method="post" action="/admin/users/{{$.Data.Subject.ID}}/tokens/{{.ID}}/revoke">
-              <input type="hidden" name="csrf" value="{{$.CSRF}}">
-              <button type="submit" class="link danger">Revoke</button>
-            </form>
-          </td>
-        </tr>
-        {{- else}}
-        <tr><td colspan="7" class="empty">No access tokens.</td></tr>
-        {{- end}}
-      </tbody>
-    </table>
+<section class="unit">
+  <div class="unit-label"><h2>Access tokens</h2><span class="count">{{len $.Data.Tokens}}</span></div>
+  <div class="unit-body">
     {{- if $.Data.Tokens}}
-    <div class="actions-row">
-      <form method="post" action="/admin/users/{{.ID}}/tokens/revoke">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button type="submit" class="button quiet danger">Revoke all</button>
-      </form>
+    <div class="scroll" role="region" aria-label="Access tokens" tabindex="0">
+      <table class="data collapse">
+        <thead>
+          <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Made by</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+        </thead>
+        <tbody>
+          {{- range $.Data.Tokens}}
+          <tr>
+            <td data-label="Name">{{.Name}}</td>
+            <td data-label="Token"><code>{{.Prefix}}…</code></td>
+            <td data-label="Made by">{{.Kind}}</td>
+            <td data-label="Created">{{.Created}}</td>
+            <td data-label="Last used">{{.LastUsed}}</td>
+            <td data-label="Expires">{{.Expires}}</td>
+            <td>
+              {{- template "confirm" (dict "ID" (print "revoke-" .ID) "Class" "link danger" "Open" "Revoke" "Title" (print "Revoke the token " .Name "?") "Text" "Anything that uses this token stops working at once. This cannot be undone." "Action" (print "/admin/users/" $.Data.Subject.ID "/tokens/" .ID "/revoke") "CSRF" $.CSRF "Submit" "Revoke token" "Danger" true)}}
+            </td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
     </div>
+    <div class="actions">
+      {{- template "confirm" (dict "ID" "revoke-all" "Class" "button quiet danger" "Open" "Revoke all" "Title" (print "Revoke every token of " .Username "?") "Text" "Every script and agent acting as this user stops working at once. This cannot be undone." "Action" (print "/admin/users/" .ID "/tokens/revoke") "CSRF" $.CSRF "Submit" "Revoke all tokens" "Danger" true)}}
+    </div>
+    {{- else}}
+    <p class="empty">No access tokens. The user makes them on their account page.</p>
     {{- end}}
-    <p class="meta pad">A token acts as this user from a script or an agent. Revoke one that may be in the wrong hands; the user can make another on their account page.</p>
-  </section>
-</div>
+    <p class="hint">A token acts as this user from a script or an agent. Revoke one that may be in the wrong hands; the user can make another on their account page.</p>
+  </div>
+</section>
 {{- end}}
 {{end}}
