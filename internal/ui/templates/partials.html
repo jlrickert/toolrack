@@ -1,19 +1,20 @@
 {{/* Parts that more than one page shows. Unlike the components, each is
      about one thing toolrack holds. */}}
 
-{{/* connections: Rows (connection rows); Address shows the address column. */}}
+{{/* connections: Rows (connection rows); Address shows where each one's
+     server is. */}}
 {{define "connections"}}
 <div class="scroll" role="region" aria-label="Your connections" tabindex="0">
   <table class="data collapse">
     <thead>
-      <tr><th scope="col">Name</th>{{if .Address}}<th scope="col">Address</th>{{end}}<th scope="col">State</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Direct</th></tr>
+      <tr><th scope="col">Name</th>{{if .Address}}<th scope="col">Server</th>{{end}}<th scope="col">State</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Direct</th></tr>
     </thead>
     <tbody>
       {{- range .Rows}}
       <tr>
         <th scope="row" data-label="Name"><a href="{{.URL}}"><code>{{.Name}}</code></a></th>
         {{- if $.Address}}
-        <td data-label="Address"><code>{{.Address}}</code></td>
+        <td data-label="Server">{{template "server" .}}</td>
         {{- end}}
         <td data-label="State"><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></td>
         <td data-label="Tools" class="num">{{.Tools}}</td>
@@ -24,6 +25,12 @@
   </table>
 </div>
 {{end}}
+
+{{/* server: where a connection's server is. An address, or for a server on
+     its owner's machine, its name there and the relay that reaches it. */}}
+{{define "server"}}
+{{- if .Relayed}}<span><code>{{.RelayServer}}</code> on the relay <code>{{.RelayName}}</code></span>{{else}}<code>{{.Address}}</code>{{end}}
+{{- end}}
 
 {{/* tokens: Rows (token rows, each with the address its revocation is
      posted to) and CSRF. */}}
