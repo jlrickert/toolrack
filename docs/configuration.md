@@ -119,7 +119,7 @@ The repository's `compose.yml` runs a complete local instance in containers: Pos
 ```sh
 mise run stack         # build the image and start everything
 mise run stack:logs    # follow toolrackd's logs
-mise run stack:down    # stop the containers; the database volume is kept
+mise run down          # stop the containers; the database volume is kept
 ```
 
 toolrackd then answers on `http://127.0.0.1:8080`. On a new database, sign in as `admin` with the password `toolrack-dev-admin`; you are asked to choose your own straight away. `mise run dev` uses the same pair.

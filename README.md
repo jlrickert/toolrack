@@ -39,7 +39,7 @@ Or download an archive from the [releases page](https://github.com/jlrickert/too
 Requirements: [mise](https://mise.jdx.dev), and Podman with `podman compose` for the development database and the container image. toolrackd stores its state in PostgreSQL.
 
 ```sh
-mise install          # Go and golangci-lint at pinned versions
+mise install          # Go and golangci-lint, at the versions CI uses
 mise run build        # ./bin/toolrackd and ./bin/toolrack
 mise run test         # unit tests; needs no database
 mise run test:pg      # all tests, against a throwaway PostgreSQL container
@@ -51,7 +51,7 @@ mise run mcptest      # a test MCP server on 127.0.0.1:9090, to add as a connect
 mise run image        # container image
 mise run stack        # the same as dev, with toolrackd in a container too
 mise run stack:logs   # follow the containerized toolrackd's logs
-mise run stack:down   # stop every container; the database volume is kept
+mise run down         # stop every container; the database volume is kept
 ```
 
 Either way, open `http://127.0.0.1:8080` for the [web interface](docs/web-interface.md). On a new database, sign in as `admin` with the password `toolrack-dev-admin`, and choose your own when asked. [Users and sign-in](docs/users.md) covers accounts.
