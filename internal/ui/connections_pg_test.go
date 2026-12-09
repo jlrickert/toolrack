@@ -169,7 +169,7 @@ func TestConnectionsPages(t *testing.T) {
 	// The overview says how to connect an agent, and the account page
 	// points there.
 	_, body = b.get("/")
-	require.Contains(t, body, base+"/api/mcp")
+	require.Contains(t, body, base+"/api/v1/mcp")
 	require.Contains(t, body, "toolrack mcp")
 	_, body = b.get("/account")
 	require.Contains(t, body, `href="/#agents"`)

@@ -8,7 +8,7 @@ There are two ways to connect. Both act as you.
 
 For an agent that connects to MCP servers by address. Give it:
 
-- the address `https://mcp.example.com/api/mcp`, with your server's address in place of the example;
+- the address `https://mcp.example.com/api/v1/mcp`, with your server's address in place of the example;
 - an [access token](users.md#access-tokens), sent as a bearer token.
 
 Create the token on your **Account** page. The **Overview** page shows the address for your server. Many agents take both in a configuration like this:
@@ -18,7 +18,7 @@ Create the token on your **Account** page. The **Overview** page shows the addre
   "mcpServers": {
     "toolrack": {
       "type": "http",
-      "url": "https://mcp.example.com/api/mcp",
+      "url": "https://mcp.example.com/api/v1/mcp",
       "headers": { "Authorization": "Bearer ${TOOLRACK_TOKEN}" }
     }
   }

@@ -16,7 +16,7 @@ import (
 
 // MCPPath is where an agent reaches its owner's tools: an MCP server over
 // streamable HTTP.
-const MCPPath = "/api/mcp"
+const MCPPath = "/api/v1/mcp"
 
 // CapGateway: the server answers MCP at MCPPath. `toolrack mcp` needs it.
 const CapGateway = "gateway"

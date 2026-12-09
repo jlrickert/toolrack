@@ -363,7 +363,7 @@ func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
 	require.NoError(t, chi.Walk(routes, walk))
 	// The walk saw the routes that matter most, not an empty router.
 	for _, route := range []string{"/", "/healthz", "/login", "/device", "/account/tokens", "/admin/users/{id}/password", "/oauth/token", "/api/v1/whoami",
-		"/api/mcp", "/connections", "/connections/{id}/credential", "/connections/{id}/modes", "/connections/{id}/tools/{tool}/accept"} {
+		"/api/v1/mcp", "/connections", "/connections/{id}/credential", "/connections/{id}/modes", "/connections/{id}/tools/{tool}/accept"} {
 		require.True(t, seen[route], route)
 	}
 }
