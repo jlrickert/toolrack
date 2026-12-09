@@ -1,8 +1,11 @@
 // Package server builds toolrackd's HTTP handler.
 //
 // It serves liveness (/healthz) and readiness (/readyz) itself. Everything
-// else, starting with the web interface in internal/ui, arrives through
-// Options.Mounts.
+// else (the web interface in internal/ui, the API in internal/api, and an
+// extension's routes) arrives through Options.Mounts, behind the middleware
+// in Options.Middleware. The handler recovers from a panic, sends the
+// security headers, refuses a request from another site that would change
+// state, and gives a request at most RequestTimeout.
 package server
 
 import (

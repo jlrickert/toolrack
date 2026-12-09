@@ -1,14 +1,23 @@
 # toolrack
 
-Toolrack is a multi-user gateway for MCP servers. Agents connect to toolrack instead of to each server, and toolrack decides what each agent can do.
+Toolrack is a multi-user gateway for MCP servers. Agents connect to toolrack instead of to each server, and each person decides which tools their agents may call.
 
-- **Tools depend on context.** Which tools and resources an agent sees is configured per context, not fixed per client.
-- **Direct or draft.** A direct call runs immediately. A draft call is recorded into a script of tool calls that the agent can keep revising without touching live data. A person reviews the draft and applies it.
-- **The shape of a call matters.** The same tool can be direct when a parameter points at a local target and draft-only when it points at production.
-- **Raise when needed.** Direct access can be granted temporarily.
-- **Built for teams.** Roles, policies, and groups govern access. Integration with an OpenID Connect provider such as Keycloak, and with OpenBao for secrets, is optional.
+What it does today:
 
-> **Status:** early. What works today: accounts and sign-in, connecting your own MCP servers, choosing which tools your agents see, and direct calls. See [Connections and tools](docs/connections.md) and [Connecting an agent](docs/agents.md). Drafts, shape rules, raises, and policies are not built yet.
+- **One address for every server.** You add the MCP servers you use as connections. Your agents connect to toolrack and reach the tools of all of them.
+- **You choose the tools.** Every tool starts hidden. An agent sees and calls only the tools you set to direct, and a direct call runs at once.
+- **A changed tool is held.** When a server changes a tool you turned on, agents stop seeing it until you have read the change and accepted it.
+- **Credentials stay with toolrack.** A connection's credential is stored encrypted and sent only to its server. Your agents never hold it.
+- **Accounts for a team.** Each person has their own connections, which nobody else sees. People sign in with a password or through an OpenID Connect provider such as Keycloak, and programs use access tokens.
+
+Planned, and not built yet:
+
+- **Drafts.** A draft call is recorded into a script of tool calls that the agent can keep revising without touching live data. A person reviews the draft and applies it.
+- **Rules on the shape of a call.** The same tool can be direct when a parameter points at a local target and draft-only when it points at production.
+- **Raises.** Direct access granted for a limited time.
+- **Policies and groups**, and sharing a connection between people.
+
+> **Status:** early. Start with [Connections and tools](docs/connections.md) and [Connecting an agent](docs/agents.md).
 
 ## Binaries
 

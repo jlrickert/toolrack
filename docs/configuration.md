@@ -51,7 +51,7 @@ To replace the key:
 
 1. Set `TOOLRACK_SECRET_KEY_OLD` to the key in use, and `TOOLRACK_SECRET_KEY` to a new one.
 2. Restart `toolrackd`. It reads credentials sealed with either key.
-3. Run `toolrackd secrets rotate` with the same settings. It seals every credential again with the new key and prints how many.
+3. Run `toolrackd secrets rotate` with the same settings. It seals every credential again with the new key and prints how many. A credential that neither key opens is left as it is and counted on a second line; its owner has to [enter it again](connections.md#replacing-a-credential).
 4. Remove `TOOLRACK_SECRET_KEY_OLD` and restart.
 
 ## Private addresses

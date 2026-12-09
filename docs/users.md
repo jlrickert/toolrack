@@ -4,9 +4,11 @@ toolrack has user accounts. A person signs in on the web interface with a userna
 
 | Who                  | Can open                                                        |
 | -------------------- | --------------------------------------------------------------- |
-| Nobody signed in     | The home page, the sign-in page, and the health endpoints.      |
+| Nobody signed in     | The home page, the sign-in page, the health endpoints, and the [server description](configuration.md#server-description). |
 | A signed-in user     | Their overview, their connections and tools, and their account page. |
 | An administrator     | Everything under `/admin`, including the pages extensions add.  |
+
+`toolrack login` also starts without a sign-in: it asks the server for a code, and gets its token only after a signed-in person approves that code in a browser.
 
 People can also sign in through an OpenID Connect provider, when one is configured. See [Single sign-on](oidc.md).
 
@@ -74,9 +76,16 @@ The browser can be on another machine, so this works over SSH. Approve only a si
 
 `toolrack login` saves an access token for that server in `credentials.json` under `toolrack` in your state directory (`~/.local/state` on Linux and macOS unless `XDG_STATE_HOME` says otherwise). Only you can read the file. Each server address has its own entry.
 
+The approval page names the machine that asked by its hostname. To show something else there, pass `--name`:
+
 ```sh
-toolrack whoami    # who the CLI is signed in as
-toolrack logout    # revoke the token on the server and forget it here
+toolrack login --name "build server"
+```
+
+```sh
+toolrack whoami           # who the CLI is signed in as
+toolrack whoami --json    # the same as JSON, for a script
+toolrack logout           # revoke the token on the server and forget it here
 ```
 
 `--server` or `TOOLRACK_SERVER` chooses the server, as for every command.

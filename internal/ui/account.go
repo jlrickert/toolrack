@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/jlrickert/toolrack/internal/api"
 	"github.com/jlrickert/toolrack/internal/auth"
 )
 
@@ -16,7 +17,6 @@ import (
 const (
 	accountPath = "/account"
 	tokensPath  = accountPath + "/tokens"
-	devicePath  = "/device"
 )
 
 // mountAccount registers the account pages on a router that already
@@ -28,8 +28,8 @@ func (h *handler) mountAccount(r chi.Router) {
 	r.Post(accountPath+"/sessions/close-others", h.postCloseOthers)
 	r.Get(auth.PasswordPath, h.servePassword)
 	r.Post(auth.PasswordPath, h.postPassword)
-	r.Get(devicePath, h.serveDevice)
-	r.Post(devicePath, h.postDevice)
+	r.Get(api.DevicePath, h.serveDevice)
+	r.Post(api.DevicePath, h.postDevice)
 }
 
 // roleName is how a page names what a person may do.
@@ -289,7 +289,7 @@ func (h *handler) postDevice(w http.ResponseWriter, r *http.Request) {
 	c := change{
 		what:  "CLI sign-in denied",
 		again: func(problem string) { h.renderDevice(w, r, deviceData{}, problem) },
-		to:    devicePath, notice: noticeCLIDenied,
+		to:    api.DevicePath, notice: noticeCLIDenied,
 	}
 	approve := r.PostFormValue("decision") == "approve"
 	if approve {
