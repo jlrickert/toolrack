@@ -26,6 +26,7 @@ import (
 	"net/url"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,6 +135,9 @@ type Options struct {
 	// Hash are the cost settings for new password hashes. The zero value
 	// means DefaultHashParams.
 	Hash HashParams
+	// DeviceInterval is how often the CLI may poll while a sign-in waits
+	// for approval. Zero means DefaultDeviceInterval.
+	DeviceInterval time.Duration
 }
 
 // Service is the entry point to accounts and sessions.
@@ -149,6 +153,8 @@ type Service struct {
 	// takes the memory the cost settings name, so without a bound a burst of
 	// sign-in attempts would take that much memory each.
 	hashSlots chan struct{}
+	// deviceInterval is the least time between a CLI's polls.
+	deviceInterval time.Duration
 	// dummyHash is verified against when a username is unknown, so that an
 	// unknown user costs a sign-in attempt as much as a wrong password.
 	dummyHash string
@@ -172,6 +178,10 @@ func New(pool *pgxpool.Pool, opts Options) (*Service, error) {
 		s.secure = u.Scheme == "https"
 	}
 	s.limiter = newLimiter(s.clock)
+	s.deviceInterval = opts.DeviceInterval
+	if s.deviceInterval <= 0 {
+		s.deviceInterval = DefaultDeviceInterval
+	}
 	dummy, err := hashPassword("not a real password", s.hash)
 	if err != nil {
 		return nil, err
@@ -224,6 +234,9 @@ func newSecret(n int) (string, error) {
 	}
 	return hex.EncodeToString(b), nil
 }
+
+// formatID prints a row id for a log line or a limiter key.
+func formatID(id int64) string { return strconv.FormatInt(id, 10) }
 
 // digest is how a presented secret is stored and looked up.
 func digest(secret string) string {

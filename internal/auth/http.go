@@ -33,6 +33,7 @@ type ctxKey struct{}
 type identity struct {
 	user    User
 	session *Session
+	token   *Token
 }
 
 // WithUser returns a context that carries user as the signed-in user, with
@@ -56,6 +57,16 @@ func SessionFrom(ctx context.Context) (Session, bool) {
 		return Session{}, false
 	}
 	return *id.session, true
+}
+
+// TokenFrom returns the access token behind a request, when it was
+// authenticated by one and not by a browser session.
+func TokenFrom(ctx context.Context) (Token, bool) {
+	id, ok := ctx.Value(ctxKey{}).(identity)
+	if !ok || id.token == nil {
+		return Token{}, false
+	}
+	return *id.token, true
 }
 
 // CSRFToken returns the token a page must send back with a request that
@@ -146,8 +157,21 @@ func safeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
 
+// bearer returns the token from an Authorization header, or "".
+func bearer(r *http.Request) string {
+	const scheme = "bearer "
+	h := r.Header.Get("Authorization")
+	if len(h) <= len(scheme) || !strings.EqualFold(h[:len(scheme)], scheme) {
+		return ""
+	}
+	return strings.TrimSpace(h[len(scheme):])
+}
+
 // Middleware authenticates each request. It runs for every route:
 //
+//   - An access token in the Authorization header puts its owner in the
+//     request's context. A token that is not valid is refused outright; the
+//     request does not fall back to a cookie or to being anonymous.
 //   - A valid session cookie puts the user in the request's context.
 //   - A request that changes state and has a session must carry the
 //     session's CSRF token, or it is refused.
@@ -157,6 +181,24 @@ func safeMethod(m string) bool {
 // It does not require a user; RequireUser and RequireAdmin do.
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if plain := bearer(r); plain != "" {
+			tok, user, err := s.authenticateToken(r.Context(), plain)
+			if errors.Is(err, ErrInvalidToken) {
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+				http.Error(w, string(ErrInvalidToken), http.StatusUnauthorized)
+				return
+			}
+			if err != nil {
+				s.log.Error("load token", "error", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			// No CSRF check: a browser never attaches this header by itself.
+			ctx := context.WithValue(r.Context(), ctxKey{}, identity{user: user, token: &tok})
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+
 		cookie, err := r.Cookie(s.name())
 		if err != nil {
 			next.ServeHTTP(w, r)
@@ -248,26 +290,72 @@ func SafeNext(next string) string {
 	return next
 }
 
-// RequireUser lets a request through only when someone is signed in. Anyone
-// else is sent to the sign-in page.
+// wantsPage reports whether a request that is not signed in should be sent
+// to the sign-in page. A client that asks for JSON is a program, and gets a
+// status code it can act on.
+func wantsPage(r *http.Request) bool {
+	accept := r.Header.Get("Accept")
+	return strings.Contains(accept, "text/html") || !strings.Contains(accept, "application/json")
+}
+
+// toLogin answers a request that needs someone to sign in first.
+func toLogin(w http.ResponseWriter, r *http.Request) {
+	if !wantsPage(r) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		http.Error(w, "Sign in first: this needs an access token or a browser session.", http.StatusUnauthorized)
+		return
+	}
+	redirect(w, r, LoginURL(r))
+}
+
+// tokenRefused is what a request authenticated by an access token is told
+// where only a browser session will do.
+const tokenRefused = "An access token cannot be used here. Sign in with a browser."
+
+// RequireUser lets a request through only when someone is signed in, by a
+// browser session or by an access token. A browser that is not is sent to
+// the sign-in page; any other client gets 401.
 func RequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := UserFrom(r.Context()); !ok {
-			redirect(w, r, LoginURL(r))
+			toLogin(w, r)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// RequireAdmin lets a request through only for a signed-in administrator.
+// RequireSession lets a request through only for a person signed in with a
+// browser. An access token is refused: what sits behind this (a person's
+// password, their tokens, approving a CLI sign-in) must not be reachable
+// with a credential a script or an agent holds.
+func RequireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := TokenFrom(r.Context()); ok {
+			http.Error(w, tokenRefused, http.StatusForbidden)
+			return
+		}
+		if _, ok := UserFrom(r.Context()); !ok {
+			toLogin(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireAdmin lets a request through only for an administrator signed in
+// with a browser. An access token never administers, whoever owns it.
 // Someone who is not signed in is sent to the sign-in page; a signed-in user
 // who is not an administrator is refused.
 func RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := TokenFrom(r.Context()); ok {
+			http.Error(w, tokenRefused, http.StatusForbidden)
+			return
+		}
 		user, ok := UserFrom(r.Context())
 		if !ok {
-			redirect(w, r, LoginURL(r))
+			toLogin(w, r)
 			return
 		}
 		if !user.Admin() {

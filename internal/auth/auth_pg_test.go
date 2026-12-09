@@ -172,6 +172,9 @@ func app(e *authtest.Env) http.Handler {
 	mux.Handle("/admin", auth.RequireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("admin " + r.Method)) //nolint:gosec // a test handler
 	})))
+	mux.Handle("/session-only", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("in person"))
+	})))
 	mux.HandleFunc(auth.PasswordPath, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("change it")) })
 	return e.Auth.Middleware(mux)
 }
