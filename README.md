@@ -24,7 +24,7 @@ Planned, and not built yet:
 | Binary      | What it is                                                                                        |
 | ----------- | ------------------------------------------------------------------------------------------------- |
 | `toolrackd` | The daemon. `toolrackd serve` runs the HTTP server; `toolrackd migrate up` prepares its database. |
-| `toolrack`  | The CLI. `toolrack mcp` runs the stdio MCP server that agents connect to.                         |
+| `toolrack`  | The CLI. `toolrack mcp` runs the stdio MCP server that agents connect to; `toolrack relay` offers the MCP servers on your own machine. |
 
 ## Install
 
@@ -59,6 +59,8 @@ Either way, open `http://127.0.0.1:8080` for the [web interface](docs/web-interf
 `mise run dev` runs toolrackd on your machine with `go run`. `mise run stack` builds the container image and runs the migrations and toolrackd in containers next to PostgreSQL. Both use the same development database and the same port, so run one at a time.
 
 To try the gateway, start `mise run dev` and `mise run mcptest`, then add `http://127.0.0.1:9090/mcp` under **Connections**. Its `change` tool rewrites the description of its `echo` tool, which shows what happens when a server changes a tool. `mise run dev` allows connections to this machine; a real deployment does not.
+
+To try [the relay](docs/relay.md), list the same test server in its file as a program, `command: go` with `args: [run, ./internal/gateway/mcptest/cmd/mcptest, -stdio]` and `cwd` set to this directory, then run `toolrack login` and `toolrack relay`.
 
 Everything works without configuration. To change a port, the database password, or a `TOOLRACK_*` setting, copy [.env.example](.env.example) to `.env`. Compose and mise both read it, and it is git-ignored.
 
