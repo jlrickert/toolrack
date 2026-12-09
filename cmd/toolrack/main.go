@@ -4,10 +4,10 @@ package main
 import (
 	"os"
 
-	"github.com/jlrickert/toolrack/pkg/client"
+	"github.com/jlrickert/toolrack/internal/cli"
 )
 
 // version is stamped at build time with -ldflags "-X main.version=…".
 var version = "dev"
 
-func main() { os.Exit(client.Main(version)) }
+func main() { os.Exit(cli.Main(version)) }

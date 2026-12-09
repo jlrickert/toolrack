@@ -1,65 +1,125 @@
-// Package client assembles the toolrack CLI, which also runs the stdio MCP
+// Package cli assembles the toolrack CLI, which also runs the stdio MCP
 // server that agents connect to.
 //
-// It is one of toolrack's two extension points (the other is pkg/daemon). A
-// downstream build calls Main with its own extensions to add commands:
-//
-//	func main() { os.Exit(client.Main(version, myExtension{})) }
-package client
+// There is one toolrack CLI for every toolrack server, whatever extensions
+// the server was built with. The CLI learns what a server offers by asking it
+// (see internal/api), so nothing here is specific to one build of the server.
+package cli
 
 import (
 	"io"
+	"os"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
+	"github.com/jlrickert/toolrack/internal/api"
 	"github.com/jlrickert/toolrack/internal/boot"
+	"github.com/jlrickert/toolrack/internal/update"
 )
 
-// Extension adds commands to the toolrack CLI at build time.
-type Extension interface {
-	// Name identifies the extension. It must be unique within a build.
-	Name() string
-	// Commands returns extra subcommands for the toolrack command.
-	Commands(rt *toolkit.Runtime) []*cobra.Command
+const (
+	// EnvServer names the server the CLI talks to.
+	EnvServer = "TOOLRACK_SERVER"
+	// EnvReleases names a mirror of toolrack's release page for `update`.
+	EnvReleases = "TOOLRACK_RELEASES_URL"
+)
+
+// quietAnnotation marks a command that must not be followed by the update
+// notice: its output is a protocol, or the notice would be noise.
+const quietAnnotation = "toolrack.quiet"
+
+// Options are the parts of the CLI a test replaces.
+type Options struct {
+	// Releases is where `update` and the update notice look for releases.
+	// Nil means toolrack's published releases, checked against the release
+	// key compiled into this build.
+	Releases *update.Source
+	// Executable returns the path of the running binary. Nil means
+	// os.Executable.
+	Executable func() (string, error)
+	// Terminal reports whether a person is reading standard error. Nil
+	// means asking the operating system.
+	Terminal func() bool
+	// GOOS and GOARCH select the release build to install. Empty means the
+	// ones this binary was built for.
+	GOOS, GOARCH string
 }
 
-// Main runs the toolrack CLI with the given extensions and returns the process exit code.
-func Main(version string, exts ...Extension) int {
+// app is what the commands share.
+type app struct {
+	rt      *toolkit.Runtime
+	version string
+	opts    Options
+	server  string
+}
+
+// Main runs the toolrack CLI and returns the process exit code.
+func Main(version string) int {
 	return boot.Run("toolrack", func(rt *toolkit.Runtime) *cobra.Command {
-		return NewRootCmd(rt, version, exts...)
+		return NewRootCmd(rt, version, Options{})
 	})
 }
 
 // NewRootCmd returns the root toolrack command.
-func NewRootCmd(rt *toolkit.Runtime, version string, exts ...Extension) *cobra.Command {
+func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Command {
+	a := &app{rt: rt, version: version, opts: opts}
 	root := &cobra.Command{
 		Use:          "toolrack",
 		Short:        "CLI and stdio MCP server for toolrack",
 		Version:      version,
 		SilenceUsage: true,
+		PersistentPostRun: func(cmd *cobra.Command, _ []string) {
+			a.notice(cmd)
+		},
 	}
 	streams := rt.Stream()
 	root.SetIn(streams.In)
 	root.SetOut(streams.Out)
 	root.SetErr(streams.Err)
+	root.PersistentFlags().StringVar(&a.server, "server", "",
+		"address of the toolrack server (overrides "+EnvServer+", default "+api.DefaultServer+")")
 
-	root.AddCommand(mcpCmd(rt, version), boot.VersionCmd("toolrack", version))
-	for _, ext := range exts {
-		root.AddCommand(ext.Commands(rt)...)
-	}
+	versionCmd := boot.VersionCmd("toolrack", version)
+	versionCmd.Annotations = map[string]string{quietAnnotation: "true"}
+	root.AddCommand(a.mcpCmd(), a.serverCmd(), a.updateCmd(), versionCmd)
 	return root
 }
 
-func mcpCmd(rt *toolkit.Runtime, version string) *cobra.Command {
+// client returns a client for the configured server.
+func (a *app) client() *api.Client {
+	server := a.server
+	if server == "" {
+		server = toolkit.GetDefault(a.rt.Env(), EnvServer, api.DefaultServer)
+	}
+	return &api.Client{Server: server, UserAgent: a.userAgent()}
+}
+
+func (a *app) userAgent() string { return "toolrack/" + a.version }
+
+// executable returns the running binary's path with symbolic links resolved.
+func (a *app) executable() (string, error) {
+	find := a.opts.Executable
+	if find == nil {
+		find = os.Executable
+	}
+	exe, err := find()
+	if err != nil {
+		return "", err
+	}
+	return a.rt.ResolvePath(exe, true)
+}
+
+func (a *app) mcpCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "mcp",
-		Short: "Run the stdio MCP server (no tools yet)",
-		Args:  cobra.NoArgs,
+		Use:         "mcp",
+		Short:       "Run the stdio MCP server (no tools yet)",
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{quietAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			streams := rt.Stream()
-			return NewMCPServer(version).Run(cmd.Context(), &mcp.IOTransport{
+			streams := a.rt.Stream()
+			return NewMCPServer(a.version).Run(cmd.Context(), &mcp.IOTransport{
 				Reader: io.NopCloser(streams.In),
 				Writer: nopWriteCloser{streams.Out},
 			})
