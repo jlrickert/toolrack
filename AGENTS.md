@@ -5,13 +5,16 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 ## Never do this
 
 - **Never add design documents to this repository.** No ADRs, design notes, or planning files. Design decisions are maintained outside the repository by the maintainer, so that each one is written down in exactly one place. `docs/` is user-facing documentation only. If a change needs a design decision, ask the maintainer.
-- **Never break the `pkg/` API casually.** `pkg/daemon` and `pkg/client` are extension points that downstream builds compile against. Changing an exported name or signature there is a breaking change. Say so in the commit and get the maintainer's agreement first.
+- **Never break the `pkg/` API casually.** `pkg/daemon` is the extension point that downstream builds compile against. Changing an exported name or signature there is a breaking change. Say so in the commit and get the maintainer's agreement first.
 - **Never import `internal/` types into a `pkg/` signature.** A downstream build cannot name them.
 - **Never commit private deployment details.** That means internal hostnames, IP ranges, ports, identity-provider realm names, or home paths. Run `mise run lint:leak`.
 - **Don't reveal that private things exist.** Don't name, hint at, or describe anyone's private hosts, deployments, repositories, or other private systems, even as placeholders. A placeholder derived from a real name is still a leak. Use neutral examples (`mcp.example.com`, `db.example.internal`). Keep private leak patterns outside the repo, in `~/.config/leak-check/patterns`.
 - **Never commit real keys or credentials, including in tests.** Tests generate keys at runtime. The database credentials in `compose.yml`, `mise.toml`, and CI are throwaway values for local containers. Never commit `.env`; `.env.example` holds only commented-out defaults and neutral example values.
 - **Never edit a shipped migration.** Add a new one in `internal/migrations/sql/`.
 - **Never interpolate values into SQL.** Use protocol placeholders (`$1`). An identifier that cannot be a placeholder must be a constant or validated against a strict pattern first.
+- **Never change what a released capability name means.** The CLI and a server agree through capability names, not versions, so one CLI works with every server. Changed behavior gets a new name; a dropped one is listed as retired. The rules are in the `internal/api` package comment.
+- **Never add a version check between the CLI and a server**, and never add a CLI command that only works against one build of the server. A command that needs a server feature calls `api.Client.Require` with its capability.
+- **Never commit the release signing key.** Only its public half, `internal/update/release.pub`, is tracked. Replacing that key stops every released `toolrack` from updating itself.
 - **Never return secret plaintext** from any API, MCP tool, log line, or error.
 - **Never put anything sensitive on a web page yet.** The web interface has no sign-in. Until it does, a page may show only what is safe for anyone who can reach the listen address, and it must not change state.
 - **Never use inline scripts or styles.** The Content-Security-Policy allows only files toolrackd serves. No `<script>` bodies, `<style>` elements, `style=` attributes, or `on*=` attributes, and do not loosen the policy to make one work.
@@ -30,9 +33,11 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | Path                    | What                                                                                          |
 | ----------------------- | --------------------------------------------------------------------------------------------- |
 | `cmd/toolrackd`         | Daemon entrypoint. A few lines that call `pkg/daemon`.                                        |
-| `cmd/toolrack`          | CLI and stdio MCP server entrypoint. A few lines that call `pkg/client`.                      |
+| `cmd/toolrack`          | CLI and stdio MCP server entrypoint. A few lines that call `internal/cli`.                    |
 | `pkg/daemon`            | Assembles toolrackd: root command, `serve`, `migrate`, the `Extension` interface. Public API. |
-| `pkg/client`            | Assembles the CLI: root command, `mcp`, and the `Extension` interface. Public API.            |
+| `internal/cli`          | Assembles the CLI: root command, `mcp`, `server`, `update`, and the update notice.            |
+| `internal/api`          | The server description at `/api/v1/server`, its client, and the capability rules.             |
+| `internal/update`       | Finds, verifies, and installs releases for `toolrack update`. Holds the release public key.   |
 | `internal/boot`         | Process setup both binaries share: runtime, logger, signals.                                  |
 | `internal/config`       | Environment configuration (`TOOLRACK_*`).                                                     |
 | `internal/db`           | Opens the PostgreSQL pool.                                                                    |
@@ -44,6 +49,7 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | `.env.example`          | Template for the optional, git-ignored `.env` that compose and mise read.                     |
 | `docs`                  | User-facing documentation only.                                                               |
 | `scripts/leak-check.sh` | The leak check behind `mise run lint:leak`.                                                   |
+| `scripts/releasekey`    | Creates the release signing key and signs a release's checksums.                              |
 
 ## Conventions
 

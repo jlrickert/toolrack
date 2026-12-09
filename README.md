@@ -17,6 +17,14 @@ Toolrack is a multi-user gateway for MCP servers. Agents connect to toolrack ins
 | `toolrackd` | The daemon. `toolrackd serve` runs the HTTP server; `toolrackd migrate up` prepares its database. |
 | `toolrack`  | The CLI. `toolrack mcp` runs the stdio MCP server that agents connect to.                         |
 
+## Install
+
+```sh
+brew install jlrickert/formulae/toolrack
+```
+
+Or download an archive from the [releases page](https://github.com/jlrickert/toolrack/releases) and keep it current with `toolrack update`. Any `toolrack` works with any toolrack server. See [Installing and updating](docs/installing.md).
+
 ## Development
 
 Requirements: [mise](https://mise.jdx.dev), and Podman with `podman compose` for the development database and the container image. toolrackd stores its state in PostgreSQL.
