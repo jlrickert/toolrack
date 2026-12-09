@@ -1,3 +1,8 @@
 version: "2"
+formatters:
+  enable: [gofmt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [github.com/jlrickert/toolrack]
 linters:
   enable: [gosec, errorlint, bodyclose, noctx, misspell]
