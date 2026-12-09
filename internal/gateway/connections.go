@@ -16,10 +16,15 @@ import (
 
 // Connection is a source of tools that one user owns.
 type Connection struct {
-	ID      int64
-	UserID  int64
-	Name    string
-	Address string
+	ID     int64
+	UserID int64
+	Name   string
+	// Kind is KindRemote or KindRelay. A remote connection has an Address
+	// and may have a credential. A relay connection has neither: it names
+	// the relay and the server on it.
+	Kind                   string
+	Address                string
+	RelayName, RelayServer string
 	// AuthKind is how the credential is sent, and AuthHeader the header's
 	// name when AuthKind is AuthHeader. The credential itself is not here.
 	AuthKind, AuthHeader string
@@ -49,7 +54,7 @@ type NewConnection struct {
 const canUse = `c.user_id = $1`
 
 // selectConnections reads connections, aliased c, with their tools counted.
-const selectConnections = `SELECT c.id, c.user_id, c.name, c.address, c.auth_kind, c.auth_header,
+const selectConnections = `SELECT c.id, c.user_id, c.name, c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header,
 		c.credential IS NOT NULL, c.listed_at, c.list_failed, n.tools, n.direct, n.changed
 	FROM toolrack.connections c
 	CROSS JOIN LATERAL (SELECT
@@ -60,7 +65,7 @@ const selectConnections = `SELECT c.id, c.user_id, c.name, c.address, c.auth_kin
 
 func scanConnection(row pgx.CollectableRow) (Connection, error) {
 	var c Connection
-	err := row.Scan(&c.ID, &c.UserID, &c.Name, &c.Address, &c.AuthKind, &c.AuthHeader,
+	err := row.Scan(&c.ID, &c.UserID, &c.Name, &c.Kind, &c.Address, &c.RelayName, &c.RelayServer, &c.AuthKind, &c.AuthHeader,
 		&c.HasCredential, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Changed)
 	return c, err
 }
@@ -141,16 +146,34 @@ func (s *Service) CreateConnection(ctx context.Context, userID int64, n NewConne
 	if err != nil {
 		return Connection{}, err
 	}
-	id, err := s.insertConnection(ctx, userID, n.Name, n.Address, cred)
+	id, err := s.insertConnection(ctx, userID, newRow{name: n.Name, kind: KindRemote, address: n.Address, cred: cred})
 	if err != nil {
 		return Connection{}, err
 	}
 	return s.Connection(ctx, userID, id)
 }
 
+// newRow is a checked connection to store.
+type newRow struct {
+	name, kind string
+	// address and cred are a remote connection's; relay and server, a relay
+	// connection's.
+	address       string
+	cred          Credential
+	relay, server string
+}
+
+// relayServerIndex is the index that keeps a relay's server to one
+// connection.
+const relayServerIndex = "connections_relay_server"
+
 // insertConnection stores a checked connection and its sealed credential,
 // and returns its id. It holds a user to MaxConnections.
-func (s *Service) insertConnection(ctx context.Context, userID int64, name, address string, cred Credential) (int64, error) {
+func (s *Service) insertConnection(ctx context.Context, userID int64, n newRow) (int64, error) {
+	cred := n.cred
+	if cred.Kind == "" {
+		cred.Kind = AuthNone
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("gateway: add a connection: %w", err)
@@ -170,8 +193,13 @@ func (s *Service) insertConnection(ctx context.Context, userID int64, name, addr
 	}
 
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (user_id, name, kind, address, auth_kind, auth_header)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, userID, name, kindRemote, address, cred.Kind, cred.Header).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (user_id, name, kind, address, relay_name, relay_server, auth_kind, auth_header)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+		userID, n.name, n.kind, n.address, n.relay, n.server, cred.Kind, cred.Header).Scan(&id)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.ConstraintName == relayServerIndex {
+		return 0, UserError("You have already added that server.")
+	}
 	if isUnique(err) {
 		return 0, UserError("You already have a connection with that name. Choose another.")
 	}

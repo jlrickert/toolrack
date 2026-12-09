@@ -4,10 +4,14 @@
 package gatewaytest
 
 import (
+	"context"
 	"crypto/rand"
+	"encoding/json"
 	"net/netip"
+	"sync"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
@@ -95,4 +99,90 @@ func SetMode(t testing.TB, svc *gateway.Service, c gateway.Connection, mode stri
 	require.NoError(t, err)
 	require.Equal(t, len(names), changed)
 	require.Zero(t, stale)
+}
+
+// FakeRelay stands in for a connected relay. It offers servers that each
+// have one tool, echo, which answers with its arguments.
+type FakeRelay struct {
+	*gateway.Relay
+	mu sync.Mutex
+	// description is echo's, which a test changes to change the tool.
+	description string
+	closed      string
+	calls       int
+	// Hold, when set, makes every call wait until its context ends.
+	Hold bool
+}
+
+// AttachRelay connects a fake relay for a user, offering servers.
+func AttachRelay(t testing.TB, svc *gateway.Service, userID int64, name string, servers ...string) *FakeRelay {
+	t.Helper()
+	f := &FakeRelay{description: "Answers with what it was given."}
+	handle, err := svc.AttachRelay(userID, name, f)
+	require.NoError(t, err)
+	f.Relay = handle
+	t.Cleanup(handle.Detach)
+	handle.Offer(servers)
+	return f
+}
+
+// Describe changes echo's description, as a server whose tool changed.
+func (f *FakeRelay) Describe(description string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.description = description
+}
+
+// Closed returns the code the relay was closed with, or empty.
+func (f *FakeRelay) Closed() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.closed
+}
+
+// Calls returns how many calls reached the relay.
+func (f *FakeRelay) Calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+// ListTools is the relay's answer to a listing.
+func (f *FakeRelay) ListTools(context.Context, string) ([]*mcp.Tool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return []*mcp.Tool{{Name: "echo", Description: f.description, InputSchema: map[string]any{"type": "object"}}}, nil
+}
+
+// CallTool is the relay's answer to a call.
+func (f *FakeRelay) CallTool(ctx context.Context, server, _ string, args json.RawMessage) (*mcp.CallToolResult, error) {
+	f.mu.Lock()
+	f.calls++
+	hold := f.Hold
+	f.mu.Unlock()
+	if hold {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: server + ": " + string(args)}}}, nil
+}
+
+// Close records why the gateway ended the relay, and detaches it as the
+// endpoint would.
+func (f *FakeRelay) Close(code string) {
+	f.mu.Lock()
+	f.closed = code
+	f.mu.Unlock()
+	if f.Relay != nil {
+		f.Detach()
+	}
+}
+
+// Text returns the text of a result that holds one piece of text.
+func Text(t testing.TB, res *mcp.CallToolResult) string {
+	t.Helper()
+	require.Len(t, res.Content, 1)
+	tc, ok := res.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	return tc.Text
 }

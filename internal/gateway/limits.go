@@ -5,7 +5,9 @@ import "time"
 // What one person may add.
 const (
 	// MaxConnections is how many connections one person may have.
-	MaxConnections   = 50
+	MaxConnections = 50
+	// MaxRelays is how many relays one person may have connected at once.
+	MaxRelays        = 4
 	maxNameLen       = 32
 	maxAddressLen    = 2048
 	maxCredentialLen = 8192

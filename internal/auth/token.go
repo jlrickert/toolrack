@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -159,6 +160,21 @@ func (s *Service) RevokeTokens(ctx context.Context, userID int64) (int64, error)
 //
 //nolint:gosec // a statement, not a credential
 const revokeTokens = `UPDATE toolrack.tokens SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`
+
+// TokenLive reports whether a token still works: it is not revoked or
+// expired, and its owner's account is not disabled. Something that holds a
+// connection open for a token asks this from time to time.
+func (s *Service) TokenLive(ctx context.Context, tokenID int64) (bool, error) {
+	var live bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1
+		FROM toolrack.tokens t JOIN toolrack.users u ON u.id = t.user_id
+		WHERE t.id = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > $2)
+			AND u.disabled_at IS NULL)`, tokenID, s.clock.Now()).Scan(&live)
+	if err != nil {
+		return false, fmt.Errorf("auth: check token %d: %w", tokenID, err)
+	}
+	return live, nil
+}
 
 // authenticateToken returns the token and its owner for a presented token,
 // or ErrInvalidToken.

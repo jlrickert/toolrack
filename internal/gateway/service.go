@@ -60,7 +60,9 @@ type Service struct {
 	// its server said its tools changed. True means it said so once more
 	// meanwhile.
 	relisting map[int64]bool
-	closed    bool
+	// relays is each person's connected relays, by name.
+	relays map[int64]map[string]*attached
+	closed bool
 }
 
 // New returns a Service on pool. Close it when done.
@@ -68,7 +70,7 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 	s := &Service{
 		pool: pool, box: opts.Box, guard: opts.Guard, log: opts.Logger, clock: clock.OrDefault(opts.Clock),
 		listTimeout: opts.ListTimeout, callTimeout: opts.CallTimeout, version: opts.Version,
-		upstreams: map[int64]*upstream{}, relisting: map[int64]bool{},
+		upstreams: map[int64]*upstream{}, relisting: map[int64]bool{}, relays: map[int64]map[string]*attached{},
 	}
 	s.dial, s.noticeGap = s.dialConnection, noticeGap
 	s.ctx, s.cancel = context.WithCancel(context.Background())
@@ -103,7 +105,7 @@ func (s *Service) spawn(work func()) bool {
 }
 
 // Close stops the service's own work, waits for it, and ends every open
-// session to an upstream server. Nothing uses the database after it
+// session to an upstream server and every relay's connection. Nothing uses the database after it
 // returns.
 func (s *Service) Close() {
 	s.mu.Lock()
@@ -112,11 +114,12 @@ func (s *Service) Close() {
 		return
 	}
 	s.closed = true
-	open := s.upstreams
-	s.upstreams = map[int64]*upstream{}
+	open, relays := s.upstreams, s.relays
+	s.upstreams, s.relays = map[int64]*upstream{}, map[int64]map[string]*attached{}
 	s.mu.Unlock()
 
 	s.cancel()
+	closeRelays(relays)
 	s.wg.Wait()
 	closeAll(open)
 }

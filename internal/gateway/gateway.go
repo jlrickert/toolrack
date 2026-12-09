@@ -91,5 +91,11 @@ const (
 	outcomeFailed    = "failed"
 )
 
-// kindRemote is a connection to an MCP server toolrackd reaches over HTTP.
-const kindRemote = "remote"
+// The kinds of connection.
+const (
+	// KindRemote is an MCP server toolrackd reaches over HTTP.
+	KindRemote = "remote"
+	// KindRelay is an MCP server on its owner's machine, reached through a
+	// relay the owner runs there.
+	KindRelay = "relay"
+)

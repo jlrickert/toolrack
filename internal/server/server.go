@@ -5,13 +5,15 @@
 // extension's routes) arrives through Options.Mounts, behind the middleware
 // in Options.Middleware. The handler recovers from a panic, sends the
 // security headers, refuses a request from another site that would change
-// state, and gives a request at most RequestTimeout.
+// state, and gives a request at most RequestTimeout, unless its route is one
+// that holds a connection open (Options.LongLived).
 package server
 
 import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -37,6 +39,9 @@ type Options struct {
 	// Mounts run after the built-in routes are registered, in order. Each one
 	// adds routes to the root router.
 	Mounts []func(chi.Router)
+	// LongLived lists the paths of routes that hold a connection open, which
+	// RequestTimeout must not cut. Such a route bounds its own work.
+	LongLived []string
 }
 
 // New returns toolrackd's root handler.
@@ -46,7 +51,7 @@ func New(opts Options) http.Handler {
 	// A HEAD request is answered by the matching GET route, without a body.
 	r.Use(middleware.GetHead)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(RequestTimeout))
+	r.Use(timeout(opts.LongLived))
 	r.Use(securityHeaders)
 	// A browser on another site cannot make a request that changes state.
 	// Requests that no browser sent, such as the CLI's, carry neither header
@@ -84,6 +89,21 @@ func New(opts Options) http.Handler {
 		mount(r)
 	}
 	return r
+}
+
+// timeout gives every request RequestTimeout, except one for a path in
+// longLived.
+func timeout(longLived []string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		limited := middleware.Timeout(RequestTimeout)(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if slices.Contains(longLived, r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			limited.ServeHTTP(w, r)
+		})
+	}
 }
 
 // securityHeaders sets headers every toolrackd response carries.

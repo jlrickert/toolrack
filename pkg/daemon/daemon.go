@@ -280,7 +280,8 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 			})
 			account := api.MountAccount(api.AccountOptions{Auth: accounts, BaseURL: cfg.BaseURL, Logger: log})
 			agents := api.MountGateway(api.GatewayOptions{Gateway: tools, Version: version, Logger: log})
-			mounts = append([]func(chi.Router){describe, account, agents, ui.Mount(ui.Options{
+			relays := api.MountRelay(api.RelayOptions{Gateway: tools, Tokens: accounts, Logger: log})
+			mounts = append([]func(chi.Router){describe, account, agents, relays, ui.Mount(ui.Options{
 				Version:      version,
 				Extensions:   names,
 				Capabilities: caps.offered,
@@ -305,6 +306,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 					Ready:      pool.Ping,
 					Middleware: []func(http.Handler) http.Handler{accounts.Middleware},
 					Mounts:     mounts,
+					LongLived:  []string{api.RelayPath},
 				}),
 				ReadHeaderTimeout: 10 * time.Second,
 				ReadTimeout:       30 * time.Second,
