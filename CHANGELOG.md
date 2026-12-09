@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented in this file.
 
+## v0.2.0 - 2026-12-09
+
+
+
+### ⚙️ Miscellaneous
+- check that the admin pages need sign-in
+
+
+### 📚 Documentation
+- users, sign-in, and the first administrator
+- CLI sign-in and access tokens
+- single sign-on with OpenID Connect
+
+
+### 🚀 Features
+- **auth:** add user accounts and browser sessions
+- **ui:** require sign-in for the admin pages
+- **auth:** limit session age, bound hashing, and trust named proxies
+- **auth:** add access tokens and browser-approved CLI sign-in
+- **cli:** add login, logout, and whoami
+- **ui:** manage access tokens and approve CLI sign-ins
+- **auth:** accept tokens only under /api, and let administrators revoke them
+- **auth:** add optional OpenID Connect sign-in
+- **ui:** offer single sign-on on the sign-in page
+- **auth:** end a session opened through the provider after a day
+
+
 ## v0.1.0 - 2026-12-09
 
 
