@@ -91,6 +91,10 @@ func (s *Service) name() string {
 	return cookieName
 }
 
+// Secure reports whether cookies are marked Secure: true when the base URL
+// is https.
+func (s *Service) Secure() bool { return s.secure }
+
 // SetSessionCookie gives the browser a session opened by Login or
 // OpenSession.
 func (s *Service) SetSessionCookie(w http.ResponseWriter, value string) {
@@ -262,8 +266,10 @@ func acceptsToken(p string) bool {
 }
 
 func allowedBeforePasswordChange(path string) bool {
+	// The provider's round trip is allowed so that signing in again, as
+	// oneself or as someone else, still works from such a browser.
 	return path == PasswordPath || path == "/logout" || strings.HasPrefix(path, "/static/") ||
-		path == "/healthz" || path == "/readyz"
+		path == "/healthz" || path == "/readyz" || path == OIDCLoginPath || path == OIDCCallbackPath
 }
 
 // redirect sends the browser to path. An htmx request cannot follow an

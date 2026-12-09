@@ -39,6 +39,39 @@ const (
 	EnvBootstrapPassword = "TOOLRACK_BOOTSTRAP_ADMIN_PASSWORD" //nolint:gosec // a variable's name, not a credential
 )
 
+// Names of the settings for sign-in through an OpenID Connect provider. It
+// is on when the issuer and the client id are both set.
+const (
+	EnvOIDCIssuer       = "TOOLRACK_OIDC_ISSUER"
+	EnvOIDCClientID     = "TOOLRACK_OIDC_CLIENT_ID"
+	EnvOIDCClientSecret = "TOOLRACK_OIDC_CLIENT_SECRET" //nolint:gosec // a variable's name, not a credential
+	EnvOIDCLabel        = "TOOLRACK_OIDC_LABEL"
+	EnvOIDCRolesClaim   = "TOOLRACK_OIDC_ROLES_CLAIM"
+	EnvOIDCAdminRole    = "TOOLRACK_OIDC_ADMIN_ROLE"
+	EnvOIDCRequiredRole = "TOOLRACK_OIDC_REQUIRED_ROLE"
+)
+
+// DefaultOIDCLabel is the text of the sign-in page's provider button.
+const DefaultOIDCLabel = "Single sign-on"
+
+// OIDC is the configuration of sign-in through a provider.
+type OIDC struct {
+	// Issuer is the provider's issuer URL. ClientID identifies toolrack to
+	// it, and ClientSecret is empty for a public client.
+	Issuer, ClientID string
+	ClientSecret     Secret
+	// Label is the text of the button on the sign-in page.
+	Label string
+	// RolesClaim names the ID token claim listing a person's roles.
+	RolesClaim string
+	// AdminRole makes its holders administrators; RequiredRole is needed to
+	// sign in at all. Empty turns each off.
+	AdminRole, RequiredRole string
+}
+
+// Enabled reports whether sign-in through a provider is configured.
+func (o OIDC) Enabled() bool { return o.Issuer != "" }
+
 // Config is toolrackd's runtime configuration.
 type Config struct {
 	// Listen is the host:port the HTTP server binds.
@@ -60,6 +93,8 @@ type Config struct {
 	// `serve` uses them only while no user exists.
 	BootstrapUser     string
 	BootstrapPassword Secret
+	// OIDC is sign-in through a provider, when configured.
+	OIDC OIDC
 }
 
 // Load reads the configuration from rt's environment. Secret variables are
@@ -84,7 +119,12 @@ func Load(rt *toolkit.Runtime) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	oidc, err := loadOIDC(rt, baseURL)
+	if err != nil {
+		return nil, err
+	}
 	return &Config{
+		OIDC:               oidc,
 		Listen:             toolkit.GetDefault(rt.Env(), "TOOLRACK_LISTEN", DefaultListen),
 		DatabaseURL:        database.URL,
 		MigrateDatabaseURL: database.MigrateURL,
@@ -140,6 +180,40 @@ func parseProxies(list string) ([]netip.Prefix, error) {
 		out = append(out, prefix.Masked())
 	}
 	return out, nil
+}
+
+// loadOIDC reads the provider settings. Half a configuration is an error:
+// it would otherwise look like sign-in through the provider is on.
+func loadOIDC(rt *toolkit.Runtime, baseURL string) (OIDC, error) {
+	secret, err := loadSecret(rt, EnvOIDCClientSecret)
+	if err != nil {
+		return OIDC{}, err
+	}
+	get := func(name string) string { return strings.TrimSpace(rt.Get(name)) }
+	o := OIDC{
+		Issuer:       strings.TrimRight(get(EnvOIDCIssuer), "/"),
+		ClientID:     get(EnvOIDCClientID),
+		ClientSecret: secret,
+		Label:        toolkit.GetDefault(rt.Env(), EnvOIDCLabel, DefaultOIDCLabel),
+		RolesClaim:   toolkit.GetDefault(rt.Env(), EnvOIDCRolesClaim, "roles"),
+		AdminRole:    get(EnvOIDCAdminRole),
+		RequiredRole: get(EnvOIDCRequiredRole),
+	}
+	switch {
+	case o.Issuer == "" && o.ClientID == "":
+		if !secret.Empty() || o.AdminRole != "" || o.RequiredRole != "" {
+			return OIDC{}, fmt.Errorf("config: OIDC settings are present, but %s and %s are not: set both, or remove the others", EnvOIDCIssuer, EnvOIDCClientID)
+		}
+		return OIDC{}, nil
+	case o.Issuer == "" || o.ClientID == "":
+		return OIDC{}, fmt.Errorf("config: set both %s and %s, or neither", EnvOIDCIssuer, EnvOIDCClientID)
+	case baseURL == "":
+		return OIDC{}, fmt.Errorf("config: sign-in through a provider needs %s, the address the provider sends people back to", EnvBaseURL)
+	}
+	if u, err := url.Parse(o.Issuer); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return OIDC{}, fmt.Errorf("config: %s must be an http or https URL", EnvOIDCIssuer)
+	}
+	return o, nil
 }
 
 // loadSecret reads the secret called name. The file named by name_FILE wins;
