@@ -364,6 +364,53 @@ func (s *Service) Users(ctx context.Context) ([]User, error) {
 	return users, rows.Err()
 }
 
+// UserFilter narrows a page of FindUsers.
+type UserFilter struct {
+	// Query matches any part of a username or display name. Empty matches
+	// everyone.
+	Query string
+	// Role is RoleAdmin, RoleUser, or empty for both.
+	Role string
+	// Limit is the page size, and Offset how many accounts come before it.
+	Limit, Offset int
+}
+
+// The values of UserFilter.Role.
+const (
+	RoleAdmin = "admin"
+	RoleUser  = "user"
+)
+
+// FindUsers returns one page of the accounts that match f, by username, and
+// how many match in all.
+func (s *Service) FindUsers(ctx context.Context, f UserFilter) ([]User, int, error) {
+	// A query is a plain substring: LIKE's own wildcards are escaped.
+	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(strings.TrimSpace(f.Query))) + "%"
+	const where = ` FROM toolrack.users
+		WHERE (username LIKE $1 OR lower(display_name) LIKE $1)
+		  AND ($2 = '' OR ($2 = 'admin') = (is_admin OR oidc_admin))`
+
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*)`+where, pattern, f.Role).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+userColumns+where+` ORDER BY username LIMIT $3 OFFSET $4`,
+		pattern, f.Role, max(f.Limit, 1), max(f.Offset, 0))
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var users []User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		users = append(users, u)
+	}
+	return users, total, rows.Err()
+}
+
 // UserByID returns one account, or ErrNotFound.
 func (s *Service) UserByID(ctx context.Context, id int64) (User, error) {
 	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userColumns+` FROM toolrack.users WHERE id = $1`, id))
