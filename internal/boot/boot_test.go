@@ -25,6 +25,17 @@ func TestNewLoggerLevel(t *testing.T) {
 	require.Empty(t, buf.String())
 	boot.NewLogger(&buf, "", "debug").Debug("loud")
 	require.Contains(t, buf.String(), "loud")
+
+	buf.Reset()
+	warn := boot.NewLogger(&buf, "", "warn")
+	warn.Info("routine")
+	require.Empty(t, buf.String())
+	warn.Warn("careful")
+	require.Contains(t, buf.String(), "careful")
+
+	buf.Reset()
+	boot.NewLogger(&buf, "", "nonsense").Info("fallback")
+	require.Contains(t, buf.String(), "fallback", "an unknown level means info")
 }
 
 func TestVersionCmd(t *testing.T) {

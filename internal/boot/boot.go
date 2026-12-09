@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/jlrickert/cli-toolkit/mylog"
 	"github.com/jlrickert/cli-toolkit/toolkit"
 	"github.com/spf13/cobra"
 )
@@ -41,12 +42,10 @@ func Run(name string, newRoot func(rt *toolkit.Runtime) *cobra.Command) int {
 }
 
 // NewLogger returns a logger writing to w. Format "json" selects JSON lines;
-// anything else selects logfmt-style text. Level "debug" enables debug output.
+// anything else selects logfmt-style text. Level is the least severe level to
+// log: "debug", "info", "warn", or "error". Anything else means "info".
 func NewLogger(w io.Writer, format, level string) *slog.Logger {
-	opts := &slog.HandlerOptions{Level: slog.LevelInfo}
-	if level == "debug" {
-		opts.Level = slog.LevelDebug
-	}
+	opts := &slog.HandlerOptions{Level: mylog.ParseLevel(level)}
 	if format == "json" {
 		return slog.New(slog.NewJSONHandler(w, opts))
 	}

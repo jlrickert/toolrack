@@ -51,17 +51,10 @@ func Load(rt *toolkit.Runtime) (*Config, error) {
 		migrateURL = dbURL
 	}
 	return &Config{
-		Listen:             getDefault(rt, "TOOLRACK_LISTEN", DefaultListen),
+		Listen:             toolkit.GetDefault(rt.Env(), "TOOLRACK_LISTEN", DefaultListen),
 		DatabaseURL:        dbURL,
 		MigrateDatabaseURL: migrateURL,
 	}, nil
-}
-
-func getDefault(rt *toolkit.Runtime, key, def string) string {
-	if v := rt.Get(key); v != "" {
-		return v
-	}
-	return def
 }
 
 // loadSecret reads the secret called name. The file named by name_FILE wins;
