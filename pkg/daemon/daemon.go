@@ -207,6 +207,10 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 			srv := &http.Server{
 				Handler:           server.New(server.Options{Logger: log, Ready: pool.Ping, Mounts: mounts}),
 				ReadHeaderTimeout: 10 * time.Second,
+				ReadTimeout:       30 * time.Second,
+				IdleTimeout:       120 * time.Second,
+				// No WriteTimeout: the handler's own timeout bounds a
+				// response, and a fixed write deadline would cut streams.
 			}
 			var lc net.ListenConfig
 			ln, err := lc.Listen(ctx, "tcp", cfg.Listen)

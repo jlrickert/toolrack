@@ -33,6 +33,8 @@ type Options struct {
 func New(opts Options) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	// A HEAD request is answered by the matching GET route, without a body.
+	r.Use(middleware.GetHead)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(60 * time.Second))
 	r.Use(securityHeaders)
