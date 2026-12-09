@@ -289,7 +289,7 @@ func (s *Service) relist(connectionID int64) {
 			delete(s.relisting, connectionID)
 			s.mu.Unlock()
 			return
-		case <-time.After(noticeGap):
+		case <-time.After(s.noticeGap):
 		}
 	}
 }

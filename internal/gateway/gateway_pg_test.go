@@ -446,3 +446,118 @@ func TestDirectCountsWhatAgentsAreOffered(t *testing.T) {
 	require.Equal(t, len(rows)-1, c.Tools, "all but the missing one")
 	require.Equal(t, 1, c.Changed)
 }
+
+func TestOldCallRecordsAreRemoved(t *testing.T) {
+	env := authtest.New(t)
+	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
+	pat := env.User(t, "pat", false)
+	ctx := t.Context()
+	c := gatewaytest.Connect(t, svc, pat.ID, "test", mcptest.New(t))
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
+
+	call := func() {
+		t.Helper()
+		_, err := svc.Call(ctx, pat.ID, 0, "test__echo", nil)
+		require.NoError(t, err)
+	}
+	recorded := func() int {
+		t.Helper()
+		var n int
+		require.NoError(t, env.Pool.QueryRow(ctx, `SELECT count(*) FROM toolrack.calls`).Scan(&n))
+		return n
+	}
+	call()
+	env.Clock.Advance(29 * 24 * time.Hour)
+	call()
+	removed, err := svc.PruneCalls(ctx)
+	require.NoError(t, err)
+	require.Zero(t, removed, "nothing is thirty days old yet")
+
+	env.Clock.Advance(2 * 24 * time.Hour)
+	removed, err = svc.PruneCalls(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, removed)
+	require.Equal(t, 1, recorded())
+
+	// The totals count a day of calls, not all that are kept.
+	counts, err := svc.Counts(ctx)
+	require.NoError(t, err)
+	require.Zero(t, counts.Calls)
+	call()
+	counts, err = svc.Counts(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, counts.Calls)
+}
+
+func TestToolsAreNarrowedAndPaged(t *testing.T) {
+	env := authtest.New(t)
+	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
+	pat := env.User(t, "pat", false)
+	ctx := t.Context()
+	upstream := mcptest.New(t)
+	upstream.SetTool("percent", "100% of the rows.")
+	upstream.SetTool("under_score", "Matches nothing in particular.")
+	upstream.SetTool("leaving", "Offered for now.")
+	c := gatewaytest.Connect(t, svc, pat.ID, "test", upstream)
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo", "fail")
+
+	// echo changes, and leaving stops being offered.
+	upstream.SetTool("echo", "Now does something else.")
+	upstream.RemoveTool("leaving")
+	_, err := svc.Refresh(ctx, pat.ID, c.ID)
+	require.NoError(t, err)
+
+	names := func(f gateway.ToolFilter) (got []string, total int) {
+		t.Helper()
+		tools, total, err := svc.Tools(ctx, pat.ID, c.ID, f)
+		require.NoError(t, err)
+		for _, tool := range tools {
+			got = append(got, tool.Name)
+		}
+		return got, total
+	}
+	all, total := names(gateway.ToolFilter{})
+	require.Equal(t, 7, total)
+	// The one that needs its owner is first, the rest by name.
+	require.Equal(t, []string{"echo", "change", "fail", "hang", "leaving", "percent", "under_score"}, all)
+
+	for state, want := range map[string][]string{
+		gateway.StateDirect:  {"echo", "fail"},
+		gateway.StateHidden:  {"change", "hang", "percent", "under_score"},
+		gateway.StateChanged: {"echo"},
+		gateway.StateMissing: {"leaving"},
+		"no-such-state":      all,
+	} {
+		got, total := names(gateway.ToolFilter{State: state})
+		require.Equal(t, want, got, state)
+		require.Equal(t, len(want), total, state)
+	}
+
+	// A search is on the name, title, and description, whatever the case,
+	// and a character that means something to the database is only itself.
+	for query, want := range map[string][]string{
+		"REPORTS":    {"fail"},
+		"not ANSWER": {"hang"},
+		"100%":       {"percent"},
+		"%":          {"percent"},
+		"_":          {"under_score"},
+		`\`:          nil,
+		"  fail  ":   {"fail"},
+	} {
+		got, _ := names(gateway.ToolFilter{Query: query})
+		require.Equal(t, want, got, query)
+	}
+	got, total := names(gateway.ToolFilter{Query: "the", State: gateway.StateHidden})
+	require.Equal(t, []string{"change", "percent"}, got)
+	require.Equal(t, 2, total)
+
+	// A page is part of the list, and the total is of the whole.
+	got, total = names(gateway.ToolFilter{Limit: 3, Offset: 3})
+	require.Equal(t, []string{"hang", "leaving", "percent"}, got)
+	require.Equal(t, 7, total)
+	got, total = names(gateway.ToolFilter{Limit: 3, Offset: 30})
+	require.Empty(t, got)
+	require.Equal(t, 7, total)
+	got, _ = names(gateway.ToolFilter{Limit: -1, Offset: -5})
+	require.Len(t, got, 7)
+}

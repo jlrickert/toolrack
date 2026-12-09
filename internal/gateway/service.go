@@ -39,7 +39,9 @@ type Service struct {
 	clock clock.Clock
 
 	listTimeout, callTimeout time.Duration
-	version                  string
+	// noticeGap is the least time between two listings a server asked for.
+	noticeGap time.Duration
+	version   string
 
 	// dial opens a session to a connection's server. Tests replace it.
 	dial func(ctx context.Context, connectionID int64) (connector, error)
@@ -68,7 +70,7 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 		listTimeout: opts.ListTimeout, callTimeout: opts.CallTimeout, version: opts.Version,
 		upstreams: map[int64]*upstream{}, relisting: map[int64]bool{},
 	}
-	s.dial = s.dialConnection
+	s.dial, s.noticeGap = s.dialConnection, noticeGap
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
