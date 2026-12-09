@@ -54,7 +54,7 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - An extension's migrations are versioned separately from the core's, in `toolrack.goose_db_version_<name>`, and an extension keeps its tables in a schema of its own.
 - Tests that need PostgreSQL are named `*_pg_test.go` and get their database from `testutil.NewDB` or `testutil.NewPool`, which skip when `TEST_DATABASE_URL` is unset. `mise run test` must pass without a database; `mise run test:pg` runs everything.
 - toolrackd binds loopback by default and speaks plain HTTP. A reverse proxy terminates TLS.
-- Logs go to stderr. `TOOLRACK_LOG_FORMAT=json` selects JSON lines; `TOOLRACK_LOG_LEVEL=debug` enables debug output.
+- Logs go to stderr. `TOOLRACK_LOG_FORMAT=json` selects JSON lines; `TOOLRACK_LOG_LEVEL` is `debug`, `info`, `warn`, or `error`.
 - The web interface is server-rendered `html/template` with htmx for partial updates. There is no Node toolchain and no build step: templates and static files are embedded from `internal/ui`. Third-party files live in `internal/ui/static/vendor`, unmodified, with their version, license, and checksum in the README there.
 - Templates escape by default. Use `template.HTML` only for markup produced by another template.
 - A color scheme is one `[data-theme]` block in `internal/ui/static/app.css` plus one entry in `ui.Themes`. Use the scheme's custom properties, never literal colors, in the rest of the stylesheet.
