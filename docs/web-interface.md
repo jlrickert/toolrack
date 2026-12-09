@@ -8,8 +8,8 @@
 | `/login`       | Anyone           | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured.          |
 | `/account`     | Signed-in users  | Your username and role, the browsers you are signed in on, and your access tokens. |
 | `/account/password` | Signed-in users | The form that changes your password.                                                              |
-| `/connections` | Signed-in users  | Your [connections](connections.md) to MCP servers, and the form that adds one.                         |
-| `/connections/ID` | Its owner      | One connection: its state, its tools and each tool's mode, tools that changed, and its credential.     |
+| `/connections` | Signed-in users  | Your [connections](connections.md) to MCP servers, the form that adds one, and your [relays](relay.md) with the servers they offer.                    |
+| `/connections/ID` | Its owner      | One connection: its state, its tools and each tool's mode, tools that changed, and its credential, or the relay it is served through.|
 | `/device`      | Signed-in users  | Approval of a `toolrack login` started in a terminal.                                                  |
 | `/admin`       | Administrators   | Instance status: version, start time, database readiness, migration state, totals of connections, tools, and calls, and the build's extensions. |
 | `/admin/users` | Administrators   | The user accounts, and the form that creates one.                                                      |

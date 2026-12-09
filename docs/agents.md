@@ -53,7 +53,7 @@ For an agent that starts MCP servers as programs and talks to them over standard
 
 An agent can list and call your direct tools.
 
-An agent cannot add a connection, read or replace a credential, change a tool's mode, or accept a changed tool. Those need you, signed in with a browser. An access token is refused on every one of those pages, whoever it belongs to.
+An agent cannot add a connection, run a relay, read or replace a credential, change a tool's mode, or accept a changed tool. Those need you, signed in with a browser. An access token is refused on every one of those pages, whoever it belongs to.
 
 Changes take effect on the agent's next request. A tool you hide is gone from the next list, and a call to it is refused. Revoke the access token and the agent is refused at once.
 
@@ -68,3 +68,4 @@ Changes take effect on the agent's next request. A tool you hide is gone from th
 | `toolrack could not reach this tool's server`         | The connection's server is down or its credential stopped working. Press **List tools again** to see which. |
 | `This tool's server refused the call`                 | The server answered, and would not run the call. Most often the arguments are not what the tool expects. |
 | `This tool's server did not answer in time`           | The call took longer than 50 seconds. It may still have run.                |
+| `the relay there is not connected`                    | The tool is on your own machine, and `toolrack relay` is not running there, or its server is down. See [The relay](relay.md). |

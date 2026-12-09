@@ -66,6 +66,8 @@ TOOLRACK_UPSTREAM_ALLOW=198.51.100.20,2001:db8:1::/64
 
 The list applies to everyone who can sign in, so allow single servers, not whole networks.
 
+A person who wants a server on their own machine needs nothing allowed here: [the relay](relay.md) connects out from that machine.
+
 ## Database
 
 `toolrackd` stores its state in PostgreSQL and does not start without it.
