@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
@@ -290,6 +291,42 @@ func TestOIDCRoles(t *testing.T) {
 	resp, body = signIn(boss)
 	require.Equal(t, http.StatusUnauthorized, resp.code)
 	require.Contains(t, body, string(auth.ErrOIDCNotAllowed))
+}
+
+// A session opened through the provider lasts a day, used or not, so what
+// the provider says about a person is read again daily. A password session
+// is not cut short by it.
+func TestOIDCSessionsEndAfterADay(t *testing.T) {
+	env := authtest.New(t)
+	env.User(t, "root", true)
+	issuer := oidctest.New(t)
+	base := oidcSite(t, env, issuer, nil)
+
+	issuer.SignInAs(ada)
+	viaProvider := newBrowser(t, base)
+	resp, _ := viaProvider.viaProvider("/")
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	withPassword := newBrowser(t, base)
+	withPassword.signIn("root", authtest.Password)
+
+	for range 3 {
+		env.Clock.Advance(7 * time.Hour)
+		resp, _ = viaProvider.get("/account")
+		require.Equal(t, http.StatusOK, resp.code)
+	}
+	env.Clock.Advance(4 * time.Hour)
+	resp, _ = viaProvider.get("/account")
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	require.Contains(t, resp.header.Get("Location"), "/login")
+	resp, _ = withPassword.get("/account")
+	require.Equal(t, http.StatusOK, resp.code)
+
+	// Signing in again is the provider's round trip, and reads the roles
+	// again.
+	resp, _ = viaProvider.viaProvider("/")
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	resp, _ = viaProvider.get("/account")
+	require.Equal(t, http.StatusOK, resp.code)
 }
 
 func TestPasswordsWorkWhileTheProviderIsDown(t *testing.T) {

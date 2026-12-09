@@ -75,7 +75,7 @@ There are two ways to make a provider user an administrator, and they work toget
 - **Inside toolrack.** An administrator promotes the user on the Users page. The provider cannot take this away.
 - **From the provider.** Set `TOOLRACK_OIDC_ADMIN_ROLE`. Everyone who holds that role is an administrator, checked at every sign-in: a person who gains the role becomes an administrator at their next sign-in, and one who loses it stops being one at theirs.
 
-A change of role at the provider takes effect when the person next signs in, not before. To act sooner, disable the user or remove the grant in toolrack.
+A change of role at the provider takes effect when the person next signs in. A session opened through the provider lasts at most 24 hours, so that is within a day. To act sooner, disable the user or remove the grant in toolrack.
 
 toolrack keeps one enabled administrator. If the only administrator there is loses the provider's role, they stay an administrator until another one exists.
 
@@ -83,10 +83,14 @@ toolrack keeps one enabled administrator. If the only administrator there is los
 
 Signing out of toolrack ends the toolrack session. If you signed in through the provider, the page that follows also offers a link to sign out there. Until you do, signing in to toolrack again takes one click, because the provider still knows you.
 
-toolrack does not sign people out when their session at the provider ends elsewhere. A toolrack session lasts 14 days from its last use.
+toolrack does not sign people out when their session at the provider ends elsewhere. Instead, a session opened through the provider ends 24 hours after it was opened, however much it is used. The person then signs in through the provider again, which takes one click while the provider still knows them and fails once it does not.
+
+## Removing someone
+
+Removing or disabling a person at the provider keeps them from signing in to toolrack again, and their browser sessions end within 24 hours. It does not end their [access tokens](users.md#access-tokens): a token keeps working until it expires or is revoked. When someone leaves, also disable their account on the Users page, which ends their sessions and tokens at once.
 
 ## Limits
 
 - One provider.
 - An existing toolrack account cannot be linked to a provider account.
-- No sign-out driven by the provider (back-channel logout).
+- No sign-out driven by the provider (back-channel logout), and nothing at the provider ends an access token. See [Removing someone](#removing-someone).

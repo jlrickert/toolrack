@@ -68,6 +68,12 @@ const (
 	// After it the person signs in again, so an account that has since lost
 	// its password or its rights does not keep a session alive by using it.
 	sessionMaxAge = 30 * 24 * time.Hour
+	// oidcSessionMaxAge is the same limit for a session opened through the
+	// provider. It is short because the provider is where such a person is
+	// removed or loses a role, and toolrack hears of it only at a sign-in.
+	// Signing in again takes one click while the provider's own session
+	// lasts.
+	oidcSessionMaxAge = 24 * time.Hour
 	// sessionTouch is how stale last_seen_at may get before a request
 	// writes to the session row. It keeps reads from becoming writes.
 	sessionTouch = time.Hour
@@ -215,7 +221,12 @@ func (s *Service) verify(ctx context.Context, encoded, password string) (ok, sta
 }
 
 // maxSessionAge is how long a session opened by method may last.
-func maxSessionAge(string) time.Duration { return sessionMaxAge }
+func maxSessionAge(method string) time.Duration {
+	if method == MethodOIDC {
+		return oidcSessionMaxAge
+	}
+	return sessionMaxAge
+}
 
 var usernameRule = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 

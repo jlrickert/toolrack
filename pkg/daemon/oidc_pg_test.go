@@ -75,4 +75,14 @@ func TestServeRefusesHalfAProviderConfiguration(t *testing.T) {
 	require.NoError(t, rt.Set("TOOLRACK_OIDC_ISSUER", "https://id.example.com/realms/example"))
 	root.SetArgs([]string{"serve", "--addr", "127.0.0.1:0"})
 	require.ErrorContains(t, root.ExecuteContext(t.Context()), "TOOLRACK_OIDC_CLIENT_ID")
+
+	// The schema can still be migrated and the accounts reached: neither
+	// uses the provider.
+	for _, args := range [][]string{{"migrate", "up"}, {"user", "list"}} {
+		root, _, rt := newRoot(t)
+		require.NoError(t, rt.Set("TOOLRACK_DATABASE_URL", url))
+		require.NoError(t, rt.Set("TOOLRACK_OIDC_ISSUER", "https://id.example.com/realms/example"))
+		root.SetArgs(args)
+		require.NoError(t, root.ExecuteContext(t.Context()), args)
+	}
 }
