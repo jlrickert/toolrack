@@ -361,20 +361,31 @@ func (s *Service) store(ctx context.Context, connectionID int64, entries []liste
 	if err := tx.QueryRow(ctx, `SELECT 1 FROM toolrack.connections WHERE id = $1 FOR UPDATE`, connectionID).Scan(&one); err != nil {
 		return fail(err)
 	}
+	// Every tool goes in one trip to the database, however many a server
+	// lists.
 	names := make([]string, 0, len(entries))
+	batch := &pgx.Batch{}
 	for _, e := range entries {
 		names = append(names, e.Name)
-		var isNew, changed bool
-		err := tx.QueryRow(ctx, upsertTool,
-			connectionID, e.Name, e.Title, e.Description, []byte(e.Schema), e.readOnly, e.hash(), now).Scan(&isNew, &changed)
-		if err != nil {
+		batch.Queue(upsertTool, connectionID, e.Name, e.Title, e.Description, []byte(e.Schema), e.readOnly, e.hash(), now)
+	}
+	if len(entries) > 0 {
+		results := tx.SendBatch(ctx, batch)
+		for range entries {
+			var isNew, changed bool
+			if err := results.QueryRow().Scan(&isNew, &changed); err != nil {
+				_ = results.Close()
+				return fail(err)
+			}
+			if isNew {
+				r.New++
+			}
+			if changed {
+				r.Changed++
+			}
+		}
+		if err := results.Close(); err != nil {
 			return fail(err)
-		}
-		if isNew {
-			r.New++
-		}
-		if changed {
-			r.Changed++
 		}
 	}
 	tag, err := tx.Exec(ctx, `UPDATE toolrack.tools SET missing_at = $2
