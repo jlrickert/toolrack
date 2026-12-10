@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // DefaultServer is the server the CLI talks to when none is configured:
@@ -240,7 +240,7 @@ func (c *Client) Require(ctx context.Context, capability string) error {
 
 // maxMCPAnswer bounds one MCP answer from the server: the largest answer an
 // upstream server may give, with room for the server writing it out again.
-const maxMCPAnswer = 2 * gateway.MaxResponse
+const maxMCPAnswer = 2 * core.MaxResponse
 
 // MCPTimeout is how long the client waits for one MCP answer. It is longer
 // than the server allows any request (server.RequestTimeout), so the

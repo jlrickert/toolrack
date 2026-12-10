@@ -1,4 +1,4 @@
-package auth_test
+package httpauth_test
 
 import (
 	"net/http"
@@ -8,21 +8,25 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/jlrickert/toolrack/internal/auth"
-	"github.com/jlrickert/toolrack/internal/auth/authtest"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 )
 
-func TestClientAddr(t *testing.T) {
-	trusting, err := auth.New(nil, auth.Options{Hash: authtest.FastHash, TrustedProxies: []netip.Prefix{
+// A client is counted under the address a trusted proxy names, and never
+// under one it chose itself.
+func TestOnlyATrustedProxyNamesTheClient(t *testing.T) {
+	// The address is read from the request alone, so the core is never asked.
+	lib := core.New(core.Options{})
+	trusting, err := httpauth.New(lib, httpauth.Options{TrustedProxies: []netip.Prefix{
 		netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("::1/128"),
 	}})
 	require.NoError(t, err)
-	plain, err := auth.New(nil, auth.Options{Hash: authtest.FastHash})
+	plain, err := httpauth.New(lib, httpauth.Options{})
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
 		name      string
-		svc       *auth.Service
+		svc       *httpauth.Guard
 		peer      string
 		forwarded []string
 		want      string

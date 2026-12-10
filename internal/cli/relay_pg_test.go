@@ -49,12 +49,13 @@ func (b bearer) RoundTrip(req *http.Request) (*http.Response, error) {
 func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 	env := authtest.New(t)
 	gw := gatewaytest.New(t, env, gateway.Options{})
+	lib, guard := env.Doors(t, gw)
 	srv := httptest.NewServer(server.New(server.Options{
-		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
+		Middleware: []func(http.Handler) http.Handler{guard.Middleware},
 		Mounts: []func(chi.Router){
 			api.Mount(api.ServerInfo{Name: "toolrack", Version: "9.9.9", Capabilities: api.Core}),
-			api.MountGateway(api.GatewayOptions{Gateway: gw, Version: "9.9.9"}),
-			api.MountRelay(api.RelayOptions{Gateway: gw, SignIns: env.Auth}),
+			api.MountGateway(api.GatewayOptions{Core: lib, Version: "9.9.9"}),
+			api.MountRelay(api.RelayOptions{Core: lib}),
 		},
 		LongLived: []string{api.RelayPath},
 	}))

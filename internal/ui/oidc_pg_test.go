@@ -15,6 +15,7 @@ import (
 	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/auth/oidctest"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 	"github.com/jlrickert/toolrack/internal/server"
 	"github.com/jlrickert/toolrack/internal/ui"
 )
@@ -33,10 +34,12 @@ func oidcSite(t *testing.T, env *authtest.Env, issuer *oidctest.Issuer, change f
 	}
 	provider, err := auth.NewOIDC(env.Auth, opts)
 	require.NoError(t, err)
+	lib := env.Core(nil, provider)
+	guard := authtest.Guard(t, lib, httpauth.Options{})
 	srv.Config.Handler = server.New(server.Options{
-		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
+		Middleware: []func(http.Handler) http.Handler{guard.Middleware},
 		Mounts: []func(chi.Router){
-			ui.Mount(ui.Options{Auth: env.Auth, OIDC: provider, OIDCLabel: "Company sign-on", Clock: env.Clock, Migrations: current}),
+			ui.Mount(ui.Options{Core: lib, Guard: guard, OIDCLabel: "Company sign-on", Clock: env.Clock, Migrations: current}),
 		},
 	})
 	srv.Start()

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -9,7 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // The pages where an administrator keeps people's accounts. They show no
@@ -48,7 +47,7 @@ type userRow struct {
 	Disabled, HasGrant bool
 }
 
-func userRowOf(u auth.User) userRow {
+func userRowOf(u core.Person) userRow {
 	row := userRow{
 		ID: u.ID, URL: userURL(u.ID), Username: u.Username, Name: u.DisplayName,
 		Role: roleName(u.Admin()), SignsIn: "provider",
@@ -86,25 +85,24 @@ type usersData struct {
 func (h *handler) renderUsers(w http.ResponseWriter, r *http.Request, form userForm, problem string) {
 	q := r.URL.Query()
 	query, role := strings.TrimSpace(q.Get("q")), ""
-	if given := q.Get("role"); given == auth.RoleAdmin || given == auth.RoleUser {
+	if given := q.Get("role"); given == core.RoleAdmin || given == core.RoleUser {
 		role = given
 	}
-	users, page, total, err := fetchPage(pageNumber(q.Get("page")), usersPerPage, func(limit, offset int) ([]auth.User, int, error) {
-		return h.opts.Auth.FindUsers(r.Context(), auth.UserFilter{Query: query, Role: role, Limit: limit, Offset: offset})
+	users, page, total, err := fetchPage(pageNumber(q.Get("page")), usersPerPage, func(limit, offset int) ([]core.Person, int, error) {
+		return h.core.People(r.Context(), actor(r), core.PersonFilter{Query: query, Role: role, Limit: limit, Offset: offset})
 	})
-	if err != nil {
-		h.fail(w, "listing users failed", err)
+	if !h.answer(w, r, "listing users failed", err) {
 		return
 	}
 	data := usersData{
 		Filter: filterForm{
 			Action: usersPath, Label: "Username or name", Query: query, Filtered: query != "" || role != "",
 			Select: selectField{Name: "role", Label: "Role", Options: options(role,
-				"", "Any", auth.RoleAdmin, "Administrator", auth.RoleUser, "User")},
+				"", "Any", core.RoleAdmin, "Administrator", core.RoleUser, "User")},
 		},
 		Pager:  newPager(usersPath, url.Values{"q": {query}, "role": {role}}, page, usersPerPage, total),
 		Form:   form,
-		MinLen: auth.MinPasswordLen,
+		MinLen: core.MinPasswordLen,
 	}
 	for _, u := range users {
 		data.Users = append(data.Users, userRowOf(u))
@@ -125,17 +123,18 @@ func (h *handler) postUser(w http.ResponseWriter, r *http.Request) {
 		DisplayName: r.PostFormValue("display_name"),
 		Admin:       r.PostFormValue("admin") == "1",
 	}
-	// CreateUser allows an empty password, for accounts that sign in through
+	// The core allows an empty password, for accounts that sign in through
 	// a provider. This form does not make those.
-	var created auth.User
-	var err error = &auth.PasswordError{Reason: "A new user needs a temporary password."}
-	if password := r.PostFormValue("password"); password != "" {
-		created, err = h.opts.Auth.CreateUser(r.Context(), auth.NewUser{
-			Username: form.Username, DisplayName: form.DisplayName, Password: password, Admin: form.Admin,
-			// The administrator chose this password, so it is only good once.
-			MustChangePassword: true,
-		})
+	password := r.PostFormValue("password")
+	if password == "" {
+		h.renderUsers(w, r, form, "A new user needs a temporary password.")
+		return
 	}
+	created, err := h.core.CreatePerson(r.Context(), actor(r), core.NewPerson{
+		Username: form.Username, DisplayName: form.DisplayName, Password: password, Admin: form.Admin,
+		// The administrator chose this password, so it is only good once.
+		MustChangePassword: true,
+	})
 	h.settle(w, r, err, change{
 		what:  "user created",
 		attrs: []any{"username", created.Username, "admin", created.IsAdmin},
@@ -157,37 +156,20 @@ type userData struct {
 	CLI    []cliRow
 }
 
-// subject returns the user a /admin/users/{id} request is about, or answers
-// 404 and returns false.
-func (h *handler) subject(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
+// subject returns the account a /admin/users/{id} request is about, with
+// its tokens and sign-ins, or answers 404 and returns false.
+func (h *handler) subject(w http.ResponseWriter, r *http.Request) (core.PersonView, bool) {
 	id, ok := pathID(r, "id")
 	if !ok {
 		http.NotFound(w, r)
-		return auth.User{}, false
+		return core.PersonView{}, false
 	}
-	u, err := h.opts.Auth.UserByID(r.Context(), id)
-	if errors.Is(err, auth.ErrNotFound) {
-		http.NotFound(w, r)
-		return auth.User{}, false
-	}
-	if err != nil {
-		h.fail(w, "reading a user failed", err)
-		return auth.User{}, false
-	}
-	return u, true
+	p, err := h.core.Person(r.Context(), actor(r), id)
+	return p, h.answer(w, r, "reading a user failed", err)
 }
 
-func (h *handler) renderUser(w http.ResponseWriter, r *http.Request, u auth.User, problem string) {
-	tokens, err := h.opts.Auth.Tokens(r.Context(), u.ID)
-	if err != nil {
-		h.fail(w, "listing a user's tokens failed", err)
-		return
-	}
-	signIns, err := h.opts.Auth.CLISessions(r.Context(), u.ID)
-	if err != nil {
-		h.fail(w, "listing a user's CLI sign-ins failed", err)
-		return
-	}
+func (h *handler) renderUser(w http.ResponseWriter, r *http.Request, p core.PersonView, problem string) {
+	u := p.Person
 	row := userRowOf(u)
 	if u.Admin() && u.OIDCAdmin {
 		row.Role += " (from the identity provider)"
@@ -197,112 +179,76 @@ func (h *handler) renderUser(w http.ResponseWriter, r *http.Request, u auth.User
 	show(h, w, h.t.user, v, userData{
 		Subject: row,
 		Created: u.CreatedAt.UTC().Format(timeLayout),
-		Own:     u.ID == currentUser(r).ID,
-		MinLen:  auth.MinPasswordLen,
-		Tokens:  tokenRows(tokens, row.URL+"/tokens"),
-		CLI:     cliRows(signIns, row.URL+"/cli"),
+		Own:     u.ID == actor(r).Person.ID,
+		MinLen:  core.MinPasswordLen,
+		Tokens:  tokenRows(p.Tokens, row.URL+"/tokens"),
+		CLI:     cliRows(p.SignIns, row.URL+"/cli"),
 	})
 }
 
 func (h *handler) serveUser(w http.ResponseWriter, r *http.Request) {
-	if u, ok := h.subject(w, r); ok {
-		h.renderUser(w, r, u, "")
+	if p, ok := h.subject(w, r); ok {
+		h.renderUser(w, r, p, "")
 	}
 }
 
 // changeUser runs one change to the user in the address and answers the
 // request: back to the user's page when it worked, the page with the reason
 // when it was refused.
-func (h *handler) changeUser(w http.ResponseWriter, r *http.Request, what string, n notice, apply func(u auth.User) error) {
+func (h *handler) changeUser(w http.ResponseWriter, r *http.Request, what string, n notice, apply func(id int64) error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	u, ok := h.subject(w, r)
+	p, ok := h.subject(w, r)
 	if !ok {
 		return
 	}
-	h.settle(w, r, apply(u), change{
+	u := p.Person
+	h.settle(w, r, apply(u.ID), change{
 		what:  what,
 		attrs: []any{"username", u.Username, "value", r.PostFormValue("value")},
-		again: func(problem string) { h.renderUser(w, r, u, problem) },
+		again: func(problem string) { h.renderUser(w, r, p, problem) },
 		to:    userURL(u.ID), notice: n,
 	})
 }
 
-// errOwnAccount refuses an administrator's change to their own access. It
-// would take effect on the request that made it, and there is no way back
-// from the page.
-const errOwnAccount = auth.UserError("You cannot remove your own access. Ask another administrator.")
-
-// errNoSuchToken answers a revocation of a token that is not a live token
-// of the user in the address.
-const errNoSuchToken = auth.UserError("That is not one of this user's access tokens. It may already be revoked.")
-
 func (h *handler) postUserAdmin(w http.ResponseWriter, r *http.Request) {
-	h.changeUser(w, r, "administrator grant changed", noticeUserUpdated, func(u auth.User) error {
-		grant := r.PostFormValue("value") == "1"
-		if currentUser(r).ID == u.ID && !grant {
-			return errOwnAccount
-		}
-		return h.opts.Auth.SetAdmin(r.Context(), u.ID, grant)
+	h.changeUser(w, r, "administrator grant changed", noticeUserUpdated, func(id int64) error {
+		return h.core.SetAdmin(r.Context(), actor(r), id, r.PostFormValue("value") == "1")
 	})
 }
 
 func (h *handler) postUserDisabled(w http.ResponseWriter, r *http.Request) {
-	h.changeUser(w, r, "user disabled state changed", noticeUserUpdated, func(u auth.User) error {
-		disable := r.PostFormValue("value") == "1"
-		if currentUser(r).ID == u.ID && disable {
-			return errOwnAccount
-		}
-		return h.opts.Auth.SetDisabled(r.Context(), u.ID, disable)
+	h.changeUser(w, r, "user disabled state changed", noticeUserUpdated, func(id int64) error {
+		return h.core.SetDisabled(r.Context(), actor(r), id, r.PostFormValue("value") == "1")
 	})
 }
 
 func (h *handler) postUserPassword(w http.ResponseWriter, r *http.Request) {
-	h.changeUser(w, r, "password reset", noticePasswordReset, func(u auth.User) error {
-		return h.opts.Auth.SetPassword(r.Context(), u.ID, r.PostFormValue("password"), true)
+	h.changeUser(w, r, "password reset", noticePasswordReset, func(id int64) error {
+		return h.core.ResetPassword(r.Context(), actor(r), id, r.PostFormValue("password"))
 	})
 }
 
-// errNoSuchCLI answers signing out a machine that is not one the user in
-// the address is signed in on.
-const errNoSuchCLI = auth.UserError("That is not one of this user's command-line sign-ins. It may already be signed out.")
-
-// postUserCLI signs one machine of a user's CLI out.
+// postUserCLI signs one machine of a user's CLI out. An id that is not a
+// number is no sign-in of theirs, which is what id 0 is too.
 func (h *handler) postUserCLI(w http.ResponseWriter, r *http.Request) {
-	h.changeUser(w, r, "CLI signed out", noticeCLIClosed, func(u auth.User) error {
-		id, ok := pathID(r, "cli")
-		if !ok {
-			return errNoSuchCLI
-		}
-		// CloseCLISession takes the owner too, so the sign-in in the
-		// address must be this user's.
-		if err := h.opts.Auth.CloseCLISession(r.Context(), u.ID, id); !errors.Is(err, auth.ErrNotFound) {
-			return err
-		}
-		return errNoSuchCLI
+	h.changeUser(w, r, "CLI signed out", noticeCLIClosed, func(id int64) error {
+		signIn, _ := pathID(r, "cli")
+		return h.core.ClosePersonSignIn(r.Context(), actor(r), id, signIn)
 	})
 }
 
 // postUserTokens revokes every access token of a user, and signs their
 // command line out.
 func (h *handler) postUserTokens(w http.ResponseWriter, r *http.Request) {
-	h.changeUser(w, r, "access tokens revoked", noticeTokensRevoked, func(u auth.User) error {
-		_, err := h.opts.Auth.RevokeTokens(r.Context(), u.ID)
-		return err
+	h.changeUser(w, r, "access tokens revoked", noticeTokensRevoked, func(id int64) error {
+		return h.core.RevokeCredentials(r.Context(), actor(r), id)
 	})
 }
 
 // postUserToken revokes one access token of a user.
 func (h *handler) postUserToken(w http.ResponseWriter, r *http.Request) {
-	h.changeUser(w, r, "access token revoked", noticeTokenRevoked, func(u auth.User) error {
-		id, ok := pathID(r, "token")
-		if !ok {
-			return errNoSuchToken
-		}
-		// RevokeToken takes the owner too, so the token in the address must
-		// be this user's.
-		if err := h.opts.Auth.RevokeToken(r.Context(), u.ID, id); !errors.Is(err, auth.ErrNotFound) {
-			return err
-		}
-		return errNoSuchToken
+	h.changeUser(w, r, "access token revoked", noticeTokenRevoked, func(id int64) error {
+		token, _ := pathID(r, "token")
+		return h.core.RevokePersonToken(r.Context(), actor(r), id, token)
 	})
 }

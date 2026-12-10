@@ -1,0 +1,254 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jlrickert/toolrack/internal/auth"
+)
+
+// Signing in and out, and a person's own account.
+
+// SignIn checks a username and password and opens a browser session, whose
+// value it returns for the browser to keep. remoteAddr is the client's
+// address, which failed attempts are counted under. A browser that was
+// already signed in gets a new session, not a second one: current's is
+// closed.
+func (s *Service) SignIn(ctx context.Context, current Actor, username, password, remoteAddr string) (string, error) {
+	value, err := s.accounts.Login(ctx, username, password, remoteAddr)
+	if err != nil {
+		return "", err
+	}
+	s.closeSession(ctx, current)
+	return value, nil
+}
+
+// closeSession ends the browser session an actor came with, if any. The
+// session is being replaced or left, so a failure is logged and no more.
+func (s *Service) closeSession(ctx context.Context, a Actor) {
+	if a.Session == nil {
+		return
+	}
+	if err := s.accounts.CloseSession(ctx, *a.Session); err != nil {
+		s.log.Warn("closing a session failed", "error", err)
+	}
+}
+
+// SignedOut is what signing out leaves to do.
+type SignedOut struct {
+	// ProviderSignOut is where the person can end their session at the
+	// provider, when they signed in through it. Empty otherwise.
+	ProviderSignOut string
+}
+
+// SignOut ends the browser session the actor came with. Signing out with no
+// session is not an error.
+func (s *Service) SignOut(ctx context.Context, a Actor) (SignedOut, error) {
+	if a.Session == nil {
+		return SignedOut{}, nil
+	}
+	if err := s.accounts.CloseSession(ctx, *a.Session); err != nil {
+		return SignedOut{}, err
+	}
+	var out SignedOut
+	if a.Session.Method == auth.MethodOIDC && s.provider != nil {
+		out.ProviderSignOut = s.provider.LogoutURL(ctx)
+	}
+	return out, nil
+}
+
+// BeginProviderSignIn starts a sign-in through the provider. It returns the
+// provider's address to send the browser to, and a value the browser keeps
+// until it comes back. next is where the person goes afterwards.
+func (s *Service) BeginProviderSignIn(ctx context.Context, next string) (to, browser string, err error) {
+	if s.provider == nil {
+		return "", "", ErrNotFound
+	}
+	return s.provider.Begin(ctx, next)
+}
+
+// FinishProviderSignIn completes a sign-in the provider sent back, and
+// returns the new session's value and where the person was going. current's
+// session, if any, is closed.
+func (s *Service) FinishProviderSignIn(ctx context.Context, current Actor, state, code, browser string) (session, next string, err error) {
+	if s.provider == nil {
+		return "", "", ErrNotFound
+	}
+	session, next, err = s.provider.Finish(ctx, state, code, browser)
+	if err != nil {
+		return "", "", err
+	}
+	s.closeSession(ctx, current)
+	return session, next, nil
+}
+
+// StartCLISignIn begins a CLI sign-in for a machine that calls itself
+// clientName, from remoteAddr.
+func (s *Service) StartCLISignIn(ctx context.Context, clientName, remoteAddr string) (SignInStart, error) {
+	return s.accounts.StartDevice(ctx, clientName, remoteAddr)
+}
+
+// SignedInCLI is a CLI sign-in that was approved: its secret, shown this
+// once, and who it now acts for.
+type SignedInCLI struct {
+	Secret string
+	SignIn CLISignIn
+	Person Person
+}
+
+// PollCLISignIn asks whether a CLI sign-in was approved. Until it is, the
+// error is a SignInError. Once it is, the answer holds the secret and the
+// person, so the CLI needs no second request to learn who it is.
+func (s *Service) PollCLISignIn(ctx context.Context, deviceCode string) (SignedInCLI, error) {
+	secret, signIn, err := s.accounts.PollDevice(ctx, deviceCode)
+	if err != nil {
+		return SignedInCLI{}, err
+	}
+	person, err := s.accounts.UserByID(ctx, signIn.UserID)
+	if err != nil {
+		return SignedInCLI{}, err
+	}
+	return SignedInCLI{Secret: secret, SignIn: signIn, Person: person}, nil
+}
+
+// LookupCLISignIn shows the person who typed a code which sign-in it is
+// for. It changes nothing.
+func (s *Service) LookupCLISignIn(ctx context.Context, a Actor, userCode string) (PendingSignIn, error) {
+	if err := s.allow(a, Account); err != nil {
+		return PendingSignIn{}, err
+	}
+	return s.accounts.LookupDevice(ctx, a.Person.ID, userCode)
+}
+
+// DecideCLISignIn approves or denies the sign-in a code is for. Approving
+// gives a machine the person's own standing, so only the person does it.
+func (s *Service) DecideCLISignIn(ctx context.Context, a Actor, userCode string, approve bool) error {
+	if err := s.allow(a, Account); err != nil {
+		return err
+	}
+	return s.accounts.DecideDevice(ctx, a.Person.ID, userCode, approve)
+}
+
+// AccountView is a person's own account: where they are signed in and the
+// tokens they made.
+type AccountView struct {
+	Person   Person
+	Sessions []SessionInfo
+	SignIns  []CLISignIn
+	Tokens   []Token
+}
+
+// Account returns the actor's own account.
+func (s *Service) Account(ctx context.Context, a Actor) (AccountView, error) {
+	if err := s.allow(a, Account); err != nil {
+		return AccountView{}, err
+	}
+	return s.accountOf(ctx, a.Person, a.Session)
+}
+
+func (s *Service) accountOf(ctx context.Context, p Person, current *Session) (AccountView, error) {
+	v := AccountView{Person: p}
+	var err error
+	if v.Sessions, err = s.accounts.Sessions(ctx, p.ID, current); err != nil {
+		return AccountView{}, err
+	}
+	if v.Tokens, err = s.accounts.Tokens(ctx, p.ID); err != nil {
+		return AccountView{}, err
+	}
+	if v.SignIns, err = s.accounts.CLISessions(ctx, p.ID); err != nil {
+		return AccountView{}, err
+	}
+	return v, nil
+}
+
+// NewToken describes an access token to make.
+type NewToken struct {
+	Name string
+	// Lifetime is how long it lasts. Zero is until it is revoked.
+	Lifetime time.Duration
+}
+
+// CreateToken makes an access token for the actor and returns its secret,
+// which is shown this once. Making a credential is a widening: a person
+// does it, and nothing that came through a rack.
+func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string, Token, error) {
+	if err := s.allow(a, Widen); err != nil {
+		return "", Token{}, err
+	}
+	return s.accounts.CreateToken(ctx, a.Person.ID, n.Name, n.Lifetime)
+}
+
+// RevokeToken ends one of the actor's access tokens. One that is not theirs
+// is not found.
+func (s *Service) RevokeToken(ctx context.Context, a Actor, id int64) error {
+	if err := s.allow(a, Account); err != nil {
+		return err
+	}
+	return found(s.accounts.RevokeToken(ctx, a.Person.ID, id))
+}
+
+// CloseCLISignIn signs one of the actor's machines out. One that is not
+// theirs is not found.
+func (s *Service) CloseCLISignIn(ctx context.Context, a Actor, id int64) error {
+	if err := s.allow(a, Account); err != nil {
+		return err
+	}
+	return found(s.accounts.CloseCLISession(ctx, a.Person.ID, id))
+}
+
+// CloseOtherSessions signs the actor out of every browser but the one the
+// request came from. Without a browser session there is none to keep, and
+// nothing is closed.
+func (s *Service) CloseOtherSessions(ctx context.Context, a Actor) error {
+	if err := s.allow(a, Account); err != nil {
+		return err
+	}
+	if a.Session == nil {
+		return nil
+	}
+	return s.accounts.CloseOtherSessions(ctx, a.Person.ID, *a.Session)
+}
+
+// ChangePassword sets the actor's password. current is the one they have,
+// when they have one; next and confirm are the new one, typed twice. Their
+// other browsers are signed out.
+func (s *Service) ChangePassword(ctx context.Context, a Actor, current, next, confirm string) error {
+	if err := s.allow(a, Account); err != nil {
+		return err
+	}
+	if next != confirm {
+		return errPasswordsDiffer()
+	}
+	return s.accounts.ChangePassword(ctx, a.Person.ID, current, next, a.Session)
+}
+
+// EndCredential ends the credential the actor presented: an access token
+// or the CLI's sign-in. A credential can end itself and nothing else, and
+// ending one that has already ended is not an error.
+func (s *Service) EndCredential(ctx context.Context, a Actor) error {
+	var err error
+	switch {
+	case a.Token != nil:
+		err = s.accounts.RevokeToken(ctx, a.Token.UserID, a.Token.ID)
+	case a.CLI != nil:
+		err = s.accounts.CloseCLISession(ctx, a.CLI.UserID, a.CLI.ID)
+	default:
+		return errNoCredential
+	}
+	if errors.Is(err, auth.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// errNoCredential answers a request to end a credential that presented
+// none.
+const errNoCredential = refusal("This ends the access token or the CLI sign-in a request presents, and this request has neither.")
+
+// TouchCLISignIn records that a CLI sign-in is in use, and reports whether
+// it still stands. A connected relay calls it, so a relay that stays
+// connected stays signed in.
+func (s *Service) TouchCLISignIn(ctx context.Context, id int64) (bool, error) {
+	return s.accounts.TouchCLISession(ctx, id)
+}

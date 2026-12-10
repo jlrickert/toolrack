@@ -1,0 +1,200 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/gateway"
+)
+
+// Via is how an actor signed in.
+type Via int
+
+const (
+	// ViaSession is a person signed in with a browser.
+	ViaSession Via = iota + 1
+	// ViaCLI is a person signed in with the CLI. It acts as the person.
+	ViaCLI
+	// ViaToken is an access token a person made. It is narrower than its
+	// maker: it reads and calls, and manages only when granted.
+	ViaToken
+)
+
+// Actor is who asks for a workflow, and how they came to be asking.
+type Actor struct {
+	// Person is the account that acts, or that the credential acts for.
+	Person Person
+	// Via is how they signed in. Zero means nobody is signed in.
+	Via Via
+	// Rack is true for a request made through the agent endpoint. Whoever
+	// it is from, what comes that way reads and calls and nothing more:
+	// an agent never widens what it was given.
+	Rack bool
+	// Session, Token and CLI are the credential, by Via. The other two are
+	// nil.
+	Session *Session
+	Token   *Token
+	CLI     *CLISignIn
+}
+
+// SignedIn reports whether there is an actor at all.
+func (a Actor) SignedIn() bool { return a.Via != 0 }
+
+// ByCredential reports whether the actor presented something a program
+// holds, an access token or the CLI's secret, and not a browser's session.
+func (a Actor) ByCredential() bool { return a.Via == ViaCLI || a.Via == ViaToken }
+
+// ThroughRack returns the actor as the agent endpoint sees it.
+func (a Actor) ThroughRack() Actor {
+	a.Rack = true
+	return a
+}
+
+// asPerson reports whether the actor has the person's own standing: a
+// browser session or a CLI sign-in, and not through a rack.
+func (a Actor) asPerson() bool { return !a.Rack && (a.Via == ViaSession || a.Via == ViaCLI) }
+
+// Action is a kind of thing an actor asks to do. Every workflow names one.
+type Action int
+
+const (
+	// Read sees what a namespace holds.
+	Read Action = iota + 1
+	// Call runs a tool.
+	Call
+	// Manage changes what a namespace holds: its connections, their
+	// credentials, and which tools are offered.
+	Manage
+	// Widen makes a credential, or gives one more than it had.
+	Widen
+	// Account changes the person's own sign-ins and password, and answers
+	// for them when a CLI asks to sign in.
+	Account
+	// Administer runs the service: other people's accounts.
+	Administer
+)
+
+// May reports whether the actor may take an action, by how they signed in
+// and what they are. It is the only place that says so.
+//
+//	                session  CLI   token   through a rack
+//	Read, Call        yes    yes    yes        yes
+//	Manage            yes    yes   never*      never
+//	Widen             yes    yes   never*      never
+//	Account           yes    yes   never       never
+//	Administer    admin  admin   never       never
+//
+// * until a token can be granted management.
+func (a Actor) May(act Action) bool {
+	if !a.SignedIn() {
+		return false
+	}
+	switch act {
+	case Read, Call:
+		return true
+	case Manage, Widen, Account:
+		return a.asPerson()
+	case Administer:
+		return a.asPerson() && a.Person.Admin()
+	}
+	return false
+}
+
+// Own names the actor's own namespace wherever a workflow takes a
+// namespace's name.
+const Own = ""
+
+// Namespace is a namespace an actor may act in.
+type Namespace struct {
+	ID   int64
+	Name string
+	// Personal is true for a person's own namespace.
+	Personal bool
+}
+
+// authorize is the one question every workflow asks first: may this actor
+// take this action in this namespace? It answers with the namespace, so no
+// caller finds one another way.
+//
+// A namespace the actor is not in and one that does not exist get the same
+// answer, ErrNotFound: nobody outside a namespace can tell it is there.
+func (s *Service) authorize(a Actor, act Action, namespace string) (Namespace, error) {
+	if !a.SignedIn() {
+		return Namespace{}, ErrNotSignedIn
+	}
+	// A person is in their own namespace and, until shared ones exist, in
+	// no other. Their namespace carries their username.
+	if namespace != Own && namespace != a.Person.Username {
+		return Namespace{}, ErrNotFound
+	}
+	if !a.May(act) {
+		return Namespace{}, ErrRefused
+	}
+	return Namespace{ID: a.Person.NamespaceID, Name: a.Person.Username, Personal: true}, nil
+}
+
+// allow is authorize for a workflow that is about the actor and no
+// namespace.
+func (s *Service) allow(a Actor, act Action) error {
+	_, err := s.authorize(a, act, Own)
+	return err
+}
+
+// tools is authorize for a workflow that needs the gateway.
+func (s *Service) tools(a Actor, act Action, namespace string) (Namespace, error) {
+	if s.gateway == nil {
+		return Namespace{}, ErrNoGateway
+	}
+	return s.authorize(a, act, namespace)
+}
+
+// Authenticate returns the actor a presented credential stands for: an
+// access token or the CLI's secret, told apart by prefix. Anything that is
+// not one, has ended, or belongs to a disabled account is
+// ErrInvalidCredential.
+func (s *Service) Authenticate(ctx context.Context, presented string) (Actor, error) {
+	if strings.HasPrefix(presented, auth.CLISecretPrefix) {
+		c, person, err := s.accounts.AuthenticateCLISession(ctx, presented)
+		if err != nil {
+			return Actor{}, invalid(err)
+		}
+		return Actor{Person: person, Via: ViaCLI, CLI: &c}, nil
+	}
+	tok, person, err := s.accounts.AuthenticateToken(ctx, presented)
+	if err != nil {
+		return Actor{}, invalid(err)
+	}
+	return Actor{Person: person, Via: ViaToken, Token: &tok}, nil
+}
+
+func invalid(err error) error {
+	if errors.Is(err, auth.ErrInvalidToken) {
+		return ErrInvalidCredential
+	}
+	return err
+}
+
+// Browser returns the actor behind a browser's session value, or
+// ErrNotFound when the session has ended, was never one, or belongs to a
+// disabled account.
+func (s *Service) Browser(ctx context.Context, session string) (Actor, error) {
+	sess, person, err := s.accounts.SessionByCookie(ctx, session)
+	if err != nil {
+		return Actor{}, found(err)
+	}
+	return Actor{Person: person, Via: ViaSession, Session: &sess}, nil
+}
+
+// caller is the actor as a call record names them.
+func (a Actor) caller() gateway.Caller {
+	c := gateway.Caller{UserID: a.Person.ID}
+	if a.Token != nil {
+		c.TokenID = a.Token.ID
+	}
+	if a.CLI != nil {
+		c.CLISessionID = a.CLI.ID
+	}
+	return c
+}

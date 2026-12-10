@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"testing"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 	"github.com/jlrickert/toolrack/internal/migrations"
 	"github.com/jlrickert/toolrack/internal/testutil"
 )
@@ -93,4 +97,35 @@ func (e *Env) CLISignIn(t *testing.T, userID int64, machine string) (string, aut
 	secret, signIn, err := e.Auth.PollDevice(ctx, start.DeviceCode)
 	require.NoError(t, err)
 	return secret, signIn
+}
+
+// Core returns a core over this Env's accounts and, when one is given, a
+// gateway and a provider.
+func (e *Env) Core(gw *gateway.Service, provider *auth.OIDC) *core.Service {
+	return core.New(core.Options{Accounts: e.Auth, Gateway: gw, Provider: provider})
+}
+
+// Guard returns the HTTP sign-in handling for a core: what turns a request
+// into an actor.
+func Guard(t *testing.T, c *core.Service, opts httpauth.Options) *httpauth.Guard {
+	t.Helper()
+	g, err := httpauth.New(c, opts)
+	require.NoError(t, err)
+	return g
+}
+
+// Door returns the middleware a test server puts in front of its routes,
+// over a core with no gateway.
+func (e *Env) Door(t *testing.T) func(http.Handler) http.Handler {
+	t.Helper()
+	return Guard(t, e.Core(nil, nil), httpauth.Options{}).Middleware
+}
+
+// Doors returns a core over this Env's accounts and a gateway (or none),
+// with the HTTP sign-in handling in front of it: what a test server needs
+// to mount the adapters.
+func (e *Env) Doors(t *testing.T, gw *gateway.Service) (*core.Service, *httpauth.Guard) {
+	t.Helper()
+	lib := e.Core(gw, nil)
+	return lib, Guard(t, lib, httpauth.Options{})
 }

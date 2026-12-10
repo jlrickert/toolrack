@@ -54,8 +54,9 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
 
 	r := chi.NewRouter()
-	r.Use(env.Auth.Middleware)
-	api.MountGateway(api.GatewayOptions{Gateway: svc, Version: "test"})(r)
+	lib, guard := env.Doors(t, svc)
+	r.Use(guard.Middleware)
+	api.MountGateway(api.GatewayOptions{Core: lib, Version: "test"})(r)
 	ts := httptest.NewServer(r)
 	t.Cleanup(ts.Close)
 
@@ -149,8 +150,9 @@ func TestAnImageResultReachesTheAgentAsItCame(t *testing.T) {
 	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
 
 	r := chi.NewRouter()
-	r.Use(env.Auth.Middleware)
-	api.MountGateway(api.GatewayOptions{Gateway: svc, Version: "test"})(r)
+	lib, guard := env.Doors(t, svc)
+	r.Use(guard.Middleware)
+	api.MountGateway(api.GatewayOptions{Core: lib, Version: "test"})(r)
 	ts := httptest.NewServer(r)
 	t.Cleanup(ts.Close)
 

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // oidcCookie holds the value that ties a sign-in through the provider to
@@ -25,14 +25,14 @@ func (h *handler) setOIDCCookie(w http.ResponseWriter, value string, maxAge int)
 		Path:     oidcCookiePath,
 		MaxAge:   maxAge,
 		HttpOnly: true,
-		Secure:   h.opts.Auth.Secure(),
+		Secure:   h.opts.Guard.Secure(),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
 // loginProblem shows the sign-in page with why the provider sign-in failed.
 func (h *handler) loginProblem(w http.ResponseWriter, r *http.Request, err error, code int) {
-	text := userText(err)
+	text := core.UserText(err)
 	if text == "" {
 		h.fail(w, "sign-in through the provider failed", err)
 		return
@@ -42,12 +42,12 @@ func (h *handler) loginProblem(w http.ResponseWriter, r *http.Request, err error
 
 // serveOIDCLogin sends the browser to the provider.
 func (h *handler) serveOIDCLogin(w http.ResponseWriter, r *http.Request) {
-	next := auth.SafeNext(r.URL.Query().Get("next"))
-	if _, ok := auth.UserFrom(r.Context()); ok {
+	next := core.SafeNext(r.URL.Query().Get("next"))
+	if signedIn(r) {
 		seeOther(w, r, next)
 		return
 	}
-	to, browser, err := h.opts.OIDC.Begin(r.Context(), next)
+	to, browser, err := h.core.BeginProviderSignIn(r.Context(), next)
 	if err != nil {
 		h.loginProblem(w, r, err, http.StatusServiceUnavailable)
 		return
@@ -69,25 +69,22 @@ func (h *handler) serveOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		// The provider refused, or the person cancelled there. What it says
 		// about why is its text, not ours, and stays in the log.
 		h.log.Warn("the provider returned an error", "error", q.Get("error"), "description", q.Get("error_description"))
-		h.loginProblem(w, r, auth.ErrOIDCFailed, http.StatusUnauthorized)
+		h.loginProblem(w, r, core.ErrProviderFailed, http.StatusUnauthorized)
 		return
 	}
-	session, next, err := h.opts.OIDC.Finish(r.Context(), q.Get("state"), q.Get("code"), browser)
+	session, next, err := h.core.FinishProviderSignIn(r.Context(), actor(r), q.Get("state"), q.Get("code"), browser)
 	if err != nil {
 		h.loginProblem(w, r, err, http.StatusUnauthorized)
 		return
 	}
-	if old, ok := auth.SessionFrom(r.Context()); ok {
-		_ = h.opts.Auth.CloseSession(r.Context(), old)
-	}
-	h.opts.Auth.SetSessionCookie(w, session)
+	h.opts.Guard.SetSessionCookie(w, session)
 	seeOther(w, r, next)
 }
 
 // oidcLoginURL is the sign-in page's link to the provider.
 func oidcLoginURL(next string) string {
 	if next == "" || next == "/" {
-		return auth.OIDCLoginPath
+		return core.ProviderLoginPath
 	}
-	return auth.OIDCLoginPath + "?next=" + url.QueryEscape(next)
+	return core.ProviderLoginPath + "?next=" + url.QueryEscape(next)
 }

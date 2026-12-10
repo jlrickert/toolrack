@@ -1,15 +1,24 @@
-package auth
+// Package httpauth is how a request over HTTP becomes an actor: the session
+// cookie, the bearer credential, the check against cross-site forgery, and
+// the guards a route is put behind. It is adapter code, shared by the web
+// pages and the API. Who an actor is and what they may do is the core's to
+// say; this package only carries the question there and the answer back.
+package httpauth
 
 import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"path"
 	"strings"
+
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 const (
@@ -22,89 +31,88 @@ const (
 	// PasswordPath is where a user who must change their password is sent.
 	PasswordPath = "/account/password"
 	// LoginPath is the sign-in page.
-	LoginPath = "/login"
+	LoginPath = core.LoginPath
 
-	// TokenPathPrefix is the one part of the server an access token works
-	// in. Everywhere else a request that presents one is refused, so a route
-	// has to be put here on purpose before a script or an agent can reach it.
+	// TokenPathPrefix is the one part of the server an access token or a
+	// CLI sign-in works in. Everywhere else a request that presents one is
+	// refused: the rest of the server is pages, made for a browser.
 	TokenPathPrefix = "/api/"
 
 	// maxFormBytes bounds a form body read to find the CSRF token.
 	maxFormBytes = 1 << 20
 )
 
+// Options configures a Guard.
+type Options struct {
+	// BaseURL is the address people reach toolrack at. An https address
+	// makes cookies Secure and host-bound.
+	BaseURL string
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header
+	// ClientAddr believes. Empty means none: the client is whoever opened
+	// the connection.
+	TrustedProxies []netip.Prefix
+	// Logger receives refused requests. Nil discards them.
+	Logger *slog.Logger
+}
+
+// Guard authenticates requests against a core.
+type Guard struct {
+	core    *core.Service
+	log     *slog.Logger
+	secure  bool
+	trusted []netip.Prefix
+}
+
+// New returns a Guard for a core.
+func New(c *core.Service, opts Options) (*Guard, error) {
+	g := &Guard{core: c, log: opts.Logger, trusted: opts.TrustedProxies}
+	if g.log == nil {
+		g.log = slog.New(slog.DiscardHandler)
+	}
+	if opts.BaseURL != "" {
+		u, err := url.Parse(opts.BaseURL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return nil, fmt.Errorf("httpauth: base URL %q is not an http or https URL", opts.BaseURL)
+		}
+		g.secure = u.Scheme == "https"
+	}
+	return g, nil
+}
+
 type ctxKey struct{}
 
-// identity is what a request carries once it has been authenticated.
-type identity struct {
-	user    User
-	session *Session
-	token   *Token
-	cli     *CLISession
+// WithActor returns a context that carries an actor, as the middleware
+// leaves it for a signed-in request.
+func WithActor(ctx context.Context, a core.Actor) context.Context {
+	return context.WithValue(ctx, ctxKey{}, a)
 }
 
-// WithUser returns a context that carries user as the signed-in user, with
-// no session behind it. Tests and code that acts for a user without a
-// browser use it.
-func WithUser(ctx context.Context, user User) context.Context {
-	return context.WithValue(ctx, ctxKey{}, identity{user: user})
+// WithPerson returns a context that carries a person signed in with a
+// browser, with no session behind it. Tests use it.
+func WithPerson(ctx context.Context, p core.Person) context.Context {
+	return WithActor(ctx, core.Actor{Person: p, Via: core.ViaSession})
 }
 
-// UserFrom returns the signed-in user for a request's context.
-func UserFrom(ctx context.Context) (User, bool) {
-	id, ok := ctx.Value(ctxKey{}).(identity)
-	return id.user, ok
-}
-
-// SessionFrom returns the browser session behind a request, when there is
-// one.
-func SessionFrom(ctx context.Context) (Session, bool) {
-	id, ok := ctx.Value(ctxKey{}).(identity)
-	if !ok || id.session == nil {
-		return Session{}, false
-	}
-	return *id.session, true
-}
-
-// TokenFrom returns the access token behind a request, when it was
-// authenticated by one and not by a browser session.
-func TokenFrom(ctx context.Context) (Token, bool) {
-	id, ok := ctx.Value(ctxKey{}).(identity)
-	if !ok || id.token == nil {
-		return Token{}, false
-	}
-	return *id.token, true
-}
-
-// CLISessionFrom returns the CLI sign-in behind a request, when it was
-// authenticated by one.
-func CLISessionFrom(ctx context.Context) (CLISession, bool) {
-	id, ok := ctx.Value(ctxKey{}).(identity)
-	if !ok || id.cli == nil {
-		return CLISession{}, false
-	}
-	return *id.cli, true
-}
-
-// ByCredential reports whether a request was authenticated by something a
-// program holds, an access token or a CLI sign-in, and not by a browser
-// session.
-func ByCredential(ctx context.Context) bool {
-	id, ok := ctx.Value(ctxKey{}).(identity)
-	return ok && (id.token != nil || id.cli != nil)
+// ActorFrom returns who a request is from. It is false, and the actor
+// empty, for a request nobody is signed in on.
+func ActorFrom(ctx context.Context) (core.Actor, bool) {
+	a, ok := ctx.Value(ctxKey{}).(core.Actor)
+	return a, ok && a.SignedIn()
 }
 
 // CSRFToken returns the token a page must send back with a request that
 // changes state, or "" when the request has no session.
 func CSRFToken(ctx context.Context) string {
-	sess, _ := SessionFrom(ctx)
-	return sess.CSRFToken
+	if a, ok := ActorFrom(ctx); ok && a.Session != nil {
+		return a.Session.CSRFToken
+	}
+	return ""
 }
 
 // name returns the cookie's name. Over https the __Host- prefix makes the
 // browser refuse a cookie set by another host on the same domain.
-func (s *Service) name() string {
-	if s.secure {
+func (g *Guard) name() string {
+	if g.secure {
 		return "__Host-" + cookieName
 	}
 	return cookieName
@@ -112,31 +120,31 @@ func (s *Service) name() string {
 
 // Secure reports whether cookies are marked Secure: true when the base URL
 // is https.
-func (s *Service) Secure() bool { return s.secure }
+func (g *Guard) Secure() bool { return g.secure }
 
 // SetSessionCookie gives the browser a session opened by Login or
 // OpenSession.
-func (s *Service) SetSessionCookie(w http.ResponseWriter, value string) {
+func (g *Guard) SetSessionCookie(w http.ResponseWriter, value string) {
 	// Secure follows the base URL: plain http on loopback is a supported setup.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // see above
-		Name:     s.name(),
+		Name:     g.name(),
 		Value:    value,
 		Path:     "/",
-		MaxAge:   int(sessionLifetime.Seconds()),
+		MaxAge:   int(core.SessionLifetime.Seconds()),
 		HttpOnly: true,
-		Secure:   s.secure,
+		Secure:   g.secure,
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
 // ClearSessionCookie removes the session cookie from the browser.
-func (s *Service) ClearSessionCookie(w http.ResponseWriter) {
+func (g *Guard) ClearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // matches SetSessionCookie
-		Name:     s.name(),
+		Name:     g.name(),
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   s.secure,
+		Secure:   g.secure,
 		SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -149,12 +157,12 @@ func (s *Service) ClearSessionCookie(w http.ResponseWriter) {
 // client as the outermost trusted proxy saw it. Anything left of that came
 // from the client and is not believed. A header from a connection that is
 // not a trusted proxy is ignored, since any client can send one.
-func (s *Service) ClientAddr(r *http.Request) string {
+func (g *Guard) ClientAddr(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if peer, err := netip.ParseAddr(host); err != nil || !s.trustedProxy(peer) {
+	if peer, err := netip.ParseAddr(host); err != nil || !g.trustedProxy(peer) {
 		return host
 	}
 	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
@@ -163,7 +171,7 @@ func (s *Service) ClientAddr(r *http.Request) string {
 		if err != nil {
 			break
 		}
-		if !s.trustedProxy(hop) {
+		if !g.trustedProxy(hop) {
 			return hop.Unmap().String()
 		}
 	}
@@ -171,9 +179,9 @@ func (s *Service) ClientAddr(r *http.Request) string {
 }
 
 // trustedProxy reports whether addr is one of the configured proxies.
-func (s *Service) trustedProxy(addr netip.Addr) bool {
+func (g *Guard) trustedProxy(addr netip.Addr) bool {
 	addr = addr.Unmap()
-	for _, p := range s.trusted {
+	for _, p := range g.trusted {
 		if p.Contains(addr) {
 			return true
 		}
@@ -210,54 +218,43 @@ func bearer(r *http.Request) string {
 //     password page, sign-out, and static files.
 //
 // It does not require a user; RequireUser and RequireAdmin do.
-func (s *Service) Middleware(next http.Handler) http.Handler {
+func (g *Guard) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if plain := bearer(r); plain != "" {
 			if !acceptsToken(r.URL.Path) {
 				http.Error(w, tokenRefused, http.StatusForbidden)
 				return
 			}
-			var who identity
-			var err error
-			if strings.HasPrefix(plain, CLISecretPrefix) {
-				var c CLISession
-				c, who.user, err = s.authenticateCLISession(r.Context(), plain)
-				who.cli = &c
-			} else {
-				var tok Token
-				tok, who.user, err = s.authenticateToken(r.Context(), plain)
-				who.token = &tok
-			}
-			if errors.Is(err, ErrInvalidToken) {
+			who, err := g.core.Authenticate(r.Context(), plain)
+			if errors.Is(err, core.ErrInvalidCredential) {
 				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-				http.Error(w, string(ErrInvalidToken), http.StatusUnauthorized)
+				http.Error(w, invalidCredential, http.StatusUnauthorized)
 				return
 			}
 			if err != nil {
-				s.log.Error("load token", "error", err)
+				g.log.Error("load token", "error", err)
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return
 			}
 			// No CSRF check: a browser never attaches this header by itself.
-			ctx := context.WithValue(r.Context(), ctxKey{}, who)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			next.ServeHTTP(w, r.WithContext(WithActor(r.Context(), who)))
 			return
 		}
 
-		cookie, err := r.Cookie(s.name())
+		cookie, err := r.Cookie(g.name())
 		if err != nil {
 			next.ServeHTTP(w, r)
 			return
 		}
-		sess, user, err := s.session(r.Context(), cookie.Value)
-		if errors.Is(err, ErrNotFound) {
+		who, err := g.core.Browser(r.Context(), cookie.Value)
+		if errors.Is(err, core.ErrNotFound) {
 			// Expired, ended elsewhere, or never ours: drop it.
-			s.ClearSessionCookie(w)
+			g.ClearSessionCookie(w)
 			next.ServeHTTP(w, r)
 			return
 		}
 		if err != nil {
-			s.log.Error("load session", "error", err)
+			g.log.Error("load session", "error", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
@@ -268,14 +265,14 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 				token = r.PostFormValue(CSRFField)
 			}
-			if subtle.ConstantTimeCompare([]byte(token), []byte(sess.CSRFToken)) != 1 {
-				s.log.Warn("request refused: missing or wrong CSRF token", "path", r.URL.Path, "user", user.Username)
+			if subtle.ConstantTimeCompare([]byte(token), []byte(who.Session.CSRFToken)) != 1 {
+				g.log.Warn("request refused: missing or wrong CSRF token", "path", r.URL.Path, "user", who.Person.Username)
 				http.Error(w, "This request did not come from a toolrack page. Reload the page and try again.", http.StatusForbidden)
 				return
 			}
 		}
 
-		if user.MustChangePassword && !allowedBeforePasswordChange(r.URL.Path) {
+		if who.Person.MustChangePassword && !allowedBeforePasswordChange(r.URL.Path) {
 			if safeMethod(r.Method) {
 				redirect(w, r, PasswordPath)
 			} else {
@@ -284,10 +281,13 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
-		ctx := context.WithValue(r.Context(), ctxKey{}, identity{user: user, session: &sess})
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, r.WithContext(WithActor(r.Context(), who)))
 	})
 }
+
+// invalidCredential is what a request with a credential that is not valid
+// is told.
+const invalidCredential = "The access token or sign-in is not valid."
 
 // acceptsToken reports whether a request for p may present an access token.
 // The path is cleaned first, so "/api/../admin" is judged as "/admin".
@@ -299,7 +299,7 @@ func allowedBeforePasswordChange(path string) bool {
 	// The provider's round trip is allowed so that signing in again, as
 	// oneself or as someone else, still works from such a browser.
 	return path == PasswordPath || path == "/logout" || strings.HasPrefix(path, "/static/") ||
-		path == "/healthz" || path == "/readyz" || path == OIDCLoginPath || path == OIDCCallbackPath
+		path == "/healthz" || path == "/readyz" || path == core.ProviderLoginPath || path == core.ProviderCallbackPath
 }
 
 // redirect sends the browser to path. An htmx request cannot follow an
@@ -328,20 +328,8 @@ func LoginURL(r *http.Request) string {
 }
 
 // SafeNext returns next when it is a path on this server, and "/"
-// otherwise. It keeps the address a person is sent to after signing in from
-// pointing at another site.
-func SafeNext(next string) string {
-	if next == "" || next[0] != '/' || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n") {
-		return "/"
-	}
-	if u, err := url.Parse(next); err != nil || u.Host != "" || u.Scheme != "" {
-		return "/"
-	}
-	if strings.HasPrefix(next, LoginPath) {
-		return "/"
-	}
-	return next
-}
+// otherwise.
+func SafeNext(next string) string { return core.SafeNext(next) }
 
 // wantsPage reports whether a request that is not signed in should be sent
 // to the sign-in page. A client that asks for JSON is a program, and gets a
@@ -375,7 +363,7 @@ const tokenRefused = "An access token or the CLI's sign-in cannot be used here. 
 // that is not is sent to the sign-in page; any other client gets 401.
 func RequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := UserFrom(r.Context()); !ok {
+		if _, ok := ActorFrom(r.Context()); !ok {
 			toLogin(w, r)
 			return
 		}
@@ -389,7 +377,7 @@ func RequireUser(next http.Handler) http.Handler {
 // page, which a program cannot use.
 func RequireUserNoRedirect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := UserFrom(r.Context()); !ok {
+		if _, ok := ActorFrom(r.Context()); !ok {
 			unauthorized(w)
 			return
 		}
@@ -398,16 +386,17 @@ func RequireUserNoRedirect(next http.Handler) http.Handler {
 }
 
 // RequireSession lets a request through only for a person signed in with a
-// browser. An access token is refused, under TokenPathPrefix too: what sits
-// behind this (a person's password, their tokens, approving a CLI sign-in)
-// must not be reachable with a credential a script or an agent holds.
+// browser, and sends anyone else to sign in. It is what a page sits behind:
+// a page is made for a browser. It does not say what the person may do
+// there; the core does, for a page as for the API.
 func RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ByCredential(r.Context()) {
+		who, ok := ActorFrom(r.Context())
+		if who.ByCredential() {
 			http.Error(w, tokenRefused, http.StatusForbidden)
 			return
 		}
-		if _, ok := UserFrom(r.Context()); !ok {
+		if !ok {
 			toLogin(w, r)
 			return
 		}
@@ -416,21 +405,22 @@ func RequireSession(next http.Handler) http.Handler {
 }
 
 // RequireAdmin lets a request through only for an administrator signed in
-// with a browser. An access token never administers, whoever owns it.
-// Someone who is not signed in is sent to the sign-in page; a signed-in user
-// who is not an administrator is refused.
+// with a browser: what a page under /admin sits behind. Someone who is not
+// signed in is sent to the sign-in page; a signed-in user who is not an
+// administrator is refused. The core checks again on every call a page
+// makes.
 func RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ByCredential(r.Context()) {
+		who, ok := ActorFrom(r.Context())
+		if who.ByCredential() {
 			http.Error(w, tokenRefused, http.StatusForbidden)
 			return
 		}
-		user, ok := UserFrom(r.Context())
 		if !ok {
 			toLogin(w, r)
 			return
 		}
-		if !user.Admin() {
+		if !who.Person.Admin() {
 			http.Error(w, "This page is for administrators.", http.StatusForbidden)
 			return
 		}

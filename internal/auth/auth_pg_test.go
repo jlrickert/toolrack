@@ -12,6 +12,8 @@ import (
 
 	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 )
 
 func TestCreateUserRules(t *testing.T) {
@@ -176,30 +178,37 @@ func TestChangePassword(t *testing.T) {
 }
 
 // app is a tiny site behind the auth middleware.
-func app(e *authtest.Env) http.Handler {
+func app(t *testing.T, e *authtest.Env) http.Handler {
+	t.Helper()
 	mux := http.NewServeMux()
 	// Each route exists twice: as a page, and under /api, the one place an
 	// access token is accepted.
 	for _, prefix := range []string{"", "/api"} {
 		mux.HandleFunc(prefix+"/open", func(w http.ResponseWriter, r *http.Request) {
-			if u, ok := auth.UserFrom(r.Context()); ok {
+			if u, ok := personFrom(r); ok {
 				_, _ = w.Write([]byte("hello " + u.Username))
 				return
 			}
 			_, _ = w.Write([]byte("hello stranger"))
 		})
-		mux.Handle(prefix+"/members", auth.RequireUser(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mux.Handle(prefix+"/members", httpauth.RequireUser(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("members"))
 		})))
-		mux.Handle(prefix+"/admin", auth.RequireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.Handle(prefix+"/admin", httpauth.RequireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("admin " + r.Method)) //nolint:gosec // a test handler
 		})))
-		mux.Handle(prefix+"/session-only", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mux.Handle(prefix+"/session-only", httpauth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("in person"))
 		})))
 	}
-	mux.HandleFunc(auth.PasswordPath, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("change it")) })
-	return e.Auth.Middleware(mux)
+	mux.HandleFunc(httpauth.PasswordPath, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("change it")) })
+	return e.Door(t)(mux)
+}
+
+// personFrom returns who a request to the tiny site is from.
+func personFrom(r *http.Request) (core.Person, bool) {
+	a, ok := httpauth.ActorFrom(r.Context())
+	return a.Person, ok
 }
 
 type browser struct {
@@ -239,7 +248,7 @@ func signIn(t *testing.T, e *authtest.Env, username string) *browser {
 	t.Helper()
 	cookie, err := e.Auth.Login(t.Context(), username, authtest.Password, "192.0.2.1")
 	require.NoError(t, err)
-	return &browser{t: t, handler: app(e), cookie: cookie}
+	return &browser{t: t, handler: app(t, e), cookie: cookie}
 }
 
 func TestMiddlewareGates(t *testing.T) {
@@ -247,7 +256,7 @@ func TestMiddlewareGates(t *testing.T) {
 	e.User(t, "root", true)
 	e.User(t, "ada", false)
 
-	anon := &browser{t: t, handler: app(e)}
+	anon := &browser{t: t, handler: app(t, e)}
 	require.Equal(t, "hello stranger", anon.get("/open").Body.String())
 	rec := anon.get("/members?tab=2")
 	require.Equal(t, http.StatusSeeOther, rec.Code)
@@ -268,7 +277,7 @@ func TestMiddlewareGates(t *testing.T) {
 	require.Equal(t, "admin GET", root.get("/admin").Body.String())
 
 	// A made-up cookie is dropped, not trusted.
-	fake := &browser{t: t, handler: app(e), cookie: strings.Repeat("a", 64)}
+	fake := &browser{t: t, handler: app(t, e), cookie: strings.Repeat("a", 64)}
 	rec = fake.get("/open")
 	require.Equal(t, "hello stranger", rec.Body.String())
 	require.Contains(t, rec.Header().Get("Set-Cookie"), "Max-Age=0")
@@ -296,8 +305,8 @@ func TestForcedPasswordChangeBlocksEverythingElse(t *testing.T) {
 
 	rec := root.get("/admin")
 	require.Equal(t, http.StatusSeeOther, rec.Code)
-	require.Equal(t, auth.PasswordPath, rec.Header().Get("Location"))
-	require.Equal(t, "change it", root.get(auth.PasswordPath).Body.String())
+	require.Equal(t, httpauth.PasswordPath, rec.Header().Get("Location"))
+	require.Equal(t, "change it", root.get(httpauth.PasswordPath).Body.String())
 
 	u, err := e.Auth.UserByUsername(t.Context(), "root")
 	require.NoError(t, err)

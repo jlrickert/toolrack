@@ -161,9 +161,9 @@ func (s *Service) RevokeTokens(ctx context.Context, userID int64) (int64, error)
 //nolint:gosec // a statement, not a credential
 const revokeTokens = `UPDATE toolrack.tokens SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`
 
-// authenticateToken returns the token and its owner for a presented token,
+// AuthenticateToken returns the token and its owner for a presented token,
 // or ErrInvalidToken.
-func (s *Service) authenticateToken(ctx context.Context, plain string) (Token, User, error) {
+func (s *Service) AuthenticateToken(ctx context.Context, plain string) (Token, User, error) {
 	if !strings.HasPrefix(plain, TokenPrefix) {
 		return Token{}, User{}, ErrInvalidToken
 	}

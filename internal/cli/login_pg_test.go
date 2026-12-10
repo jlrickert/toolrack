@@ -19,6 +19,8 @@ import (
 	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/cli"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 	"github.com/jlrickert/toolrack/internal/server"
 )
 
@@ -56,11 +58,13 @@ func accountServerAt(t *testing.T, baseURL string) (*auth.Service, auth.User, st
 	require.NoError(t, err)
 	user, err := svc.CreateUser(t.Context(), auth.NewUser{Username: "ada", Password: authtest.Password, Admin: true})
 	require.NoError(t, err)
+	lib := core.New(core.Options{Accounts: svc})
+	guard := authtest.Guard(t, lib, httpauth.Options{})
 	srv := httptest.NewServer(server.New(server.Options{
-		Middleware: []func(http.Handler) http.Handler{svc.Middleware},
+		Middleware: []func(http.Handler) http.Handler{guard.Middleware},
 		Mounts: []func(chi.Router){
 			api.Mount(api.ServerInfo{Name: "toolrack", Version: "9.9.9", Capabilities: api.Core}),
-			api.MountAccount(api.AccountOptions{Auth: svc, BaseURL: baseURL}),
+			api.MountAccount(api.AccountOptions{Core: lib, Guard: guard, BaseURL: baseURL}),
 		},
 	}))
 	t.Cleanup(srv.Close)

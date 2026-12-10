@@ -9,7 +9,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 )
 
 // Paths of the API a signed-in CLI uses.
@@ -100,11 +101,31 @@ type DeviceToken struct {
 
 // AccountOptions configures the account API.
 type AccountOptions struct {
-	Auth *auth.Service
+	Core *core.Service
+	// Guard tells a client's address, which sign-ins are counted under.
+	Guard *httpauth.Guard
 	// BaseURL is the address people reach the server at. Empty means the
 	// address each request came to.
 	BaseURL string
 	Logger  *slog.Logger
+}
+
+// actor returns who a request is from, as every call on the core wants it.
+func actor(r *http.Request) core.Actor {
+	a, _ := httpauth.ActorFrom(r.Context())
+	return a
+}
+
+// whoamiOf describes an actor to the program that presented its credential.
+func whoamiOf(a core.Actor) Whoami {
+	who := Whoami{Username: a.Person.Username, Name: a.Person.Name(), Admin: a.Person.Admin()}
+	if a.Token != nil {
+		who.Credential = &WhoamiCredential{Name: a.Token.Name, Kind: KindPersonal, Prefix: a.Token.Prefix}
+	}
+	if a.CLI != nil {
+		who.Credential = &WhoamiCredential{Name: a.CLI.Name, Kind: KindCLI, Prefix: a.CLI.Prefix}
+	}
+	return who
 }
 
 // MountAccount returns a function that registers the API a signed-in CLI
@@ -125,32 +146,20 @@ func MountAccount(opts AccountOptions) func(chi.Router) {
 	}
 
 	return func(r chi.Router) {
-		r.With(auth.RequireUser).Get(WhoamiPath, func(w http.ResponseWriter, req *http.Request) {
-			user, _ := auth.UserFrom(req.Context())
-			who := Whoami{Username: user.Username, Name: user.Name(), Admin: user.Admin()}
-			if tok, ok := auth.TokenFrom(req.Context()); ok {
-				who.Credential = &WhoamiCredential{Name: tok.Name, Kind: KindPersonal, Prefix: tok.Prefix}
-			}
-			if c, ok := auth.CLISessionFrom(req.Context()); ok {
-				who.Credential = &WhoamiCredential{Name: c.Name, Kind: KindCLI, Prefix: c.Prefix}
-			}
-			writeJSON(w, http.StatusOK, who)
+		r.With(httpauth.RequireUser).Get(WhoamiPath, func(w http.ResponseWriter, req *http.Request) {
+			writeJSON(w, http.StatusOK, whoamiOf(actor(req)))
 		})
 
 		// Ends the credential the request presents, an access token or
 		// the CLI's sign-in: what `toolrack logout` calls. A credential
 		// can end itself and nothing else.
-		r.With(auth.RequireUser).Delete(CredentialPath, func(w http.ResponseWriter, req *http.Request) {
-			var err error
-			if tok, ok := auth.TokenFrom(req.Context()); ok {
-				err = opts.Auth.RevokeToken(req.Context(), tok.UserID, tok.ID)
-			} else if c, ok := auth.CLISessionFrom(req.Context()); ok {
-				err = opts.Auth.CloseCLISession(req.Context(), c.UserID, c.ID)
-			} else {
-				http.Error(w, "This ends the access token or the CLI sign-in a request presents, and this request has neither.", http.StatusBadRequest)
+		r.With(httpauth.RequireUser).Delete(CredentialPath, func(w http.ResponseWriter, req *http.Request) {
+			err := opts.Core.EndCredential(req.Context(), actor(req))
+			if text := core.UserText(err); text != "" {
+				http.Error(w, text, http.StatusBadRequest)
 				return
 			}
-			if err != nil && !errors.Is(err, auth.ErrNotFound) {
+			if err != nil {
 				log.Error("revoke token", "error", err)
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return
@@ -160,8 +169,8 @@ func MountAccount(opts AccountOptions) func(chi.Router) {
 
 		r.Post(DeviceAuthorizationPath, func(w http.ResponseWriter, req *http.Request) {
 			req.Body = http.MaxBytesReader(w, req.Body, maxFormBytes)
-			start, err := opts.Auth.StartDevice(req.Context(), req.PostFormValue("client_name"), opts.Auth.ClientAddr(req))
-			if errors.Is(err, auth.ErrDeviceBusy) || errors.Is(err, auth.ErrThrottled) {
+			start, err := opts.Core.StartCLISignIn(req.Context(), req.PostFormValue("client_name"), opts.Guard.ClientAddr(req))
+			if errors.Is(err, core.ErrSignInBusy) || errors.Is(err, core.ErrThrottled) {
 				oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", err.Error())
 				return
 			}
@@ -191,8 +200,8 @@ func MountAccount(opts AccountOptions) func(chi.Router) {
 				oauthError(w, http.StatusBadRequest, "unsupported_grant_type", "")
 				return
 			}
-			plain, _, err := opts.Auth.PollDevice(req.Context(), req.PostFormValue("device_code"))
-			var de auth.DeviceError
+			signedIn, err := opts.Core.PollCLISignIn(req.Context(), req.PostFormValue("device_code"))
+			var de core.SignInError
 			if errors.As(err, &de) {
 				oauthError(w, http.StatusBadRequest, string(de), "")
 				return
@@ -202,7 +211,7 @@ func MountAccount(opts AccountOptions) func(chi.Router) {
 				oauthError(w, http.StatusInternalServerError, "server_error", "")
 				return
 			}
-			writeJSON(w, http.StatusOK, DeviceToken{AccessToken: plain, TokenType: "Bearer"})
+			writeJSON(w, http.StatusOK, DeviceToken{AccessToken: signedIn.Secret, TokenType: "Bearer"})
 		})
 	}
 }

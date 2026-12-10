@@ -15,7 +15,7 @@ import (
 // withToken requests path presenting an access token.
 func withToken(t *testing.T, e *authtest.Env, token, path string, header ...string) (int, string) {
 	t.Helper()
-	b := &browser{t: t, handler: app(e)}
+	b := &browser{t: t, handler: app(t, e)}
 	h := http.Header{"Authorization": {"Bearer " + token}}
 	for i := 0; i+1 < len(header); i += 2 {
 		h.Set(header[i], header[i+1])
@@ -91,7 +91,7 @@ func TestTokenAuthenticatesButNeverAdministers(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code)
 
 	// A program that is not signed in gets a status, not a sign-in page.
-	anon := &browser{t: t, handler: app(e)}
+	anon := &browser{t: t, handler: app(t, e)}
 	rec = anon.do(http.MethodGet, "/members", nil, http.Header{"Accept": {"application/json"}})
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
 	require.Equal(t, "Bearer", rec.Header().Get("WWW-Authenticate"))
