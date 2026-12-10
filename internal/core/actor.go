@@ -56,6 +56,12 @@ func (a Actor) ThroughRack() Actor {
 // browser session or a CLI sign-in, and not through a rack.
 func (a Actor) asPerson() bool { return !a.Rack && (a.Via == ViaSession || a.Via == ViaCLI) }
 
+// managing reports whether the actor is an access token its maker let
+// manage, used somewhere other than the agent endpoint.
+func (a Actor) managing() bool {
+	return !a.Rack && a.Via == ViaToken && a.Token != nil && a.Token.Manage
+}
+
 // Action is a kind of thing an actor asks to do. Every workflow names one.
 type Action int
 
@@ -79,14 +85,17 @@ const (
 // May reports whether the actor may take an action, by how they signed in
 // and what they are. It is the only place that says so.
 //
-//	                session  CLI   token   through a rack
-//	Read, Call        yes    yes    yes        yes
-//	Manage            yes    yes   never*      never
-//	Widen             yes    yes   never*      never
-//	Account           yes    yes   never       never
-//	Administer    admin  admin   never       never
+//	              session   CLI    token       through a rack
+//	Read, Call      yes     yes    yes             yes
+//	Manage          yes     yes    if granted      never
+//	Widen           yes     yes    if granted      never
+//	Account         yes     yes    never           never
+//	Administer     admin   admin   never           never
 //
-// * until a token can be granted management.
+// "If granted" is the token's Manage, which its maker sets when making it.
+// The last column is what keeps an agent from widening itself: a request
+// through the agent endpoint reads and calls, whoever it is from and
+// whatever their token was granted.
 func (a Actor) May(act Action) bool {
 	if !a.SignedIn() {
 		return false
@@ -94,7 +103,9 @@ func (a Actor) May(act Action) bool {
 	switch act {
 	case Read, Call:
 		return true
-	case Manage, Widen, Account:
+	case Manage, Widen:
+		return a.asPerson() || a.managing()
+	case Account:
 		return a.asPerson()
 	case Administer:
 		return a.asPerson() && a.Person.Admin()

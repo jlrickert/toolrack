@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -170,19 +171,20 @@ func (c *Client) StartDevice(ctx context.Context, clientName string) (DeviceAuth
 	return start, err
 }
 
-// PollDevice asks once whether a sign-in was approved. It returns the
-// access token, or the answer's error code ("authorization_pending",
-// "slow_down", "access_denied", "expired_token") with an empty token.
-func (c *Client) PollDevice(ctx context.Context, deviceCode string) (token, code string, err error) {
+// PollDevice asks once whether a sign-in was approved. The answer holds
+// the access token and who it acts as, or an error code
+// ("authorization_pending", "slow_down", "access_denied", "expired_token")
+// and no token.
+func (c *Client) PollDevice(ctx context.Context, deviceCode string) (DeviceToken, error) {
 	var answer DeviceToken
 	form := url.Values{"grant_type": {DeviceGrantType}, "device_code": {deviceCode}}
 	if _, err := c.call(ctx, http.MethodPost, DeviceTokenPath, form, false, &answer, http.StatusOK, http.StatusBadRequest); err != nil {
-		return "", "", err
+		return DeviceToken{}, err
 	}
 	if answer.AccessToken == "" && answer.Error == "" {
-		return "", "", fmt.Errorf("the server at %s sent an incomplete answer", c.Server)
+		return DeviceToken{}, fmt.Errorf("the server at %s sent an incomplete answer", c.Server)
 	}
-	return answer.AccessToken, answer.Error, nil
+	return answer, nil
 }
 
 // Info fetches the server's description.
@@ -217,6 +219,22 @@ func (e *MissingCapabilityError) Error() string {
 		return fmt.Sprintf("this toolrack is too old for the server at %s: the server no longer offers %q. Update toolrack (`toolrack update`)", e.Server, e.Capability)
 	}
 	return fmt.Sprintf("the server at %s (version %s) does not offer %q: it needs an upgrade, or it is built without that feature", e.Server, e.Version, e.Capability)
+}
+
+// Explain is for a command whose one request failed with err. It asks the
+// server what it offers and returns the reason the request could not have
+// worked, a *MissingCapabilityError or that the server is not toolrack, in
+// place of err; or err when the server does offer the capability. A command
+// that asks first spends a round trip every time; one that explains
+// afterwards spends it only on a failure.
+func (c *Client) Explain(ctx context.Context, capability string, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	if why := c.Require(ctx, capability); why != nil {
+		return why
+	}
+	return err
 }
 
 // Require returns nil when the server offers the capability, and a
@@ -285,4 +303,228 @@ func (c *Client) MCP(ctx context.Context, message []byte, version string) (int, 
 		body = nil
 	}
 	return resp.StatusCode, body, nil
+}
+
+// Error is an answer from the REST API that is not a success.
+type Error struct {
+	// Status is the HTTP status, and Problem what the server said.
+	Status int
+	Problem
+}
+
+func (e *Error) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return fmt.Sprintf("the server answered %d", e.Status)
+}
+
+// IsProblem reports whether err is the REST API's answer of that name: one
+// of the Problem constants.
+func IsProblem(err error, name string) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Problem.Error == name
+}
+
+// rest makes one request to the REST API as the signed-in user: in is sent
+// as JSON when not nil, and a successful answer is decoded into out when
+// not nil. Every method below is one call of it, which is one round trip.
+func (c *Client) rest(ctx context.Context, method, path string, in, out any) error {
+	rq := request{method: method, path: path, accept: "application/json", auth: true, timeout: answerTimeout}
+	if in != nil {
+		body, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		rq.body, rq.contentType = bytes.NewReader(body), "application/json"
+	}
+	resp, err := c.send(ctx, rq)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body := io.LimitReader(resp.Body, maxAnswerBytes)
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		e := &Error{Status: resp.StatusCode}
+		// An answer that is not a Problem came from something in front of
+		// the server, and its status is all there is to say.
+		_ = json.NewDecoder(body).Decode(&e.Problem)
+		return e
+	}
+	if out == nil || resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	if err := json.NewDecoder(body).Decode(out); err != nil {
+		return fmt.Errorf("the server at %s sent an answer this CLI cannot read: %w", c.Server, err)
+	}
+	return nil
+}
+
+// namespacePath returns the address of a namespace, or of something below
+// it. An empty name is the caller's own.
+func namespacePath(namespace string, below ...string) string {
+	if namespace == "" {
+		namespace = OwnNamespace
+	}
+	p := NamespacesPath + "/" + url.PathEscape(namespace)
+	for _, part := range below {
+		p += "/" + url.PathEscape(part)
+	}
+	return p
+}
+
+func withQuery(path string, q url.Values) string {
+	for name, values := range q {
+		if len(values) == 1 && (values[0] == "" || values[0] == "0") {
+			delete(q, name)
+		}
+	}
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// Account returns the caller's own account.
+func (c *Client) Account(ctx context.Context) (Account, error) {
+	var out Account
+	return out, c.rest(ctx, http.MethodGet, AccountPath, nil, &out)
+}
+
+// CreateToken makes an access token. The answer's Secret is the token, and
+// it is not sent again.
+func (c *Client) CreateToken(ctx context.Context, n NewToken) (CreatedToken, error) {
+	var out CreatedToken
+	return out, c.rest(ctx, http.MethodPost, AccountPath+"/tokens", n, &out)
+}
+
+// RevokeToken ends one of the caller's access tokens.
+func (c *Client) RevokeToken(ctx context.Context, id int64) error {
+	return c.rest(ctx, http.MethodDelete, AccountPath+"/tokens/"+itoa(id), nil, nil)
+}
+
+// CloseSignIn signs one of the caller's machines out.
+func (c *Client) CloseSignIn(ctx context.Context, id int64) error {
+	return c.rest(ctx, http.MethodDelete, AccountPath+"/sign-ins/"+itoa(id), nil, nil)
+}
+
+// DecideSignIn approves or denies a CLI that asked to sign in as the
+// caller.
+func (c *Client) DecideSignIn(ctx context.Context, d SignInDecision) error {
+	return c.rest(ctx, http.MethodPost, AccountPath+"/sign-ins", d, nil)
+}
+
+// CloseOtherSessions signs the caller out of every browser but the one the
+// request came from.
+func (c *Client) CloseOtherSessions(ctx context.Context) error {
+	return c.rest(ctx, http.MethodDelete, AccountPath+"/sessions", nil, nil)
+}
+
+// ChangePassword sets the caller's password.
+func (c *Client) ChangePassword(ctx context.Context, p NewPassword) error {
+	return c.rest(ctx, http.MethodPut, AccountPath+"/password", p, nil)
+}
+
+// DisconnectRelay drops one of the caller's connected relays.
+func (c *Client) DisconnectRelay(ctx context.Context, relay string) error {
+	return c.rest(ctx, http.MethodDelete, AccountPath+"/relays/"+url.PathEscape(relay), nil, nil)
+}
+
+// Namespace returns what a namespace holds. An empty name is the caller's
+// own, here and in every method that takes one.
+func (c *Client) Namespace(ctx context.Context, namespace string) (Namespace, error) {
+	var out Namespace
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace), nil, &out)
+}
+
+// Calls lists the calls made through a namespace's connections, newest
+// first.
+func (c *Client) Calls(ctx context.Context, namespace string, f CallFilter) (Calls, error) {
+	var out Calls
+	q := url.Values{"outcome": {f.Outcome}, "q": {f.Query}, "after": {f.After}, "limit": {strconv.Itoa(f.Limit)}}
+	return out, c.rest(ctx, http.MethodGet, withQuery(namespacePath(namespace, "calls"), q), nil, &out)
+}
+
+// AddConnection adds a connection and lists its tools.
+func (c *Client) AddConnection(ctx context.Context, namespace string, n NewConnection) (AddedConnection, error) {
+	var out AddedConnection
+	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "connections"), n, &out)
+}
+
+// Connection returns one connection with the tools a filter chooses.
+func (c *Client) Connection(ctx context.Context, namespace, connection string, f ToolFilter) (ConnectionDetail, error) {
+	var out ConnectionDetail
+	q := url.Values{"q": {f.Query}, "state": {f.State}, "limit": {strconv.Itoa(f.Limit)}, "offset": {strconv.Itoa(f.Offset)}}
+	return out, c.rest(ctx, http.MethodGet, withQuery(namespacePath(namespace, "connections", connection), q), nil, &out)
+}
+
+// RemoveConnection removes a connection, its tools and its credential.
+func (c *Client) RemoveConnection(ctx context.Context, namespace, connection string) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "connections", connection), nil, nil)
+}
+
+// SetCredential replaces how a connection signs in to its server.
+func (c *Client) SetCredential(ctx context.Context, namespace, connection string, cred Credential) error {
+	return c.rest(ctx, http.MethodPut, namespacePath(namespace, "connections", connection, "credential"), cred, nil)
+}
+
+// RefreshConnection lists a connection's tools again.
+func (c *Client) RefreshConnection(ctx context.Context, namespace, connection string) (Refreshed, error) {
+	var out Refreshed
+	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "connections", connection, "refresh"), nil, &out)
+}
+
+// ChangeTools sets modes and accepts changed definitions, in one batch.
+func (c *Client) ChangeTools(ctx context.Context, namespace, connection string, ch ToolChanges) (ToolsChanged, error) {
+	var out ToolsChanged
+	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "connections", connection, "tools"), ch, &out)
+}
+
+// Totals returns the service's totals. It and the methods below are for
+// administrators.
+func (c *Client) Totals(ctx context.Context) (Totals, error) {
+	var out Totals
+	return out, c.rest(ctx, http.MethodGet, AdminPath, nil, &out)
+}
+
+// People lists accounts.
+func (c *Client) People(ctx context.Context, f PersonFilter) (People, error) {
+	var out People
+	q := url.Values{"q": {f.Query}, "role": {f.Role}, "limit": {strconv.Itoa(f.Limit)}, "offset": {strconv.Itoa(f.Offset)}}
+	return out, c.rest(ctx, http.MethodGet, withQuery(PeoplePath, q), nil, &out)
+}
+
+// CreatePerson creates an account.
+func (c *Client) CreatePerson(ctx context.Context, n NewPerson) (Person, error) {
+	var out Person
+	return out, c.rest(ctx, http.MethodPost, PeoplePath, n, &out)
+}
+
+// Person returns one account, its sign-ins and its tokens.
+func (c *Client) Person(ctx context.Context, id int64) (PersonDetail, error) {
+	var out PersonDetail
+	return out, c.rest(ctx, http.MethodGet, PeoplePath+"/"+itoa(id), nil, &out)
+}
+
+// ChangePerson changes an account and returns it as it then stands.
+func (c *Client) ChangePerson(ctx context.Context, id int64, ch PersonChanges) (PersonDetail, error) {
+	var out PersonDetail
+	return out, c.rest(ctx, http.MethodPatch, PeoplePath+"/"+itoa(id), ch, &out)
+}
+
+// RevokeCredentials ends every session, sign-in and token of an account.
+func (c *Client) RevokeCredentials(ctx context.Context, id int64) error {
+	return c.rest(ctx, http.MethodDelete, PeoplePath+"/"+itoa(id)+"/credentials", nil, nil)
+}
+
+// RevokePersonToken ends one access token of an account.
+func (c *Client) RevokePersonToken(ctx context.Context, id, token int64) error {
+	return c.rest(ctx, http.MethodDelete, PeoplePath+"/"+itoa(id)+"/tokens/"+itoa(token), nil, nil)
+}
+
+// ClosePersonSignIn signs one machine of an account out.
+func (c *Client) ClosePersonSignIn(ctx context.Context, id, signIn int64) error {
+	return c.rest(ctx, http.MethodDelete, PeoplePath+"/"+itoa(id)+"/sign-ins/"+itoa(signIn), nil, nil)
 }

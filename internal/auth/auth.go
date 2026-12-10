@@ -416,8 +416,12 @@ type UserFilter struct {
 	// Role is RoleAdmin, RoleUser, or empty for both.
 	Role string
 	// Limit is the page size, and Offset how many accounts come before it.
+	// A Limit of zero, or more than MaxUsersListed, means MaxUsersListed.
 	Limit, Offset int
 }
+
+// MaxUsersListed is the most accounts one page holds.
+const MaxUsersListed = 200
 
 // The values of UserFilter.Role.
 const (
@@ -438,8 +442,12 @@ func (s *Service) FindUsers(ctx context.Context, f UserFilter) ([]User, int, err
 	if err := s.pool.QueryRow(ctx, `SELECT count(*)`+where, pattern, f.Role).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+	limit := f.Limit
+	if limit <= 0 || limit > MaxUsersListed {
+		limit = MaxUsersListed
+	}
 	rows, err := s.pool.Query(ctx, `SELECT `+userColumns+where+` ORDER BY username LIMIT $3 OFFSET $4`,
-		pattern, f.Role, max(f.Limit, 1), max(f.Offset, 0))
+		pattern, f.Role, limit, max(f.Offset, 0))
 	if err != nil {
 		return nil, 0, err
 	}

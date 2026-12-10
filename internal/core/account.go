@@ -167,16 +167,20 @@ type NewToken struct {
 	Name string
 	// Lifetime is how long it lasts. Zero is until it is revoked.
 	Lifetime time.Duration
+	// Manage lets the token change what a namespace holds. Without it the
+	// token reads and calls.
+	Manage bool
 }
 
 // CreateToken makes an access token for the actor and returns its secret,
 // which is shown this once. Making a credential is a widening: a person
-// does it, and nothing that came through a rack.
+// does it, or a token they let manage, and nothing that came through a
+// rack.
 func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string, Token, error) {
 	if err := s.allow(a, Widen); err != nil {
 		return "", Token{}, err
 	}
-	return s.accounts.CreateToken(ctx, a.Person.ID, n.Name, n.Lifetime)
+	return s.accounts.MakeToken(ctx, a.Person.ID, auth.NewToken{Name: n.Name, Lifetime: n.Lifetime, Manage: n.Manage})
 }
 
 // RevokeToken ends one of the actor's access tokens. One that is not theirs

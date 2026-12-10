@@ -45,25 +45,43 @@ type Token struct {
 	CreatedAt time.Time
 	ExpiresAt *time.Time
 	LastUsed  *time.Time
+	// Manage is true when its maker let it change what a namespace holds.
+	// Without it a token reads and calls.
+	Manage bool
 }
 
 //nolint:gosec // column names, not a credential
-const tokenColumns = `id, user_id, name, prefix, created_at, expires_at, last_used_at`
+const tokenColumns = `id, user_id, name, prefix, created_at, expires_at, last_used_at, manage`
 
 func scanToken(row pgx.Row) (Token, error) {
 	var t Token
-	err := row.Scan(&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed)
+	err := row.Scan(&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.Manage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Token{}, ErrNotFound
 	}
 	return t, err
 }
 
-// CreateToken makes an access token for a user and returns the token, which
-// is shown once and cannot be read back. lifetime zero means it does not
-// expire.
+// NewToken describes an access token to make.
+type NewToken struct {
+	Name string
+	// Lifetime is how long it lasts. Zero means it does not expire.
+	Lifetime time.Duration
+	// Manage lets it change what a namespace holds.
+	Manage bool
+}
+
+// CreateToken makes an access token for a user that reads and calls, and
+// returns the token, which is shown once and cannot be read back. lifetime
+// zero means it does not expire.
 func (s *Service) CreateToken(ctx context.Context, userID int64, name string, lifetime time.Duration) (string, Token, error) {
-	name = strings.TrimSpace(name)
+	return s.MakeToken(ctx, userID, NewToken{Name: name, Lifetime: lifetime})
+}
+
+// MakeToken makes an access token for a user and returns the token, which
+// is shown once and cannot be read back.
+func (s *Service) MakeToken(ctx context.Context, userID int64, n NewToken) (string, Token, error) {
+	name, lifetime := strings.TrimSpace(n.Name), n.Lifetime
 	if name == "" || len(name) > maxTokenName {
 		return "", Token{}, ErrTokenName
 	}
@@ -80,19 +98,19 @@ func (s *Service) CreateToken(ctx context.Context, userID int64, name string, li
 	}
 	// The count and the insert are one statement, so the limit holds under
 	// concurrent requests.
-	tok, err := scanToken(s.pool.QueryRow(ctx, `INSERT INTO toolrack.tokens (user_id, name, token_hash, prefix, created_at, expires_at)
-		SELECT $1, $2, $3, $4, $5, $6
+	tok, err := scanToken(s.pool.QueryRow(ctx, `INSERT INTO toolrack.tokens (user_id, name, token_hash, prefix, created_at, expires_at, manage)
+		SELECT $1, $2, $3, $4, $5, $6, $8
 		WHERE (SELECT count(*) FROM toolrack.tokens
 			WHERE user_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $5)) < $7
 		RETURNING `+tokenColumns,
-		userID, name, digest(plain), plain[:tokenPrefixLen], now, expires, maxTokensPerUser))
+		userID, name, digest(plain), plain[:tokenPrefixLen], now, expires, maxTokensPerUser, n.Manage))
 	if errors.Is(err, ErrNotFound) {
 		return "", Token{}, ErrTooManyTokens
 	}
 	if err != nil {
 		return "", Token{}, err
 	}
-	s.log.Info("access token created", "user_id", userID, "prefix", tok.Prefix)
+	s.log.Info("access token created", "user_id", userID, "prefix", tok.Prefix, "manage", tok.Manage)
 	return plain, tok, nil
 }
 
@@ -172,12 +190,12 @@ func (s *Service) AuthenticateToken(ctx context.Context, plain string) (Token, U
 		t Token
 		u User
 	)
-	err := s.pool.QueryRow(ctx, `SELECT t.id, t.user_id, t.name, t.prefix, t.created_at, t.expires_at, t.last_used_at,
+	err := s.pool.QueryRow(ctx, `SELECT t.id, t.user_id, t.name, t.prefix, t.created_at, t.expires_at, t.last_used_at, t.manage,
 			`+joinedUserColumns+`
 		FROM toolrack.tokens t JOIN toolrack.users u ON u.id = t.user_id
 		WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > $2)
 			AND u.disabled_at IS NULL`, digest(plain), now).
-		Scan(append([]any{&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed}, userDest(&u)...)...)
+		Scan(append([]any{&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed, &t.Manage}, userDest(&u)...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Token{}, User{}, ErrInvalidToken
 	}

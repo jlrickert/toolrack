@@ -60,15 +60,12 @@ The token is checked with the server and saved in place of a sign-in. Or set
 			if withToken {
 				return a.loginWithToken(cmd, c)
 			}
-			if err := c.Require(ctx, api.CapDeviceLogin); err != nil {
-				return err
-			}
 			if name == "" {
 				name, _ = os.Hostname()
 			}
 			start, err := c.StartDevice(ctx, name)
 			if err != nil {
-				return err
+				return c.Explain(ctx, api.CapDeviceLogin, err)
 			}
 			interactive := !noBrowser && a.interactive(cmd)
 			// To standard error: standard output stays free for a caller.
@@ -82,14 +79,14 @@ The token is checked with the server and saved in place of a sign-in. Or set
 					start.VerificationURI, start.UserCode)
 			}
 
-			token, err := a.awaitApproval(ctx, c, start)
+			approved, err := a.awaitApproval(ctx, c, start)
 			if wait != nil {
 				wait.stop()
 			}
 			if err != nil {
 				return err
 			}
-			who, err := a.saveSignIn(ctx, c, token)
+			who, err := a.saveSignIn(ctx, c, approved.AccessToken, approved.Whoami)
 			if err != nil {
 				return err
 			}
@@ -110,18 +107,26 @@ The token is checked with the server and saved in place of a sign-in. Or set
 	return cmd
 }
 
-// saveSignIn checks a new credential with the server, saves it as that
-// server's sign-in, and remembers the server as the one to talk to. It
-// returns who the credential acts as. Nothing is saved for a credential the
-// server refuses: that is api.ErrNotSignedIn, for the caller to word.
-func (a *app) saveSignIn(ctx context.Context, c *api.Client, token string) (api.Whoami, error) {
+// saveSignIn saves a new credential as its server's sign-in, and remembers
+// the server as the one to talk to. It returns who the credential acts as:
+// known, when the server said so as it handed the credential over, and
+// asked of the server otherwise, which also checks the credential. Nothing
+// is saved for one the server refuses: that is api.ErrNotSignedIn, for the
+// caller to word.
+func (a *app) saveSignIn(ctx context.Context, c *api.Client, token string, known *api.Whoami) (api.Whoami, error) {
 	c.Credential = token
-	who, err := c.Whoami(ctx)
-	if errors.Is(err, api.ErrNotSignedIn) {
-		return who, err
-	}
-	if err != nil {
-		return who, fmt.Errorf("signed in, but the server did not say as whom: %w", err)
+	var who api.Whoami
+	if known != nil {
+		who = *known
+	} else {
+		var err error
+		who, err = c.Whoami(ctx)
+		if errors.Is(err, api.ErrNotSignedIn) {
+			return who, c.Explain(ctx, api.CapTokens, err)
+		}
+		if err != nil {
+			return who, c.Explain(ctx, api.CapTokens, fmt.Errorf("signed in, but the server did not say as whom: %w", err))
+		}
 	}
 	creds, err := a.loadCredentials()
 	if err != nil {
@@ -149,9 +154,6 @@ const maxTokenBytes = 4096
 // server's sign-in, once the server has accepted it.
 func (a *app) loginWithToken(cmd *cobra.Command, c *api.Client) error {
 	ctx := cmd.Context()
-	if err := c.Require(ctx, api.CapTokens); err != nil {
-		return err
-	}
 	token, err := readToken(cmd)
 	if err != nil {
 		return err
@@ -159,7 +161,7 @@ func (a *app) loginWithToken(cmd *cobra.Command, c *api.Client) error {
 	if token == "" {
 		return errors.New("no token on standard input. Pipe one in: toolrack login --with-token < token-file")
 	}
-	who, err := a.saveSignIn(ctx, c, token)
+	who, err := a.saveSignIn(ctx, c, token, nil)
 	if errors.Is(err, api.ErrNotSignedIn) {
 		return fmt.Errorf("%s refused the token. Nothing was saved", c.Server)
 	}
@@ -170,7 +172,11 @@ func (a *app) loginWithToken(cmd *cobra.Command, c *api.Client) error {
 		return err
 	}
 	if who.Credential != nil && who.Credential.Kind != api.KindCLI {
-		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "An access token cannot run a relay. For that, sign in with `toolrack login`.")
+		can := "reads and calls"
+		if who.Manage {
+			can = "may manage"
+		}
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "This access token %s. It cannot run a relay, change your account, or administer: for those, sign in with `toolrack login`.\n", can)
 	}
 	return nil
 }
@@ -196,7 +202,8 @@ func readToken(cmd *cobra.Command) (string, error) {
 }
 
 // awaitApproval polls until the sign-in is approved, refused, or expired.
-func (a *app) awaitApproval(ctx context.Context, c *api.Client, start api.DeviceAuthorization) (string, error) {
+func (a *app) awaitApproval(ctx context.Context, c *api.Client, start api.DeviceAuthorization) (api.DeviceToken, error) {
+	var none api.DeviceToken
 	interval := time.Duration(start.Interval) * time.Second
 	if interval <= 0 {
 		interval = defaultPollInterval
@@ -211,31 +218,31 @@ func (a *app) awaitApproval(ctx context.Context, c *api.Client, start api.Device
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return "", errors.New("the sign-in was not approved in time. Run `toolrack login` again")
+				return none, errors.New("the sign-in was not approved in time. Run `toolrack login` again")
 			}
-			return "", ctx.Err()
+			return none, ctx.Err()
 		case <-time.After(interval):
 		}
-		token, code, err := c.PollDevice(ctx, start.DeviceCode)
+		answer, err := c.PollDevice(ctx, start.DeviceCode)
 		if err != nil {
 			if ctx.Err() != nil {
 				continue
 			}
-			return "", err
+			return none, err
 		}
-		switch code {
+		switch code := answer.Error; code {
 		case "":
-			return token, nil
+			return answer, nil
 		case "authorization_pending":
 		case "slow_down":
 			// RFC 8628, section 3.5: wait 5 seconds longer from now on.
 			interval += 5 * time.Second
 		case "access_denied":
-			return "", errors.New("the sign-in was denied in the browser")
+			return none, errors.New("the sign-in was denied in the browser")
 		case "expired_token":
-			return "", errors.New("the sign-in was not approved in time. Run `toolrack login` again")
+			return none, errors.New("the sign-in was not approved in time. Run `toolrack login` again")
 		default:
-			return "", fmt.Errorf("the server refused the sign-in: %s", code)
+			return none, fmt.Errorf("the server refused the sign-in: %s", code)
 		}
 	}
 }
@@ -296,10 +303,11 @@ func (a *app) whoamiCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := c.Require(ctx, api.CapTokens); err != nil {
-				return err
-			}
 			who, err := c.Whoami(ctx)
+			if err != nil {
+				// Only a failure asks what the server offers: it may be why.
+				err = c.Explain(ctx, api.CapTokens, err)
+			}
 			if errors.Is(err, api.ErrNotSignedIn) {
 				if a.rt.Get(EnvToken) != "" {
 					return fmt.Errorf("the token in %s is not valid for %s", EnvToken, c.Server)
@@ -317,7 +325,10 @@ func (a *app) whoamiCmd() *cobra.Command {
 			}
 			role := "user"
 			if who.Admin {
-				role = "administrator (the CLI and access tokens cannot administer)"
+				role = "administrator"
+				if who.Credential != nil && who.Credential.Kind != api.KindCLI {
+					role += " (an access token cannot administer)"
+				}
 			}
 			_, err = fmt.Fprintf(out, "server:   %s\nusername: %s\nrole:     %s\n", c.Server+" ("+source+")", who.Username, role)
 			if err == nil && who.Credential != nil {
@@ -325,7 +336,14 @@ func (a *app) whoamiCmd() *cobra.Command {
 				if who.Credential.Kind == api.KindCLI {
 					label = "sign-in: "
 				}
-				_, err = fmt.Fprintf(out, "%s %s (%s…)\n", label, who.Credential.Name, who.Credential.Prefix)
+				can := ""
+				if who.Credential.Kind != api.KindCLI {
+					can = ", reads and calls"
+					if who.Manage {
+						can = ", may manage"
+					}
+				}
+				_, err = fmt.Fprintf(out, "%s %s (%s…)%s\n", label, who.Credential.Name, who.Credential.Prefix, can)
 			}
 			return err
 		},
