@@ -36,8 +36,8 @@ func TestServerWhenNothingNamesOne(t *testing.T) {
 
 	// A saved file from before the server was remembered, keyed by an
 	// address in another form, still loads, and its sign-in is found.
-	require.NoError(t, rt.Mkdir("/home/tester/.local/state/toolrack", 0o700, true))
-	require.NoError(t, rt.WriteFile("/home/tester/.local/state/toolrack/credentials.json",
+	require.NoError(t, rt.Mkdir("/home/tester/.local/state/foldwise/toolrack", 0o700, true))
+	require.NoError(t, rt.WriteFile("/home/tester/.local/state/foldwise/toolrack/credentials.json",
 		[]byte(`{"servers":{"https://MCP.example.com/":{"secret":"t","username":"ada"}}}`), 0o600))
 	server, source, err = a.resolveServer()
 	require.NoError(t, err)

@@ -17,7 +17,7 @@ Nothing connects in to your machine. The relay makes one outgoing connection and
 
 ## The file
 
-The file is `relay.yaml` under `toolrack` in your configuration directory: `~/.config/toolrack/relay.yaml` unless `XDG_CONFIG_HOME` says otherwise. `--config` names another file.
+The file is `toolrack-relay.yaml` under `foldwise` in your configuration directory: `~/.config/foldwise/toolrack-relay.yaml` unless `XDG_CONFIG_HOME` says otherwise. `--config` names another file.
 
 ```yaml
 name: laptop

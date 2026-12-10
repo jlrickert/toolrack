@@ -75,7 +75,7 @@ func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, h.rt.Mkdir(filepath.Join(dir, "toolrack"), 0o700, true))
 	file := "name: laptop\nservers:\n  local:\n    command: " + exe + "\n    env_from: [" + asServer + "]\n    tools: {deny: [hang]}\n"
-	require.NoError(t, h.rt.WriteFile(filepath.Join(dir, "toolrack", "relay.yaml"), []byte(file), 0o600))
+	require.NoError(t, h.rt.WriteFile(filepath.Join(dir, "foldwise", "toolrack-relay.yaml"), []byte(file), 0o600))
 
 	// The file can be tried without a server or a sign-in.
 	out, _, err := h.run("relay", "check")
@@ -149,7 +149,7 @@ func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 func TestRelayNeedsItsFile(t *testing.T) {
 	h := newHarness(t, "1.0.0")
 	_, _, err := h.run("relay", "check")
-	require.ErrorContains(t, err, "relay.yaml")
+	require.ErrorContains(t, err, "toolrack-relay.yaml")
 	require.ErrorContains(t, err, "toolrack relay --help")
 
 	require.NoError(t, h.rt.WriteFile("/home/tester/bad.yaml", []byte("servers:\n  a: {command: x, shell: true}\n"), 0o600))
