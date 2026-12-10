@@ -199,7 +199,7 @@ func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 // relays offers: a relay offers, and only its person adds.
 func (h *handler) postRelayConnection(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	added, err := h.core.AddRelayConnection(r.Context(), actor(r),
+	added, err := h.core.AddRelayConnection(r.Context(), actor(r), core.Own,
 		strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("relay"), r.PostFormValue("server"))
 	h.added(w, r, added, err, connectionForm{Auth: credentialField("", authHint)})
 }
@@ -314,7 +314,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 	var view core.ConnectionView
 	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
 		var err error
-		view, err = h.core.Connection(ctx, actor(r), core.Own, id, core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+		view, err = h.core.Connection(ctx, actor(r), core.Own, core.ByID(id), core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
 		return view.Tools, view.Total, err
 	})
 	if !h.answer(w, r, "reading a connection failed", err) {
@@ -386,20 +386,20 @@ func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what,
 
 func (h *handler) postConnectionRefresh(w http.ResponseWriter, r *http.Request) {
 	h.changeConnection(w, r, "connection refreshed", "", noticeRefreshed, func(id int64) error {
-		_, err := h.core.RefreshConnection(r.Context(), actor(r), core.Own, id)
+		_, err := h.core.RefreshConnection(r.Context(), actor(r), core.Own, core.ByID(id))
 		return err
 	})
 }
 
 func (h *handler) postConnectionCredential(w http.ResponseWriter, r *http.Request) {
 	h.changeConnection(w, r, "connection credential replaced", "", noticeCredentialSaved, func(id int64) error {
-		return h.core.SetCredential(r.Context(), actor(r), core.Own, id, credentialOf(r))
+		return h.core.SetCredential(r.Context(), actor(r), core.Own, core.ByID(id), credentialOf(r))
 	})
 }
 
 func (h *handler) postConnectionRemove(w http.ResponseWriter, r *http.Request) {
 	h.changeConnection(w, r, "connection removed", connectionsPath, noticeConnectionRemoved, func(id int64) error {
-		return h.core.RemoveConnection(r.Context(), actor(r), core.Own, id)
+		return h.core.RemoveConnection(r.Context(), actor(r), core.Own, core.ByID(id))
 	})
 }
 
@@ -409,7 +409,7 @@ func (h *handler) postToolAccept(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return core.ErrNotFound
 		}
-		_, err := h.core.ChangeTools(r.Context(), actor(r), core.Own, id, core.ToolChanges{
+		_, err := h.core.ChangeTools(r.Context(), actor(r), core.Own, core.ByID(id), core.ToolChanges{
 			Accept: []core.Seen{{ToolID: toolID, Hash: r.PostFormValue("hash")}},
 		})
 		return err
@@ -443,7 +443,7 @@ func (h *handler) postConnectionModes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	done, err := h.core.ChangeTools(r.Context(), actor(r), core.Own, id, core.ToolChanges{Modes: modeChanges(r.PostForm)})
+	done, err := h.core.ChangeTools(r.Context(), actor(r), core.Own, core.ByID(id), core.ToolChanges{Modes: modeChanges(r.PostForm)})
 	c := change{
 		what:  "tool modes saved",
 		attrs: []any{"connection", id, "changed", done.Changed, "stale", done.Stale},

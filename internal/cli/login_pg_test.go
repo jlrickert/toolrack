@@ -150,7 +150,7 @@ func TestLoginWhoamiLogout(t *testing.T) {
 	out, _, err = h.run("whoami")
 	require.NoError(t, err)
 	require.Contains(t, out, "username: ada\n")
-	require.Contains(t, out, "the CLI and access tokens cannot administer")
+	require.Contains(t, out, "role:     administrator\n")
 	require.Contains(t, out, "sign-in:  test machine (trc_")
 	out, _, err = h.run("whoami", "--json")
 	require.NoError(t, err)

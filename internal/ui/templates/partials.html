@@ -63,13 +63,14 @@
 <div class="scroll" role="region" aria-label="Access tokens" tabindex="0">
   <table class="data collapse">
     <thead>
-      <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+      <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Access</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
       {{- range .Rows}}
       <tr>
         <th scope="row" data-label="Name">{{.Name}}</th>
         <td data-label="Token"><code>{{.Prefix}}…</code></td>
+        <td data-label="Access">{{.Access}}</td>
         <td data-label="Created">{{.Created}}</td>
         <td data-label="Last used">{{.LastUsed}}</td>
         <td data-label="Expires">{{.Expires}}</td>

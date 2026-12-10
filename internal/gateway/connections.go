@@ -105,6 +105,23 @@ func (s *Service) Connection(ctx context.Context, nsID, connectionID int64) (Con
 	return c, nil
 }
 
+// ConnectionByName returns the connection a namespace knows by name, or
+// ErrNotFound.
+func (s *Service) ConnectionByName(ctx context.Context, nsID int64, name string) (Connection, error) {
+	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` AND c.name = $2`, nsID, name)
+	if err != nil {
+		return Connection{}, fmt.Errorf("gateway: read the connection %q: %w", name, err)
+	}
+	c, err := pgx.CollectExactlyOneRow(rows, scanConnection)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Connection{}, ErrNotFound
+	}
+	if err != nil {
+		return Connection{}, fmt.Errorf("gateway: read the connection %q: %w", name, err)
+	}
+	return c, nil
+}
+
 var connectionName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // checkName reports whether name can be a connection's name.

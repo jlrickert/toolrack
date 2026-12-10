@@ -56,6 +56,10 @@ type Whoami struct {
 	// Admin reports whether the user is an administrator. An access token
 	// cannot administer even when its owner can.
 	Admin bool `json:"admin"`
+	// Manage reports whether the credential may change what a namespace
+	// holds: true for the CLI's sign-in and a browser session, and for an
+	// access token made to.
+	Manage bool `json:"manage"`
 	// Credential describes the credential the request presented: an access
 	// token or the CLI's sign-in. It is absent for a browser session.
 	Credential *WhoamiCredential `json:"credential,omitempty"`
@@ -97,6 +101,9 @@ type DeviceToken struct {
 	TokenType   string `json:"token_type,omitempty"`
 	Error       string `json:"error,omitempty"`
 	Description string `json:"error_description,omitempty"`
+	// Whoami is who the sign-in acts as, sent with the token so the CLI
+	// asks nothing more to finish signing in.
+	Whoami *Whoami `json:"whoami,omitempty"`
 }
 
 // AccountOptions configures the account API.
@@ -118,7 +125,7 @@ func actor(r *http.Request) core.Actor {
 
 // whoamiOf describes an actor to the program that presented its credential.
 func whoamiOf(a core.Actor) Whoami {
-	who := Whoami{Username: a.Person.Username, Name: a.Person.Name(), Admin: a.Person.Admin()}
+	who := Whoami{Username: a.Person.Username, Name: a.Person.Name(), Admin: a.Person.Admin(), Manage: a.May(core.Manage)}
 	if a.Token != nil {
 		who.Credential = &WhoamiCredential{Name: a.Token.Name, Kind: KindPersonal, Prefix: a.Token.Prefix}
 	}
@@ -211,7 +218,8 @@ func MountAccount(opts AccountOptions) func(chi.Router) {
 				oauthError(w, http.StatusInternalServerError, "server_error", "")
 				return
 			}
-			writeJSON(w, http.StatusOK, DeviceToken{AccessToken: signedIn.Secret, TokenType: "Bearer"})
+			who := whoamiOf(core.Actor{Person: signedIn.Person, Via: core.ViaCLI, CLI: &signedIn.SignIn})
+			writeJSON(w, http.StatusOK, DeviceToken{AccessToken: signedIn.Secret, TokenType: "Bearer", Whoami: &who})
 		})
 	}
 }

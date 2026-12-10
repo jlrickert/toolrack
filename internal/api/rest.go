@@ -1,0 +1,543 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/jlrickert/toolrack/internal/core"
+)
+
+// Where the REST API is. Each address is one workflow: a request does one
+// whole thing and its answer holds what the caller needs next, so nothing
+// takes a second request to finish.
+const (
+	// AccountPath is the caller's own account.
+	AccountPath = "/api/v1/account"
+	// NamespacesPath is above every namespace, by name. OwnNamespace in
+	// place of a name is the caller's own.
+	NamespacesPath = "/api/v1/namespaces"
+	// AdminPath is the service's totals, for administrators.
+	AdminPath = "/api/v1/admin"
+	// PeoplePath is every account, for administrators.
+	PeoplePath = AdminPath + "/users"
+
+	// OwnNamespace names the caller's own namespace in an address.
+	OwnNamespace = "~"
+)
+
+// Capabilities of the REST API.
+const (
+	// CapAccounts: AccountPath and, for administrators, AdminPath and
+	// PeoplePath exist.
+	CapAccounts = "accounts"
+	// CapNamespaces: NamespacesPath exists: connections, their tools, and
+	// the calls made through them.
+	CapNamespaces = "namespaces"
+)
+
+// maxBodyBytes bounds a request's JSON body.
+const maxBodyBytes = 1 << 16
+
+// RESTOptions configures the REST API.
+type RESTOptions struct {
+	Core   *core.Service
+	Logger *slog.Logger
+}
+
+// rest is the REST adapter. It turns a request into one call on the core
+// and the answer into JSON. Who may do what is the core's to say: nothing
+// here checks a role, a credential or a namespace.
+type rest struct {
+	core *core.Service
+	log  *slog.Logger
+}
+
+// MountREST returns a function that registers the REST API.
+func MountREST(opts RESTOptions) func(chi.Router) {
+	h := &rest{core: opts.Core, log: opts.Logger}
+	if h.log == nil {
+		h.log = slog.New(slog.DiscardHandler)
+	}
+	return func(r chi.Router) {
+		r.Route(AccountPath, func(r chi.Router) {
+			r.Get("/", h.account)
+			r.Put("/password", h.password)
+			r.Delete("/sessions", h.closeOtherSessions)
+			r.Post("/tokens", h.createToken)
+			r.Delete("/tokens/{id}", h.revokeToken)
+			r.Post("/sign-ins", h.decideSignIn)
+			r.Delete("/sign-ins/{id}", h.closeSignIn)
+			r.Delete("/relays/{relay}", h.disconnectRelay)
+		})
+		r.Route(NamespacesPath+"/{namespace}", func(r chi.Router) {
+			r.Get("/", h.namespace)
+			r.Get("/calls", h.calls)
+			r.Post("/connections", h.addConnection)
+			r.Route("/connections/{connection}", func(r chi.Router) {
+				r.Get("/", h.connection)
+				r.Delete("/", h.removeConnection)
+				r.Put("/credential", h.setCredential)
+				r.Post("/refresh", h.refreshConnection)
+				r.Post("/tools", h.changeTools)
+			})
+		})
+		r.Get(AdminPath, h.totals)
+		r.Route(PeoplePath, func(r chi.Router) {
+			r.Get("/", h.people)
+			r.Post("/", h.createPerson)
+			r.Route("/{id}", func(r chi.Router) {
+				r.Get("/", h.person)
+				r.Patch("/", h.changePerson)
+				r.Delete("/credentials", h.revokeCredentials)
+				r.Delete("/tokens/{token}", h.revokePersonToken)
+				r.Delete("/sign-ins/{signin}", h.closePersonSignIn)
+			})
+		})
+	}
+}
+
+// write sends v as JSON.
+func (h *rest) write(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// done answers a request that worked and has nothing to say.
+func (h *rest) done(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) }
+
+func (h *rest) problem(w http.ResponseWriter, code int, name, message string) {
+	h.write(w, code, Problem{Error: name, Message: message})
+}
+
+// invalid answers a request whose own text cannot be used.
+func (h *rest) invalid(w http.ResponseWriter, message string) {
+	h.problem(w, http.StatusUnprocessableEntity, ProblemInvalid, message)
+}
+
+// fail answers for an error from the core. It reports whether there was
+// one. Only text written for a person leaves the server; anything else is
+// logged and answered as an internal error.
+func (h *rest) fail(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, core.ErrNotSignedIn):
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		h.problem(w, http.StatusUnauthorized, ProblemNotSignedIn,
+			"Sign in first: this needs an access token, the CLI's sign-in, or a browser session.")
+	case errors.Is(err, core.ErrRefused):
+		h.problem(w, http.StatusForbidden, ProblemRefused,
+			"This sign-in may not do that. An access token manages only when it was made to, and none changes its owner's account or administers.")
+	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrNoGateway):
+		h.problem(w, http.StatusNotFound, ProblemNotFound, "There is no such thing here.")
+	case errors.Is(err, core.ErrThrottled):
+		h.problem(w, http.StatusTooManyRequests, ProblemBusy, "Too many attempts. Try again later.")
+	default:
+		if text := core.UserText(err); text != "" {
+			h.invalid(w, text)
+			break
+		}
+		h.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+		h.problem(w, http.StatusInternalServerError, ProblemInternal, "The server failed. The reason is in its log.")
+	}
+	return true
+}
+
+// read decodes a request's JSON body into v. It answers and reports false
+// for a body that is not that.
+func (h *rest) read(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		h.invalid(w, "The request's body is not the JSON this address takes: "+err.Error())
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		h.invalid(w, "The request's body holds more than one JSON value.")
+		return false
+	}
+	return true
+}
+
+// id reads a number from the address. One that is not a number names
+// nothing, which is answered as any other missing thing is.
+func (h *rest) id(w http.ResponseWriter, r *http.Request, param string) (int64, bool) {
+	id, err := strconv.ParseInt(chi.URLParam(r, param), 10, 64)
+	if err != nil || id <= 0 {
+		h.problem(w, http.StatusNotFound, ProblemNotFound, "There is no such thing here.")
+		return 0, false
+	}
+	return id, true
+}
+
+// count reads a number of things from the query, or zero when it is absent.
+func (h *rest) count(w http.ResponseWriter, r *http.Request, name string) (int, bool) {
+	text := r.URL.Query().Get(name)
+	if text == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 0 {
+		h.invalid(w, name+" is not a count.")
+		return 0, false
+	}
+	return n, true
+}
+
+// namespaceOf returns the namespace an address names, as the core takes it.
+func namespaceIn(r *http.Request) string {
+	if name := chi.URLParam(r, "namespace"); name != OwnNamespace {
+		return name
+	}
+	return core.Own
+}
+
+// connectionIn returns the connection an address names.
+func connectionIn(r *http.Request) core.ConnectionRef {
+	return core.ByName(chi.URLParam(r, "connection"))
+}
+
+// The caller's own account.
+
+func (h *rest) account(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Account(r.Context(), actor(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := Account{Person: personOf(v.Person), SignIns: signInsOf(v.SignIns), Tokens: tokensOf(v.Tokens), Sessions: make([]Session, 0, len(v.Sessions))}
+	for _, s := range v.Sessions {
+		out.Sessions = append(out.Sessions, Session{Method: s.Method, CreatedAt: s.CreatedAt, LastSeen: s.LastSeen, Current: s.Current})
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) password(w http.ResponseWriter, r *http.Request) {
+	var in NewPassword
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.ChangePassword(r.Context(), actor(r), in.Current, in.New, in.New)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) closeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.CloseOtherSessions(r.Context(), actor(r))) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) createToken(w http.ResponseWriter, r *http.Request) {
+	var in NewToken
+	if !h.read(w, r, &in) {
+		return
+	}
+	if in.ExpiresIn < 0 {
+		h.invalid(w, "expires_in is not a number of seconds.")
+		return
+	}
+	secret, tok, err := h.core.CreateToken(r.Context(), actor(r), core.NewToken{
+		Name: in.Name, Lifetime: time.Duration(in.ExpiresIn) * time.Second, Manage: in.Manage,
+	})
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusCreated, CreatedToken{Token: tokenOf(tok), Secret: secret})
+}
+
+func (h *rest) revokeToken(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "id")
+	if !ok || h.fail(w, r, h.core.RevokeToken(r.Context(), actor(r), id)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) decideSignIn(w http.ResponseWriter, r *http.Request) {
+	var in SignInDecision
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.DecideCLISignIn(r.Context(), actor(r), in.UserCode, in.Approve)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) closeSignIn(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "id")
+	if !ok || h.fail(w, r, h.core.CloseCLISignIn(r.Context(), actor(r), id)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) disconnectRelay(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.DisconnectRelay(r.Context(), actor(r), chi.URLParam(r, "relay"))) {
+		return
+	}
+	h.done(w)
+}
+
+// What a namespace holds.
+
+func (h *rest) namespace(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Namespace(r.Context(), actor(r), namespaceIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, namespaceOf(v))
+}
+
+func (h *rest) calls(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, ok := h.count(w, r, "limit")
+	if !ok {
+		return
+	}
+	after, err := parseCursor(q.Get("after"))
+	if err != nil {
+		h.invalid(w, "after is not the next of a page of calls.")
+		return
+	}
+	v, err := h.core.Calls(r.Context(), actor(r), namespaceIn(r), core.CallFilter{
+		Outcome: q.Get("outcome"), Query: q.Get("q"), After: after, Limit: limit,
+	})
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, callsOf(v))
+}
+
+func (h *rest) addConnection(w http.ResponseWriter, r *http.Request) {
+	var in NewConnection
+	if !h.read(w, r, &in) {
+		return
+	}
+	var (
+		added core.Added
+		err   error
+	)
+	if in.Relay != "" {
+		added, err = h.core.AddRelayConnection(r.Context(), actor(r), namespaceIn(r), in.Name, in.Relay, in.Server)
+	} else {
+		added, err = h.core.AddConnection(r.Context(), actor(r), namespaceIn(r), core.NewConnection{
+			Name: in.Name, Address: in.Address, Credential: in.Credential.core(),
+		})
+	}
+	if h.fail(w, r, err) {
+		return
+	}
+	// One answer holds the connection as it now stands, its tools counted,
+	// so the caller asks nothing more to see what it added.
+	out := AddedConnection{}
+	if added.ListErr != nil {
+		if out.ListError = core.UserText(added.ListErr); out.ListError == "" {
+			h.log.Error("listing a new connection's tools", "connection", added.Connection.ID, "error", added.ListErr)
+			out.ListError = "The connection was added, but its tools could not be listed."
+		}
+	}
+	v, err := h.core.Connection(r.Context(), actor(r), namespaceIn(r), core.ByID(added.Connection.ID), core.ToolFilter{Limit: 1})
+	if h.fail(w, r, err) {
+		return
+	}
+	out.Connection = connectionOf(v.Connection)
+	h.write(w, http.StatusCreated, out)
+}
+
+func (h *rest) connection(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, ok := h.count(w, r, "limit")
+	if !ok {
+		return
+	}
+	offset, ok := h.count(w, r, "offset")
+	if !ok {
+		return
+	}
+	v, err := h.core.Connection(r.Context(), actor(r), namespaceIn(r), connectionIn(r), core.ToolFilter{
+		Query: q.Get("q"), State: q.Get("state"), Limit: limit, Offset: offset,
+	})
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, ConnectionDetail{
+		Connection: connectionOf(v.Connection), Tools: toolsOf(v.Tools), Total: v.Total,
+		Changed: toolsOf(v.Changed), CanStoreCredentials: v.CanStoreCredentials,
+	})
+}
+
+func (h *rest) removeConnection(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.RemoveConnection(r.Context(), actor(r), namespaceIn(r), connectionIn(r))) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) setCredential(w http.ResponseWriter, r *http.Request) {
+	var in Credential
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.SetCredential(r.Context(), actor(r), namespaceIn(r), connectionIn(r), in.core())) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) refreshConnection(w http.ResponseWriter, r *http.Request) {
+	got, err := h.core.RefreshConnection(r.Context(), actor(r), namespaceIn(r), connectionIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, Refreshed{Tools: got.Tools, New: got.New, Changed: got.Changed, Missing: got.Missing, Skipped: got.Skipped})
+}
+
+func (h *rest) changeTools(w http.ResponseWriter, r *http.Request) {
+	var in ToolChanges
+	if !h.read(w, r, &in) {
+		return
+	}
+	var ch core.ToolChanges
+	for _, d := range in.Modes {
+		ch.Modes = append(ch.Modes, core.ModeChange{Seen: core.Seen{ToolID: d.Tool, Hash: d.Hash}, Mode: d.Mode})
+	}
+	for _, d := range in.Accept {
+		ch.Accept = append(ch.Accept, core.Seen{ToolID: d.Tool, Hash: d.Hash})
+	}
+	did, err := h.core.ChangeTools(r.Context(), actor(r), namespaceIn(r), connectionIn(r), ch)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, ToolsChanged{Changed: did.Changed, Stale: did.Stale})
+}
+
+// Every account, for administrators.
+
+func (h *rest) totals(w http.ResponseWriter, r *http.Request) {
+	n, err := h.core.Totals(r.Context(), actor(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, Totals{Connections: n.Connections, Tools: n.Tools, CallsToday: n.Calls})
+}
+
+func (h *rest) people(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, ok := h.count(w, r, "limit")
+	if !ok {
+		return
+	}
+	offset, ok := h.count(w, r, "offset")
+	if !ok {
+		return
+	}
+	list, total, err := h.core.People(r.Context(), actor(r), core.PersonFilter{Query: q.Get("q"), Role: q.Get("role"), Limit: limit, Offset: offset})
+	if h.fail(w, r, err) {
+		return
+	}
+	out := People{People: make([]Person, 0, len(list)), Total: total}
+	for _, p := range list {
+		out.People = append(out.People, personOf(p))
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) createPerson(w http.ResponseWriter, r *http.Request) {
+	var in NewPerson
+	if !h.read(w, r, &in) {
+		return
+	}
+	p, err := h.core.CreatePerson(r.Context(), actor(r), core.NewPerson{
+		Username: in.Username, DisplayName: in.Name, Email: in.Email, Password: in.Password,
+		Admin: in.Admin, MustChangePassword: in.MustChangePassword,
+	})
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusCreated, personOf(p))
+}
+
+func (h *rest) person(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "id")
+	if !ok {
+		return
+	}
+	h.showPerson(w, r, id)
+}
+
+func (h *rest) showPerson(w http.ResponseWriter, r *http.Request, id int64) {
+	v, err := h.core.Person(r.Context(), actor(r), id)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, PersonDetail{Person: personOf(v.Person), SignIns: signInsOf(v.SignIns), Tokens: tokensOf(v.Tokens)})
+}
+
+// changePerson applies each change it was sent and answers with the
+// account as it then stands. The changes are separate decisions: one that
+// is refused stops the ones after it and leaves the ones before it made.
+func (h *rest) changePerson(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "id")
+	if !ok {
+		return
+	}
+	var in PersonChanges
+	if !h.read(w, r, &in) {
+		return
+	}
+	ctx, a := r.Context(), actor(r)
+	if in.Admin != nil && h.fail(w, r, h.core.SetAdmin(ctx, a, id, *in.Admin)) {
+		return
+	}
+	if in.Disabled != nil && h.fail(w, r, h.core.SetDisabled(ctx, a, id, *in.Disabled)) {
+		return
+	}
+	if in.Password != nil && h.fail(w, r, h.core.ResetPassword(ctx, a, id, *in.Password)) {
+		return
+	}
+	h.showPerson(w, r, id)
+}
+
+func (h *rest) revokeCredentials(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "id")
+	if !ok || h.fail(w, r, h.core.RevokeCredentials(r.Context(), actor(r), id)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) revokePersonToken(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "id")
+	if !ok {
+		return
+	}
+	token, ok := h.id(w, r, "token")
+	if !ok || h.fail(w, r, h.core.RevokePersonToken(r.Context(), actor(r), id, token)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) closePersonSignIn(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "id")
+	if !ok {
+		return
+	}
+	signIn, ok := h.id(w, r, "signin")
+	if !ok || h.fail(w, r, h.core.ClosePersonSignIn(r.Context(), actor(r), id, signIn)) {
+		return
+	}
+	h.done(w)
+}

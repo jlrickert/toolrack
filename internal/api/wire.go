@@ -1,0 +1,504 @@
+package api
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jlrickert/toolrack/internal/core"
+)
+
+// What the REST API sends and takes, as JSON. The server writes these and
+// the client reads them, so the two cannot drift apart.
+
+// Problem is the body of every answer that is not a success.
+type Problem struct {
+	// Error is a short fixed name for what went wrong: one of the Problem
+	// constants. A program decides by it.
+	Error string `json:"error"`
+	// Message says it for a person.
+	Message string `json:"message"`
+}
+
+// The names a Problem carries.
+const (
+	// ProblemNotSignedIn: the request carried no credential (401).
+	ProblemNotSignedIn = "not_signed_in"
+	// ProblemRefused: whoever the request is from may not do this (403).
+	ProblemRefused = "refused"
+	// ProblemNotFound: there is no such thing, or it is not the caller's to
+	// know about. The two are never told apart (404).
+	ProblemNotFound = "not_found"
+	// ProblemInvalid: what was sent cannot be used; Message says why (422).
+	ProblemInvalid = "invalid"
+	// ProblemBusy: too many attempts; try again later (429).
+	ProblemBusy = "busy"
+	// ProblemInternal: the server failed; the reason is in its log (500).
+	ProblemInternal = "internal"
+)
+
+// Person is an account.
+type Person struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	Email    string `json:"email,omitempty"`
+	Admin    bool   `json:"admin"`
+	Disabled bool   `json:"disabled"`
+	// HasPassword is false for someone who signs in only through a provider.
+	HasPassword        bool      `json:"has_password"`
+	MustChangePassword bool      `json:"must_change_password"`
+	CreatedAt          time.Time `json:"created_at"`
+}
+
+func personOf(p core.Person) Person {
+	return Person{
+		ID: p.ID, Username: p.Username, Name: p.Name(), Email: p.Email,
+		Admin: p.Admin(), Disabled: p.Disabled(), HasPassword: p.HasPassword,
+		MustChangePassword: p.MustChangePassword, CreatedAt: p.CreatedAt,
+	}
+}
+
+// Token describes an access token. Its secret is not part of it.
+type Token struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Prefix string `json:"prefix"`
+	// Manage is true when the token may change what a namespace holds.
+	Manage    bool       `json:"manage"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	LastUsed  *time.Time `json:"last_used,omitempty"`
+}
+
+func tokenOf(t core.Token) Token {
+	return Token{
+		ID: t.ID, Name: t.Name, Prefix: t.Prefix, Manage: t.Manage,
+		CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, LastUsed: t.LastUsed,
+	}
+}
+
+func tokensOf(in []core.Token) []Token {
+	out := make([]Token, 0, len(in))
+	for _, t := range in {
+		out = append(out, tokenOf(t))
+	}
+	return out
+}
+
+// SignIn is a machine the CLI is signed in on.
+type SignIn struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	Prefix    string    `json:"prefix"`
+	CreatedAt time.Time `json:"created_at"`
+	LastUsed  time.Time `json:"last_used"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func signInsOf(in []core.CLISignIn) []SignIn {
+	out := make([]SignIn, 0, len(in))
+	for _, s := range in {
+		out = append(out, SignIn{ID: s.ID, Name: s.Name, Prefix: s.Prefix, CreatedAt: s.CreatedAt, LastUsed: s.LastUsed, ExpiresAt: s.ExpiresAt})
+	}
+	return out
+}
+
+// Session is a browser a person is signed in with.
+type Session struct {
+	Method    string    `json:"method"`
+	CreatedAt time.Time `json:"created_at"`
+	LastSeen  time.Time `json:"last_seen"`
+	// Current marks the session the request came with.
+	Current bool `json:"current"`
+}
+
+// Account is a person's own account: who they are, where they are signed
+// in, and the tokens they made.
+type Account struct {
+	Person   Person    `json:"person"`
+	Sessions []Session `json:"sessions"`
+	SignIns  []SignIn  `json:"sign_ins"`
+	Tokens   []Token   `json:"tokens"`
+}
+
+// NewToken asks for an access token.
+type NewToken struct {
+	Name string `json:"name"`
+	// ExpiresIn is how many seconds the token lasts. Zero is until it is
+	// revoked.
+	ExpiresIn int64 `json:"expires_in,omitempty"`
+	// Manage lets the token change what a namespace holds. Without it the
+	// token reads and calls.
+	Manage bool `json:"manage,omitempty"`
+}
+
+// CreatedToken is a new access token. Secret is the token itself, and this
+// is the only answer that ever carries it.
+type CreatedToken struct {
+	Token
+	Secret string `json:"secret"`
+}
+
+// NewPassword changes the caller's password.
+type NewPassword struct {
+	// Current is the password they have, when they have one.
+	Current string `json:"current,omitempty"`
+	New     string `json:"new"`
+}
+
+// SignInDecision answers a CLI that asked to sign in as the caller. The
+// code travels in the body: it is never part of an address.
+type SignInDecision struct {
+	UserCode string `json:"user_code"`
+	Approve  bool   `json:"approve"`
+}
+
+// Connection is a source of tools a namespace owns.
+type Connection struct {
+	Name string `json:"name"`
+	// Kind is "remote" for a server reached by its address, or "relay" for
+	// one a person's relay offers.
+	Kind        string `json:"kind"`
+	Address     string `json:"address,omitempty"`
+	Relay       string `json:"relay,omitempty"`
+	RelayServer string `json:"relay_server,omitempty"`
+	// Auth is how the connection signs in to its server: "none", "bearer"
+	// or "header", and AuthHeader the header's name for the last. The
+	// credential itself is never sent.
+	Auth          string `json:"auth"`
+	AuthHeader    string `json:"auth_header,omitempty"`
+	HasCredential bool   `json:"has_credential"`
+	// Online is false for a connection whose relay is not connected.
+	Online     bool       `json:"online"`
+	ListedAt   *time.Time `json:"listed_at,omitempty"`
+	ListFailed bool       `json:"list_failed"`
+	// Tools counts the tools the server offers; Direct, those an agent is
+	// offered; Changed, those held until their new definition is accepted.
+	Tools   int `json:"tools"`
+	Direct  int `json:"direct"`
+	Changed int `json:"changed"`
+}
+
+func connectionOf(c core.ConnectionState) Connection {
+	return Connection{
+		Name: c.Name, Kind: c.Kind, Address: c.Address, Relay: c.RelayName, RelayServer: c.RelayServer,
+		Auth: c.AuthKind, AuthHeader: c.AuthHeader, HasCredential: c.HasCredential, Online: c.Online,
+		ListedAt: c.ListedAt, ListFailed: c.ListFailed, Tools: c.Tools, Direct: c.Direct, Changed: c.Changed,
+	}
+}
+
+// Relay is one of the caller's connected relays.
+type Relay struct {
+	Name   string       `json:"name"`
+	Since  time.Time    `json:"since"`
+	Offers []RelayOffer `json:"offers"`
+}
+
+// RelayOffer is a server a relay offers. Connection names the connection
+// that uses it, and is empty when it has not been added.
+type RelayOffer struct {
+	Server     string `json:"server"`
+	Connection string `json:"connection,omitempty"`
+}
+
+// Namespace is a namespace at a glance.
+type Namespace struct {
+	Name string `json:"name"`
+	// Personal is true for a person's own namespace.
+	Personal    bool         `json:"personal"`
+	Connections []Connection `json:"connections"`
+	Relays      []Relay      `json:"relays"`
+	// CanStoreCredentials is false when the server has no key to seal a
+	// connection's credential with.
+	CanStoreCredentials bool `json:"can_store_credentials"`
+}
+
+func namespaceOf(v core.NamespaceView) Namespace {
+	out := Namespace{
+		Name: v.Namespace.Name, Personal: v.Namespace.Personal, CanStoreCredentials: v.CanStoreCredentials,
+		Connections: make([]Connection, 0, len(v.Connections)), Relays: make([]Relay, 0, len(v.Relays)),
+	}
+	for _, c := range v.Connections {
+		out.Connections = append(out.Connections, connectionOf(c))
+	}
+	for _, r := range v.Relays {
+		relay := Relay{Name: r.Name, Since: r.Since, Offers: make([]RelayOffer, 0, len(r.Offers))}
+		for _, o := range r.Offers {
+			relay.Offers = append(relay.Offers, RelayOffer{Server: o.Server, Connection: o.ConnectionName})
+		}
+		out.Relays = append(out.Relays, relay)
+	}
+	return out
+}
+
+// Credential is how a connection signs in to its server. Value is taken and
+// never sent back.
+type Credential struct {
+	// Kind is "none", "bearer" or "header".
+	Kind   string `json:"kind"`
+	Header string `json:"header,omitempty"`
+	Value  string `json:"value,omitempty"`
+}
+
+func (c *Credential) core() core.Credential {
+	if c == nil {
+		return core.Credential{}
+	}
+	return core.Credential{Kind: c.Kind, Header: c.Header, Value: c.Value}
+}
+
+// NewConnection adds a connection: to a server by its Address, or to the
+// Server one of the caller's relays offers.
+type NewConnection struct {
+	Name       string      `json:"name"`
+	Address    string      `json:"address,omitempty"`
+	Credential *Credential `json:"credential,omitempty"`
+	Relay      string      `json:"relay,omitempty"`
+	Server     string      `json:"server,omitempty"`
+}
+
+// AddedConnection is a connection that was added. Its tools were listed at
+// once; when that failed the connection stays and ListError says why.
+type AddedConnection struct {
+	Connection Connection `json:"connection"`
+	ListError  string     `json:"list_error,omitempty"`
+}
+
+// Tool is one tool of a connection. Its name, title, description and schema
+// are its server's own text.
+type Tool struct {
+	ID int64 `json:"id"`
+	// Name is the tool's name at its server, and FullName the one an agent
+	// sees.
+	Name        string          `json:"name"`
+	FullName    string          `json:"full_name"`
+	Title       string          `json:"title,omitempty"`
+	Description string          `json:"description,omitempty"`
+	Schema      json.RawMessage `json:"schema,omitempty"`
+	// ReadOnly is the server's claim that the tool changes nothing.
+	ReadOnly bool `json:"read_only"`
+	// Hash names this definition. A decision about the tool sends it back,
+	// and is left alone when the definition has changed since.
+	Hash string `json:"hash"`
+	// Mode is "hidden" or "direct". Offered is whether an agent is offered
+	// the tool right now, which also needs it neither changed nor missing.
+	Mode    string `json:"mode"`
+	Offered bool   `json:"offered"`
+	Changed bool   `json:"changed"`
+	Missing bool   `json:"missing"`
+	// Accepted is the definition last accepted, for a changed tool.
+	Accepted *ToolDefinition `json:"accepted,omitempty"`
+}
+
+// ToolDefinition is the text of a tool as its owner last accepted it.
+type ToolDefinition struct {
+	Title       string          `json:"title,omitempty"`
+	Description string          `json:"description,omitempty"`
+	Schema      json.RawMessage `json:"schema,omitempty"`
+}
+
+func toolsOf(in []core.Tool) []Tool {
+	out := make([]Tool, 0, len(in))
+	for _, t := range in {
+		tool := Tool{
+			ID: t.ID, Name: t.Name, FullName: t.FullName, Title: t.Title, Description: t.Description,
+			Schema: t.Schema, ReadOnly: t.ReadOnly, Hash: t.Hash, Mode: t.Mode,
+			Offered: t.Offered(), Changed: t.Changed(), Missing: t.Missing(),
+		}
+		if t.Changed() {
+			tool.Accepted = &ToolDefinition{Title: t.AcceptedTitle, Description: t.AcceptedDescription, Schema: t.AcceptedSchema}
+		}
+		out = append(out, tool)
+	}
+	return out
+}
+
+// ConnectionDetail is one connection with a page of its tools.
+type ConnectionDetail struct {
+	Connection Connection `json:"connection"`
+	// Tools are the tools the request's filter chose, and Total how many it
+	// matches.
+	Tools []Tool `json:"tools"`
+	Total int    `json:"total"`
+	// Changed are tools that wait for their new definition to be accepted.
+	Changed             []Tool `json:"changed"`
+	CanStoreCredentials bool   `json:"can_store_credentials"`
+}
+
+// ToolFilter chooses which of a connection's tools to list.
+type ToolFilter struct {
+	// Query matches part of a name, title or description.
+	Query string
+	// State is "direct", "hidden", "changed" or "missing", or empty for
+	// every tool.
+	State         string
+	Limit, Offset int
+}
+
+// ToolDecision names a tool and the definition the decision was made about.
+type ToolDecision struct {
+	Tool int64  `json:"tool"`
+	Hash string `json:"hash"`
+	// Mode is "hidden" or "direct". It is not used when accepting.
+	Mode string `json:"mode,omitempty"`
+}
+
+// ToolChanges is one batch of decisions about a connection's tools: modes
+// to set, and changed definitions to accept.
+type ToolChanges struct {
+	Modes  []ToolDecision `json:"modes,omitempty"`
+	Accept []ToolDecision `json:"accept,omitempty"`
+}
+
+// ToolsChanged says what a batch did: how many modes were set, and how many
+// decisions were left alone because the definition changed after it was
+// read.
+type ToolsChanged struct {
+	Changed int `json:"changed"`
+	Stale   int `json:"stale"`
+}
+
+// Refreshed says what listing a connection's tools again found.
+type Refreshed struct {
+	Tools   int `json:"tools"`
+	New     int `json:"new"`
+	Changed int `json:"changed"`
+	Missing int `json:"missing"`
+	Skipped int `json:"skipped"`
+}
+
+// Call is one call made through a namespace's connections. Nothing of its
+// arguments or result is kept, so nothing of them is here.
+type Call struct {
+	ID         int64     `json:"id"`
+	At         time.Time `json:"at"`
+	Tool       string    `json:"tool"`
+	Connection string    `json:"connection,omitempty"`
+	Username   string    `json:"username"`
+	// Credential names the access token or the CLI sign-in that made the
+	// call, and CredentialKind says which: "token" or "cli".
+	Credential     string `json:"credential,omitempty"`
+	CredentialKind string `json:"credential_kind,omitempty"`
+	// Outcome is "ok", "tool_error" or "failed".
+	Outcome    string `json:"outcome"`
+	DurationMS int64  `json:"duration_ms"`
+}
+
+// Calls is a page of calls, newest first.
+type Calls struct {
+	Calls []Call `json:"calls"`
+	// Next continues the list: send it as CallFilter.After. It is empty on
+	// the last page.
+	Next string `json:"next,omitempty"`
+}
+
+// CallFilter chooses which calls to list.
+type CallFilter struct {
+	// Outcome is "ok", "tool_error" or "failed", or empty for all.
+	Outcome string
+	// Query matches part of a tool's name.
+	Query string
+	// After is the Next of the page before.
+	After string
+	Limit int
+}
+
+func callsOf(v core.CallsView) Calls {
+	out := Calls{Calls: make([]Call, 0, len(v.Calls)), Next: cursorText(v.Next)}
+	for _, c := range v.Calls {
+		out.Calls = append(out.Calls, Call{
+			ID: c.ID, At: c.At, Tool: c.Tool, Connection: c.Connection, Username: c.Username,
+			Credential: c.Credential, CredentialKind: c.CredentialKind,
+			Outcome: c.Outcome, DurationMS: c.Duration.Milliseconds(),
+		})
+	}
+	return out
+}
+
+// cursorText writes a place in a list of calls as the text a client sends
+// back. What it holds is the client's own business to ignore.
+func cursorText(c *core.CallCursor) string {
+	if c == nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(c.At.UTC().Format(time.RFC3339Nano) + " " + strconv.FormatInt(c.ID, 10)))
+}
+
+var errCursor = errors.New("after is not the next of a page of calls")
+
+func parseCursor(s string) (*core.CallCursor, error) {
+	if s == "" {
+		return nil, nil //nolint:nilnil // no cursor is the first page
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return nil, errCursor
+	}
+	at, id, ok := strings.Cut(string(raw), " ")
+	if !ok {
+		return nil, errCursor
+	}
+	var c core.CallCursor
+	if c.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
+		return nil, errCursor
+	}
+	if c.ID, err = strconv.ParseInt(id, 10, 64); err != nil {
+		return nil, errCursor
+	}
+	return &c, nil
+}
+
+// Totals are counts for the whole service. They name no person and no tool.
+type Totals struct {
+	Connections int `json:"connections"`
+	Tools       int `json:"tools"`
+	// CallsToday is the number of calls in the last day.
+	CallsToday int `json:"calls_today"`
+}
+
+// People is a page of accounts, and Total how many the filter matches.
+type People struct {
+	People []Person `json:"people"`
+	Total  int      `json:"total"`
+}
+
+// PersonFilter chooses which accounts to list.
+type PersonFilter struct {
+	// Query matches part of a username or name.
+	Query string
+	// Role is "admin" or "user", or empty for both.
+	Role          string
+	Limit, Offset int
+}
+
+// NewPerson creates an account.
+type NewPerson struct {
+	Username string `json:"username"`
+	Name     string `json:"name,omitempty"`
+	Email    string `json:"email,omitempty"`
+	// Password may be empty for someone who will sign in only through a
+	// provider.
+	Password           string `json:"password,omitempty"`
+	Admin              bool   `json:"admin,omitempty"`
+	MustChangePassword bool   `json:"must_change_password,omitempty"`
+}
+
+// PersonDetail is an account as an administrator sees it.
+type PersonDetail struct {
+	Person  Person   `json:"person"`
+	SignIns []SignIn `json:"sign_ins"`
+	Tokens  []Token  `json:"tokens"`
+}
+
+// PersonChanges changes an account. A field left out is left alone.
+type PersonChanges struct {
+	Admin    *bool `json:"admin,omitempty"`
+	Disabled *bool `json:"disabled,omitempty"`
+	// Password sets a new password, which its owner must change at their
+	// next sign-in.
+	Password *string `json:"password,omitempty"`
+}

@@ -8,6 +8,7 @@ package httpauth
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -227,8 +228,12 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			}
 			who, err := g.core.Authenticate(r.Context(), plain)
 			if errors.Is(err, core.ErrInvalidCredential) {
+				// In the words the REST API fails in, so a program reads
+				// one kind of answer.
 				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-				http.Error(w, invalidCredential, http.StatusUnauthorized)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "not_signed_in", "message": invalidCredential})
 				return
 			}
 			if err != nil {

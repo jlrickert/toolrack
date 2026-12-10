@@ -6,6 +6,8 @@ import (
 	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/jlrickert/toolrack/internal/gateway"
 )
 
 // What a namespace holds: its connections, their tools, and the calls made
@@ -55,6 +57,46 @@ func (s *Service) Namespace(ctx context.Context, a Actor, namespace string) (Nam
 	return v, nil
 }
 
+// ConnectionRef names one of a namespace's connections: by the id a page
+// carries, or by the name a person types. The zero value names none.
+type ConnectionRef struct {
+	ID   int64
+	Name string
+}
+
+// ByID names a connection by its id.
+func ByID(id int64) ConnectionRef { return ConnectionRef{ID: id} }
+
+// ByName names a connection by its name in its namespace.
+func ByName(name string) ConnectionRef { return ConnectionRef{Name: name} }
+
+// find returns the id a reference names in a namespace. A name is looked
+// up; an id is taken as given, because every engine method asks for the
+// namespace with it and finds nothing for an id that is not the
+// namespace's.
+func (s *Service) find(ctx context.Context, ns Namespace, ref ConnectionRef) (int64, error) {
+	if ref.Name == "" {
+		return ref.ID, nil
+	}
+	c, err := s.connection(ctx, ns, ref)
+	return c.ID, err
+}
+
+// connection returns the connection a reference names in a namespace, in
+// one lookup whichever way it is named.
+func (s *Service) connection(ctx context.Context, ns Namespace, ref ConnectionRef) (Connection, error) {
+	var (
+		c   Connection
+		err error
+	)
+	if ref.Name != "" {
+		c, err = s.gateway.ConnectionByName(ctx, ns.ID, ref.Name)
+	} else {
+		c, err = s.gateway.Connection(ctx, ns.ID, ref.ID)
+	}
+	return c, found(err)
+}
+
 // ConnectionView is one connection with a page of its tools.
 type ConnectionView struct {
 	Connection ConnectionState
@@ -72,15 +114,16 @@ const ChangedShown = 20
 
 // Connection returns one connection, the tools a filter chooses, and the
 // tools that wait for their changed definition to be read.
-func (s *Service) Connection(ctx context.Context, a Actor, namespace string, id int64, f ToolFilter) (ConnectionView, error) {
+func (s *Service) Connection(ctx context.Context, a Actor, namespace string, ref ConnectionRef, f ToolFilter) (ConnectionView, error) {
 	ns, err := s.tools(a, Read, namespace)
 	if err != nil {
 		return ConnectionView{}, err
 	}
-	c, err := s.gateway.Connection(ctx, ns.ID, id)
+	c, err := s.connection(ctx, ns, ref)
 	if err != nil {
-		return ConnectionView{}, found(err)
+		return ConnectionView{}, err
 	}
+	id := c.ID
 	v := ConnectionView{Connection: s.stateOf(c), CanStoreCredentials: s.gateway.CanStoreCredentials()}
 	if v.Tools, v.Total, err = s.gateway.Tools(ctx, ns.ID, id, f); err != nil {
 		return ConnectionView{}, found(err)
@@ -114,10 +157,10 @@ func (s *Service) AddConnection(ctx context.Context, a Actor, namespace string, 
 }
 
 // AddRelayConnection adds a connection to a server one of the actor's own
-// relays offers. A relay offers, and only its person adds; the connection
-// goes to their own namespace.
-func (s *Service) AddRelayConnection(ctx context.Context, a Actor, name, relay, server string) (Added, error) {
-	ns, err := s.tools(a, Manage, Own)
+// relays offers. A relay offers, and only its person adds. A relay is a
+// person's, so the namespace it is added to is their own.
+func (s *Service) AddRelayConnection(ctx context.Context, a Actor, namespace, name, relay, server string) (Added, error) {
+	ns, err := s.tools(a, Manage, namespace)
 	if err != nil {
 		return Added{}, err
 	}
@@ -147,8 +190,12 @@ func (s *Service) DisconnectRelay(_ context.Context, a Actor, name string) error
 }
 
 // RefreshConnection lists a connection's tools again.
-func (s *Service) RefreshConnection(ctx context.Context, a Actor, namespace string, id int64) (Refreshed, error) {
+func (s *Service) RefreshConnection(ctx context.Context, a Actor, namespace string, ref ConnectionRef) (Refreshed, error) {
 	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return Refreshed{}, err
+	}
+	id, err := s.find(ctx, ns, ref)
 	if err != nil {
 		return Refreshed{}, err
 	}
@@ -158,8 +205,12 @@ func (s *Service) RefreshConnection(ctx context.Context, a Actor, namespace stri
 
 // SetCredential replaces how a connection signs in to its server. The
 // secret is sealed and nothing returns it.
-func (s *Service) SetCredential(ctx context.Context, a Actor, namespace string, id int64, cred Credential) error {
+func (s *Service) SetCredential(ctx context.Context, a Actor, namespace string, ref ConnectionRef, cred Credential) error {
 	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return err
+	}
+	id, err := s.find(ctx, ns, ref)
 	if err != nil {
 		return err
 	}
@@ -167,8 +218,12 @@ func (s *Service) SetCredential(ctx context.Context, a Actor, namespace string, 
 }
 
 // RemoveConnection removes a connection, its tools and its credential.
-func (s *Service) RemoveConnection(ctx context.Context, a Actor, namespace string, id int64) error {
+func (s *Service) RemoveConnection(ctx context.Context, a Actor, namespace string, ref ConnectionRef) error {
 	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return err
+	}
+	id, err := s.find(ctx, ns, ref)
 	if err != nil {
 		return err
 	}
@@ -193,8 +248,12 @@ type ToolsChanged struct {
 // ChangeTools sets modes and accepts changed definitions in one batch. A
 // decision made about a definition that has since changed is not applied:
 // what was read is not what would be turned on.
-func (s *Service) ChangeTools(ctx context.Context, a Actor, namespace string, id int64, ch ToolChanges) (ToolsChanged, error) {
+func (s *Service) ChangeTools(ctx context.Context, a Actor, namespace string, ref ConnectionRef, ch ToolChanges) (ToolsChanged, error) {
 	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return ToolsChanged{}, err
+	}
+	id, err := s.find(ctx, ns, ref)
 	if err != nil {
 		return ToolsChanged{}, err
 	}
@@ -248,4 +307,45 @@ func (s *Service) AttachRelay(a Actor, name string, link RelayLink) (*Relay, err
 		return nil, errRelayNeedsCLI
 	}
 	return s.gateway.AttachRelay(a.Person.ID, name, link)
+}
+
+// CallRecord is one call made through a namespace's connections.
+type CallRecord = gateway.CallRecord
+
+// CallFilter narrows a list of calls, and CallCursor is where a page of
+// them ended.
+type (
+	CallFilter = gateway.CallFilter
+	CallCursor = gateway.CallCursor
+)
+
+// The outcomes of a call.
+const (
+	OutcomeOK        = gateway.OutcomeOK
+	OutcomeToolError = gateway.OutcomeToolError
+	OutcomeFailed    = gateway.OutcomeFailed
+)
+
+// CallsView is a page of a namespace's calls, newest first.
+type CallsView struct {
+	Namespace Namespace
+	Calls     []CallRecord
+	// Next is where the next page starts, or nil when this is the last.
+	Next *CallCursor
+}
+
+// Calls lists the calls made through a namespace's connections: which tool,
+// through which connection, by whom and with which credential, how it
+// ended and how long it took. Nothing of a call's arguments or result is
+// kept, so nothing of them is here.
+func (s *Service) Calls(ctx context.Context, a Actor, namespace string, f CallFilter) (CallsView, error) {
+	ns, err := s.tools(a, Read, namespace)
+	if err != nil {
+		return CallsView{}, err
+	}
+	v := CallsView{Namespace: ns}
+	if v.Calls, v.Next, err = s.gateway.Calls(ctx, ns.ID, f); err != nil {
+		return CallsView{}, err
+	}
+	return v, nil
 }

@@ -53,6 +53,8 @@ type sessionRow struct {
 type tokenRow struct {
 	ID                                       int64
 	Name, Prefix, Created, LastUsed, Expires string
+	// Access says what the token may do.
+	Access string
 	// RevokeURL is where the form that revokes it posts.
 	RevokeURL string
 }
@@ -68,8 +70,12 @@ func tokenRows(tokens []core.Token, base string) []tokenRow {
 	}
 	rows := make([]tokenRow, 0, len(tokens))
 	for _, t := range tokens {
+		access := "reads and calls"
+		if t.Manage {
+			access = "may manage"
+		}
 		rows = append(rows, tokenRow{
-			ID: t.ID, Name: t.Name, Prefix: t.Prefix,
+			ID: t.ID, Name: t.Name, Prefix: t.Prefix, Access: access,
 			Created:   t.CreatedAt.UTC().Format(timeLayout),
 			LastUsed:  when(t.LastUsed),
 			Expires:   when(t.ExpiresAt),
@@ -184,7 +190,9 @@ func (h *handler) postToken(w http.ResponseWriter, r *http.Request) {
 		h.renderAccount(w, r, "", "Choose when the token expires.")
 		return
 	}
-	plain, _, err := h.core.CreateToken(r.Context(), actor(r), core.NewToken{Name: r.PostFormValue("name"), Lifetime: lifetime})
+	plain, _, err := h.core.CreateToken(r.Context(), actor(r), core.NewToken{
+		Name: r.PostFormValue("name"), Lifetime: lifetime, Manage: r.PostFormValue("manage") != "",
+	})
 	if text := core.UserText(err); text != "" {
 		h.renderAccount(w, r, "", text)
 		return
