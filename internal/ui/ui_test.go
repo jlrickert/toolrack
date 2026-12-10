@@ -208,6 +208,7 @@ func TestStaticFiles(t *testing.T) {
 		"/static/app.css":                     "text/css; charset=utf-8",
 		"/static/scheme.js":                   "text/javascript; charset=utf-8",
 		"/static/dialog.js":                   "text/javascript; charset=utf-8",
+		"/static/nav.js":                      "text/javascript; charset=utf-8",
 		"/static/fonts/instrument-sans.woff2": "font/woff2",
 		"/static/favicon.svg":                 "image/svg+xml",
 		"/static/vendor/htmx.min.js":          "text/javascript; charset=utf-8",

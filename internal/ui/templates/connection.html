@@ -61,6 +61,31 @@
 </section>
 {{- end}}
 
+{{template "part-tools" .}}
+
+{{- if not .Data.C.Relayed}}
+<section class="unit" id="credential">
+  <div class="unit-label"><h2>Credential</h2></div>
+  <div class="unit-body">
+    <p>Replace how toolrack signs in to this server. The stored credential is never shown.</p>
+    {{- if not .Data.CanStore}}
+    {{- template "no-credentials"}}
+    {{- end}}
+    <form method="post" action="{{.Data.C.URL}}/credential" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{- template "select" .Data.Auth}}
+      {{- template "field" (dict "Name" "header" "Label" "Header name (for a value in a header)" "Value" .Data.C.AuthHeader "Autocomplete" "off" "Capitalize" "none")}}
+      {{- template "field" (dict "Name" "credential" "Label" "Token or value" "Type" "password" "Autocomplete" "off")}}
+      <button type="submit" class="button quiet">Replace credential</button>
+    </form>
+  </div>
+</section>
+{{- end}}
+{{end}}
+
+{{/* part-tools: the list alone, for a filter or a pager that changes
+     nothing else on the page. */}}
+{{define "part-tools"}}
 <section class="unit" id="tools">
   <div class="unit-label"><h2>Tools</h2><span class="count">{{.Data.Pager.Total}}</span></div>
   <div class="unit-body">
@@ -106,23 +131,4 @@
     <p class="hint"><span class="mode direct">direct</span> lets your agents call the tool, and the call runs at once. A hidden tool is not shown to them. Every tool starts hidden. The description and the note that a tool only reads are the server's own claims.</p>
   </div>
 </section>
-
-{{- if not .Data.C.Relayed}}
-<section class="unit" id="credential">
-  <div class="unit-label"><h2>Credential</h2></div>
-  <div class="unit-body">
-    <p>Replace how toolrack signs in to this server. The stored credential is never shown.</p>
-    {{- if not .Data.CanStore}}
-    {{- template "no-credentials"}}
-    {{- end}}
-    <form method="post" action="{{.Data.C.URL}}/credential" class="stack">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{- template "select" .Data.Auth}}
-      {{- template "field" (dict "Name" "header" "Label" "Header name (for a value in a header)" "Value" .Data.C.AuthHeader "Autocomplete" "off" "Capitalize" "none")}}
-      {{- template "field" (dict "Name" "credential" "Label" "Token or value" "Type" "password" "Autocomplete" "off")}}
-      <button type="submit" class="button quiet">Replace credential</button>
-    </form>
-  </div>
-</section>
-{{- end}}
 {{end}}

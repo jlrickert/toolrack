@@ -63,7 +63,45 @@ type view struct {
 	CanSignIn bool
 	// Notice, Warning, and Error are messages for the top of the page.
 	Notice, Warning, Error string
+	// part is what the request wants in place of a whole page.
+	part part
+	// address is where the page shown is, when that is not where the
+	// request went: a form's answer that shows another page.
+	address string
 }
+
+// mainID is the id of the region a page's content is shown in.
+const mainID = "main"
+
+// part is what htmx asked for. Once a page is loaded, htmx fetches the next
+// one and puts it in the region it names, so the answer is that region's
+// content and not a whole page.
+type part struct {
+	// asked is true for a request htmx made, other than one that restores
+	// a page from the browser's history, which wants the whole page.
+	asked bool
+	// target is the id of the region the answer goes in.
+	target string
+	// here is the address asked for, when it was asked for with GET.
+	here string
+}
+
+// partOf reads what a request wants. The headers are the browser's to set:
+// the target only chooses among the templates a page has.
+func partOf(r *http.Request) part {
+	if r.Header.Get("HX-Request") != "true" || r.Header.Get("HX-History-Restore-Request") == "true" {
+		return part{}
+	}
+	p := part{asked: true, target: r.Header.Get("HX-Target")}
+	if r.Method == http.MethodGet {
+		p.here = r.URL.RequestURI()
+	}
+	return p
+}
+
+// partPrefix starts the name of a template that renders one region of a
+// page alone: "part-tools" renders the element whose id is "tools".
+const partPrefix = "part-"
 
 // pageView is a view with the data of one page. A template reads the view's
 // fields directly and the page's own under .Data.
@@ -96,6 +134,7 @@ func (h *handler) view(r *http.Request, title string) view {
 		Version:   h.opts.Version,
 		CSRF:      httpauth.CSRFToken(r.Context()),
 		CanSignIn: (h.core != nil),
+		part:      partOf(r),
 	}
 	if n, ok := notices[r.URL.Query().Get(noticeParam)]; ok {
 		if n.warn {
@@ -204,6 +243,9 @@ type filterForm struct {
 	Select       selectField
 	// Filtered is true when the list is narrowed.
 	Filtered bool
+	// Target is the id of the list. htmx replaces it alone, with the
+	// page's part of that name.
+	Target string
 }
 
 // funcs are the functions templates may call.
@@ -253,8 +295,42 @@ func show[T any](h *handler, w http.ResponseWriter, t *template.Template, v view
 }
 
 // showCode is show with the status code chosen by the caller.
+//
+// A browser's own request gets the whole page. A request from htmx gets the
+// part it asked for: the page's content for the main region, or one region
+// the page can render alone. The handler and what it read are the same.
 func showCode[T any](h *handler, w http.ResponseWriter, t *template.Template, v view, data T, code int) {
-	h.render(w, t, "layout", pageView[T]{view: v, Data: data}, code)
+	name := "layout"
+	switch p := v.part; {
+	case !p.asked:
+	case p.target == mainID && len(v.Nav) == 0 && p.here == "":
+		// A form's answer that has no rail. No page with a rail posts to
+		// one, so this is not htmx's doing: it gets the whole page.
+	case p.target == mainID && len(v.Nav) == 0:
+		// The page has no rail and the one in the browser has: the browser
+		// loads it whole.
+		w.Header().Set("HX-Redirect", p.here)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		return
+	case p.target == mainID:
+		name = "partial"
+	case t.Lookup(partPrefix+p.target) != nil:
+		name = partPrefix + p.target
+	}
+	if p := v.part; p.asked && p.here == "" {
+		// A form's answer. htmx would put the address the form was posted
+		// to in the address bar, where reloading finds no page: the address
+		// stays the page's own.
+		push := "false"
+		if v.address != "" {
+			push = v.address
+		}
+		w.Header().Set("HX-Push-Url", push)
+	}
+	// What is sent depends on who asks.
+	w.Header().Add("Vary", "HX-Request, HX-Target")
+	h.render(w, t, name, pageView[T]{view: v, Data: data}, code)
 }
 
 // noticeParam is the query parameter that names a notice.

@@ -245,18 +245,22 @@ form {
   font-weight: 600;
 }
 
-.rail-end {
-  margin-top: auto;
+/* The rail's lists, which htmx replaces as one when the page changes. They
+ * take the room there is, so the foot sits at the bottom. */
+.rail-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s4);
 }
 
-.rail-end + .rail-foot {
-  margin-top: 0;
+.rail-end {
+  margin-top: auto;
 }
 
 .rail-foot {
   display: grid;
   gap: var(--s2);
-  margin-top: auto;
   padding: var(--s3) var(--s4) 0;
   border-top: 1px solid var(--line);
 }
@@ -963,9 +967,11 @@ form {
     padding: 0;
   }
 
+  .rail-nav,
   .rail nav,
   .rail ul {
     display: flex;
+    flex-direction: row;
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--s1) var(--s3);

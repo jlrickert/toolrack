@@ -3,11 +3,14 @@
 // person keeps their account and their connections; the pages under /admin,
 // where the service is run; and the static files under /static.
 //
-// Pages are server-rendered html/template files, embedded in the binary.
-// htmx refreshes parts of a page; there is no build step. Every script and
-// stylesheet is a file under /static, because the Content-Security-Policy
-// toolrackd sends allows nothing inline. A page is built only from the
-// components the gallery shows (gallery.go).
+// Pages are server-rendered html/template files, embedded in the binary;
+// there is no build step. A page is made of parts. A browser's first
+// request gets a whole page, and after that htmx asks for the part that
+// changes and puts it in place: the next page's content, or one list. With
+// scripts off every page still works, whole. Every script and stylesheet is
+// a file under /static, because the Content-Security-Policy toolrackd sends
+// allows nothing inline. A page is built only from the components the
+// gallery shows (gallery.go).
 //
 // Everything under /admin, extension pages included, is for administrators.
 // A person's own pages need a browser session: an access token never
