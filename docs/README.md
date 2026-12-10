@@ -11,4 +11,5 @@ Toolrack is early. People sign in, connect their MCP servers, including ones on 
 - [Connections and tools](connections.md): adding an MCP server, choosing which tools agents may call, and what happens when a tool changes.
 - [The relay](relay.md): `toolrack relay`, which offers the MCP servers on your own machine.
 - [Connecting an agent](agents.md): over HTTP with an access token, or with `toolrack mcp`.
+- [The REST API](api.md): everything the pages do, for a program: namespaces, connections, tools, calls, your account, and users.
 - [Web interface](web-interface.md): the pages, who can open each, and color schemes.

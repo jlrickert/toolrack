@@ -1,0 +1,128 @@
+# The REST API
+
+Everything you can do on toolrack's pages, a program can do over HTTP. Each request does one whole thing and its answer holds what you need next, so nothing takes a second request to finish.
+
+A server that offers the API lists `accounts` and `namespaces` among its capabilities at `/api/v1/server`.
+
+## Signing in
+
+Send a credential with every request:
+
+```
+Authorization: Bearer trk_...
+```
+
+The credential is an [access token](users.md#access-tokens), or the sign-in `toolrack login` leaves on a machine. What a request may do depends on which:
+
+| | Read and call | Manage a namespace | Make tokens | Your account | Administer |
+| --- | --- | --- | --- | --- | --- |
+| A sign-in from `toolrack login` | yes | yes | yes | yes | if you are an administrator |
+| An access token that may manage | yes | yes | yes | no | no |
+| Any other access token | yes | no | no | no | no |
+
+Managing a namespace is adding, changing and removing its connections and choosing which tools agents are offered. Your account is your password, your sign-ins, and revoking tokens.
+
+An agent is a different matter. What an agent asks through the MCP endpoint (`/api/v1/mcp`) lists and calls tools and does nothing else, whatever its token may do here.
+
+## Namespaces
+
+What you connect belongs to a namespace, and yours carries your username. In an address, `~` means your own.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/namespaces/~` | The namespace at a glance: its connections, each with its state and tool counts, and your connected relays. |
+| `POST /api/v1/namespaces/~/connections` | Adds a connection and lists its tools at once. The answer is the connection with its tools counted. |
+| `GET /api/v1/namespaces/~/connections/NAME` | One connection with its tools, and the tools whose definition changed. `q`, `state`, `limit` and `offset` choose which tools. |
+| `PUT /api/v1/namespaces/~/connections/NAME/credential` | Replaces how the connection signs in to its server. |
+| `POST /api/v1/namespaces/~/connections/NAME/refresh` | Lists the connection's tools again and says what changed. |
+| `POST /api/v1/namespaces/~/connections/NAME/tools` | Decides about several tools in one request: modes to set, and changed definitions to accept. |
+| `DELETE /api/v1/namespaces/~/connections/NAME` | Removes the connection, its tools and its credential. |
+| `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first. `outcome` and `q` narrow them. |
+
+Add a connection to a server by its address:
+
+```sh
+curl -sS https://mcp.example.com/api/v1/namespaces/~/connections \
+  -H "Authorization: Bearer $TOOLRACK_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "notes", "address": "https://notes.example.com/mcp",
+       "credential": {"kind": "bearer", "value": "..."}}'
+```
+
+To add a server one of your relays offers, send `{"name": ..., "relay": ..., "server": ...}` instead.
+
+A credential you send is sealed and never sent back. An answer says only whether a connection has one.
+
+### Deciding about tools
+
+Every tool in an answer carries an `id` and a `hash`. The hash names the definition you were shown. Send both back with a decision:
+
+```json
+{
+  "modes":  [{"tool": 12, "hash": "f644...", "mode": "direct"}],
+  "accept": [{"tool": 15, "hash": "6c9c..."}]
+}
+```
+
+The answer says how many modes were set and how many decisions were left alone as `stale`. A decision is stale when the tool's definition changed after you read it: what you read is not what would be turned on. Read the connection again and decide about what is there now.
+
+### Paging through calls
+
+An answer with more calls after it has a `next`. Send it back as `after` to get the next page:
+
+```
+GET /api/v1/namespaces/~/calls?after=MjAyNi0x...
+```
+
+Nothing of a call's arguments or result is kept, so a call's record holds neither.
+
+## Your account
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/account` | Who you are, where you are signed in, and your tokens. |
+| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. |
+| `DELETE /api/v1/account/tokens/ID` | Revokes a token. |
+| `POST /api/v1/account/sign-ins` | Approves or denies a `toolrack login` that shows a code: `{"user_code": "ABCD-EFGH", "approve": true}`. |
+| `DELETE /api/v1/account/sign-ins/ID` | Signs a machine out. |
+| `DELETE /api/v1/account/sessions` | Signs your other browsers out. |
+| `PUT /api/v1/account/password` | Changes your password: `{"current": "...", "new": "..."}`. |
+| `DELETE /api/v1/account/relays/NAME` | Disconnects one of your relays. |
+
+The answer to making a token is the only one that ever holds the token itself, as `secret`. Keep it then.
+
+`GET /api/v1/whoami` works with any credential and says who it acts as and whether it may manage. `DELETE /api/v1/credential` ends the credential the request presents.
+
+## Administrators
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/admin` | Totals for the whole service. They name no person and no tool. |
+| `GET /api/v1/admin/users` | Accounts, with how many match. `q`, `role`, `limit` and `offset` choose which. |
+| `POST /api/v1/admin/users` | Creates an account. |
+| `GET /api/v1/admin/users/ID` | One account, its machines and its tokens. |
+| `PATCH /api/v1/admin/users/ID` | Changes an account: any of `admin`, `disabled` and `password`. The answer is the account as it then stands. |
+| `DELETE /api/v1/admin/users/ID/credentials` | Ends every sign-in and token of an account. |
+| `DELETE /api/v1/admin/users/ID/tokens/TOKEN` | Revokes one token of an account. |
+| `DELETE /api/v1/admin/users/ID/sign-ins/SIGNIN` | Signs one machine of an account out. |
+
+An administrator runs the service and is outside everyone else's namespace like anyone: another person's connections, tools and calls are not found.
+
+## When a request fails
+
+The answer is JSON with a fixed name to decide by and a sentence to show:
+
+```json
+{"error": "refused", "message": "This sign-in may not do that. ..."}
+```
+
+| Status | `error` | What it means |
+| --- | --- | --- |
+| 401 | `not_signed_in` | The request has no credential, or one that is not valid. |
+| 403 | `refused` | The credential may not do this. |
+| 404 | `not_found` | There is no such thing, or it is not yours to know about. The two get the same answer. |
+| 422 | `invalid` | What you sent cannot be used. The message says why. |
+| 429 | `busy` | Too many attempts. Try again later. |
+| 500 | `internal` | The server failed. The reason is in its log and not in the answer. |
+
+A request body is JSON, at most 64 KB, and a field the API does not know is an error.
