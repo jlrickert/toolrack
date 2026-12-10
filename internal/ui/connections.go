@@ -151,7 +151,7 @@ type connectionsData struct {
 }
 
 func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, form connectionForm, problem string) {
-	list, err := h.opts.Gateway.Connections(r.Context(), currentUser(r).ID)
+	list, err := h.opts.Gateway.Connections(r.Context(), currentUser(r).NamespaceID)
 	if err != nil {
 		h.fail(w, "listing connections failed", err)
 		return
@@ -199,7 +199,7 @@ func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 		Header:  credential.Header,
 		Auth:    credentialField(credential.Kind, authHint),
 	}
-	c, err := h.opts.Gateway.CreateConnection(r.Context(), user.ID, gateway.NewConnection{
+	c, err := h.opts.Gateway.CreateConnection(r.Context(), user.NamespaceID, gateway.NewConnection{
 		Name: form.Name, Address: form.Address, Credential: credential,
 	})
 	h.added(w, r, c, err, form)
@@ -246,7 +246,7 @@ func (h *handler) added(w http.ResponseWriter, r *http.Request, c gateway.Connec
 	if err == nil {
 		// List its tools right away. When that fails the connection stays,
 		// and its page says what went wrong.
-		if _, err = h.opts.Gateway.Refresh(r.Context(), user.ID, c.ID); err != nil {
+		if _, err = h.opts.Gateway.Refresh(r.Context(), user.NamespaceID, c.ID); err != nil {
 			h.log.Info(added.what, "by", user.Username, "connection", c.ID)
 			added.what = "listing a new connection's tools"
 			added.again = func(problem string) {
@@ -321,8 +321,8 @@ var toolStates = []string{gateway.StateDirect, gateway.StateHidden, gateway.Stat
 // renderConnection shows one connection. A connection that is not the
 // signed-in person's does not exist for them.
 func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id int64, problem string) {
-	ctx, userID := r.Context(), currentUser(r).ID
-	c, err := h.opts.Gateway.Connection(ctx, userID, id)
+	ctx, nsID := r.Context(), currentUser(r).NamespaceID
+	c, err := h.opts.Gateway.Connection(ctx, nsID, id)
 	if errors.Is(err, gateway.ErrNotFound) {
 		http.NotFound(w, r)
 		return
@@ -339,13 +339,13 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 		}
 	}
 	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]gateway.Tool, int, error) {
-		return h.opts.Gateway.Tools(ctx, userID, id, gateway.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+		return h.opts.Gateway.Tools(ctx, nsID, id, gateway.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
 	})
 	if err != nil {
 		h.fail(w, "listing tools failed", err)
 		return
 	}
-	changed, _, err := h.opts.Gateway.Tools(ctx, userID, id, gateway.ToolFilter{State: gateway.StateChanged, Limit: changedShown})
+	changed, _, err := h.opts.Gateway.Tools(ctx, nsID, id, gateway.ToolFilter{State: gateway.StateChanged, Limit: changedShown})
 	if err != nil {
 		h.fail(w, "listing changed tools failed", err)
 		return
@@ -395,7 +395,7 @@ func (h *handler) serveConnection(w http.ResponseWriter, r *http.Request) {
 // changeConnection runs one change to the connection in the address and
 // answers: on with a notice, the connection's page again with what was
 // wrong, or 404 for a connection that is not the signed-in person's.
-func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what, to string, n notice, apply func(userID, id int64) error) {
+func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what, to string, n notice, apply func(nsID, id int64) error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	id, ok := pathID(r, "id")
 	if !ok {
@@ -405,7 +405,7 @@ func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what,
 	if to == "" {
 		to = connectionURL(id)
 	}
-	h.settle(w, r, apply(currentUser(r).ID, id), change{
+	h.settle(w, r, apply(currentUser(r).NamespaceID, id), change{
 		what:  what,
 		attrs: []any{"connection", id},
 		again: func(problem string) { h.renderConnection(w, r, id, problem) },
@@ -414,31 +414,31 @@ func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what,
 }
 
 func (h *handler) postConnectionRefresh(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "connection refreshed", "", noticeRefreshed, func(userID, id int64) error {
-		_, err := h.opts.Gateway.Refresh(r.Context(), userID, id)
+	h.changeConnection(w, r, "connection refreshed", "", noticeRefreshed, func(nsID, id int64) error {
+		_, err := h.opts.Gateway.Refresh(r.Context(), nsID, id)
 		return err
 	})
 }
 
 func (h *handler) postConnectionCredential(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "connection credential replaced", "", noticeCredentialSaved, func(userID, id int64) error {
-		return h.opts.Gateway.SetCredential(r.Context(), userID, id, credentialOf(r))
+	h.changeConnection(w, r, "connection credential replaced", "", noticeCredentialSaved, func(nsID, id int64) error {
+		return h.opts.Gateway.SetCredential(r.Context(), nsID, id, credentialOf(r))
 	})
 }
 
 func (h *handler) postConnectionRemove(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "connection removed", connectionsPath, noticeConnectionRemoved, func(userID, id int64) error {
-		return h.opts.Gateway.RemoveConnection(r.Context(), userID, id)
+	h.changeConnection(w, r, "connection removed", connectionsPath, noticeConnectionRemoved, func(nsID, id int64) error {
+		return h.opts.Gateway.RemoveConnection(r.Context(), nsID, id)
 	})
 }
 
 func (h *handler) postToolAccept(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "tool definition accepted", "", noticeToolAccepted, func(userID, id int64) error {
+	h.changeConnection(w, r, "tool definition accepted", "", noticeToolAccepted, func(nsID, id int64) error {
 		toolID, ok := pathID(r, "tool")
 		if !ok {
 			return gateway.ErrNotFound
 		}
-		return h.opts.Gateway.Accept(r.Context(), userID, id, gateway.Seen{ToolID: toolID, Hash: r.PostFormValue("hash")})
+		return h.opts.Gateway.Accept(r.Context(), nsID, id, gateway.Seen{ToolID: toolID, Hash: r.PostFormValue("hash")})
 	})
 }
 
@@ -469,7 +469,7 @@ func (h *handler) postConnectionModes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	changed, stale, err := h.opts.Gateway.SetModes(r.Context(), currentUser(r).ID, id, modeChanges(r.PostForm))
+	changed, stale, err := h.opts.Gateway.SetModes(r.Context(), currentUser(r).NamespaceID, id, modeChanges(r.PostForm))
 	c := change{
 		what:  "tool modes saved",
 		attrs: []any{"connection", id, "changed", changed, "stale", stale},

@@ -34,7 +34,7 @@ var setMode = `UPDATE toolrack.tools t SET mode = $2, ` + acceptSQL("t.", `$2 = 
 // SetModes sets the mode of several of one connection's tools. A tool whose
 // definition is no longer the one its owner was looking at is left as it
 // was; stale counts those.
-func (s *Service) SetModes(ctx context.Context, userID, connectionID int64, changes []ModeChange) (changed, stale int, err error) {
+func (s *Service) SetModes(ctx context.Context, nsID, connectionID int64, changes []ModeChange) (changed, stale int, err error) {
 	for _, m := range changes {
 		if m.Mode != ModeHidden && m.Mode != ModeDirect {
 			return 0, 0, UserError("Choose a mode for each tool.")
@@ -51,7 +51,7 @@ func (s *Service) SetModes(ctx context.Context, userID, connectionID int64, chan
 	for _, m := range changes {
 		var current, mode string
 		err := tx.QueryRow(ctx, `SELECT t.hash, t.mode`+fromTools+`
-			WHERE `+canUse+` AND c.id = $2 AND t.id = $3 FOR UPDATE OF t`, userID, connectionID, m.ToolID).Scan(&current, &mode)
+			WHERE `+canUse+` AND c.id = $2 AND t.id = $3 FOR UPDATE OF t`, nsID, connectionID, m.ToolID).Scan(&current, &mode)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, 0, ErrNotFound
 		}
@@ -86,8 +86,8 @@ var acceptTool = `UPDATE toolrack.tools t SET ` + acceptSQL("t.", "") + `
 
 // Accept records that a tool's owner has seen its current definition, so it
 // is offered again.
-func (s *Service) Accept(ctx context.Context, userID, connectionID int64, seen Seen) error {
-	tag, err := s.pool.Exec(ctx, acceptTool, userID, connectionID, seen.ToolID, seen.Hash)
+func (s *Service) Accept(ctx context.Context, nsID, connectionID int64, seen Seen) error {
+	tag, err := s.pool.Exec(ctx, acceptTool, nsID, connectionID, seen.ToolID, seen.Hash)
 	if err != nil {
 		return fmt.Errorf("gateway: accept tool %d: %w", seen.ToolID, err)
 	}
@@ -96,7 +96,7 @@ func (s *Service) Accept(ctx context.Context, userID, connectionID int64, seen S
 	}
 	// Nothing changed: the tool is not theirs, or it is no longer what
 	// they saw.
-	if _, err := s.oneTool(ctx, selectTools+`WHERE `+canUse+` AND c.id = $2 AND t.id = $3`, userID, connectionID, seen.ToolID); err != nil {
+	if _, err := s.oneTool(ctx, selectTools+`WHERE `+canUse+` AND c.id = $2 AND t.id = $3`, nsID, connectionID, seen.ToolID); err != nil {
 		return err
 	}
 	return errStale

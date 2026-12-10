@@ -111,7 +111,7 @@ func closeAll(sessions map[int64]*upstream) {
 }
 
 // connect returns the session to a connection's server, opening it when
-// there is none. Callers have already checked that the user may use the
+// there is none. Callers have already checked that the namespace owns the
 // connection.
 func (s *Service) connect(ctx context.Context, connectionID int64) (connector, error) {
 	s.mu.Lock()
@@ -200,7 +200,9 @@ func (s *Service) closeIdle() {
 
 // dialTarget is what opening a session needs.
 type dialTarget struct {
-	id, userID    int64
+	id, nsID int64
+	// owner is the person a personal namespace belongs to, or zero.
+	owner         int64
 	kind          string
 	address       string
 	credential    Credential
@@ -208,19 +210,19 @@ type dialTarget struct {
 }
 
 // target reads what a session to a connection needs, and opens its
-// credential. It trusts connectionID: callers have checked the user.
+// credential. It trusts connectionID: callers have checked the namespace.
 func (s *Service) target(ctx context.Context, connectionID int64) (dialTarget, error) {
 	t := dialTarget{id: connectionID}
 	var sealed []byte
 	var keyID string
-	err := s.pool.QueryRow(ctx, `SELECT user_id, kind, address, relay_name, relay_server, auth_kind, auth_header, credential, key_id
-		FROM toolrack.connections WHERE id = $1`, connectionID).
-		Scan(&t.userID, &t.kind, &t.address, &t.relay, &t.server, &t.credential.Kind, &t.credential.Header, &sealed, &keyID)
+	err := s.pool.QueryRow(ctx, `SELECT c.namespace_id, COALESCE(ns.user_id, 0), c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header, c.credential, c.key_id
+		FROM toolrack.connections c JOIN toolrack.namespaces ns ON ns.id = c.namespace_id WHERE c.id = $1`, connectionID).
+		Scan(&t.nsID, &t.owner, &t.kind, &t.address, &t.relay, &t.server, &t.credential.Kind, &t.credential.Header, &sealed, &keyID)
 	if err != nil {
 		return t, fmt.Errorf("gateway: read connection %d: %w", connectionID, err)
 	}
 	if sealed != nil {
-		if t.credential.Value, err = s.box.Open(sealed, keyID, binding(t.userID, t.id)); err != nil {
+		if t.credential.Value, err = s.box.Open(sealed, keyID, binding(t.nsID, t.id)); err != nil {
 			return t, fmt.Errorf("%w: %w", errCredential, err)
 		}
 	}
@@ -236,7 +238,7 @@ func (s *Service) dialConnection(ctx context.Context, connectionID int64) (conne
 	if t.kind == KindRelay {
 		// Nothing is opened: the relay's connection is already there, or it
 		// is not, which each use finds out.
-		return &relayed{s: s, userID: t.userID, relay: t.relay, server: t.server}, nil
+		return &relayed{s: s, userID: t.owner, relay: t.relay, server: t.server}, nil
 	}
 	conn, err := s.dialRemote(ctx, t)
 	return conn, fromUpstream(err)

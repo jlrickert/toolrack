@@ -183,7 +183,8 @@ func (s *Service) follow(a *attached) {
 
 		ctx, cancel := context.WithTimeout(s.ctx, owedTimeout)
 		rows, err := s.pool.Query(ctx, `SELECT c.id, c.relay_server FROM toolrack.connections c
-			WHERE c.user_id = $1 AND c.kind = $2 AND c.relay_name = $3`, a.userID, KindRelay, a.name)
+			JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
+			WHERE ns.user_id = $1 AND c.kind = $2 AND c.relay_name = $3`, a.userID, KindRelay, a.name)
 		if err == nil {
 			var id int64
 			var server string
@@ -228,7 +229,7 @@ func (s *Service) Online(c Connection) bool {
 	if c.Kind != KindRelay {
 		return true
 	}
-	_, ok := s.relayLink(c.UserID, c.RelayName, c.RelayServer)
+	_, ok := s.relayLink(c.Owner, c.RelayName, c.RelayServer)
 	return ok
 }
 
@@ -270,7 +271,8 @@ func (s *Service) Relays(ctx context.Context, userID int64) ([]RelayInfo, error)
 	type key struct{ relay, server string }
 	added := map[key]RelayOffer{}
 	rows, err := s.pool.Query(ctx, `SELECT c.id, c.name, c.relay_name, c.relay_server FROM toolrack.connections c
-		WHERE `+canUse+` AND c.kind = $2`, userID, KindRelay)
+		JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
+		WHERE ns.user_id = $1 AND c.kind = $2`, userID, KindRelay)
 	if err == nil {
 		var o RelayOffer
 		var k key
@@ -315,11 +317,17 @@ func (s *Service) AddRelayConnection(ctx context.Context, userID int64, name, re
 	if _, ok := s.relayLink(userID, relayName, server); !ok {
 		return Connection{}, UserError("That relay is not connected, or no longer offers that server.")
 	}
-	id, err := s.insertConnection(ctx, userID, newRow{name: name, kind: KindRelay, relay: relayName, server: server})
+	// A relay is a person's, so its servers go only to that person's own
+	// namespace.
+	var nsID int64
+	if err := s.pool.QueryRow(ctx, `SELECT id FROM toolrack.namespaces WHERE user_id = $1`, userID).Scan(&nsID); err != nil {
+		return Connection{}, fmt.Errorf("gateway: find the namespace of user %d: %w", userID, err)
+	}
+	id, err := s.insertConnection(ctx, nsID, newRow{name: name, kind: KindRelay, relay: relayName, server: server})
 	if err != nil {
 		return Connection{}, err
 	}
-	return s.Connection(ctx, userID, id)
+	return s.Connection(ctx, nsID, id)
 }
 
 // relayed is a session to a server behind a relay. It holds no link: it

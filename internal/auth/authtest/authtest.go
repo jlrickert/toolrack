@@ -33,6 +33,10 @@ func New(t *testing.T) *Env {
 	t.Helper()
 	pool := testutil.NewPool(t)
 	require.NoError(t, migrations.Up(t.Context(), pool, migrations.Core()))
+	// A namespace's id never equals a user's here, so a test that passes one
+	// for the other fails instead of working by chance.
+	_, err := pool.Exec(t.Context(), `ALTER TABLE toolrack.namespaces ALTER COLUMN id RESTART WITH 1000`)
+	require.NoError(t, err)
 	clk := clock.NewTestClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	svc, err := auth.New(pool, auth.Options{Clock: clk, Hash: FastHash})
 	require.NoError(t, err)

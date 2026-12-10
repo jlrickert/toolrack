@@ -57,17 +57,17 @@ func New(t testing.TB, env *authtest.Env, opts gateway.Options) *gateway.Service
 	return svc
 }
 
-// Connect adds a connection to upstream for a user, with the token the
+// Connect adds a connection to upstream for a namespace, with the token the
 // server requires if it requires one, and lists its tools.
-func Connect(t testing.TB, svc *gateway.Service, userID int64, name string, upstream *mcptest.Server) gateway.Connection {
+func Connect(t testing.TB, svc *gateway.Service, nsID int64, name string, upstream *mcptest.Server) gateway.Connection {
 	t.Helper()
 	n := gateway.NewConnection{Name: name, Address: upstream.URL}
 	if token := upstream.Token(); token != "" {
 		n.Credential = gateway.Credential{Kind: gateway.AuthBearer, Value: token}
 	}
-	c, err := svc.CreateConnection(t.Context(), userID, n)
+	c, err := svc.CreateConnection(t.Context(), nsID, n)
 	require.NoError(t, err)
-	_, err = svc.Refresh(t.Context(), userID, c.ID)
+	_, err = svc.Refresh(t.Context(), nsID, c.ID)
 	require.NoError(t, err)
 	return c
 }
@@ -75,7 +75,7 @@ func Connect(t testing.TB, svc *gateway.Service, userID int64, name string, upst
 // Tool returns the tool of a connection with the given name, as it is now.
 func Tool(t testing.TB, svc *gateway.Service, c gateway.Connection, name string) gateway.Tool {
 	t.Helper()
-	tools, _, err := svc.Tools(t.Context(), c.UserID, c.ID, gateway.ToolFilter{})
+	tools, _, err := svc.Tools(t.Context(), c.NamespaceID, c.ID, gateway.ToolFilter{})
 	require.NoError(t, err)
 	for _, tool := range tools {
 		if tool.Name == name {
@@ -95,7 +95,7 @@ func SetMode(t testing.TB, svc *gateway.Service, c gateway.Connection, mode stri
 		tool := Tool(t, svc, c, name)
 		changes = append(changes, gateway.ModeChange{Seen: gateway.Seen{ToolID: tool.ID, Hash: tool.Hash}, Mode: mode})
 	}
-	changed, stale, err := svc.SetModes(t.Context(), c.UserID, c.ID, changes)
+	changed, stale, err := svc.SetModes(t.Context(), c.NamespaceID, c.ID, changes)
 	require.NoError(t, err)
 	require.Equal(t, len(names), changed)
 	require.Zero(t, stale)

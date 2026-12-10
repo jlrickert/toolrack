@@ -210,8 +210,8 @@ const (
 // When the server or the stored credential is what failed, the connection
 // is marked and the error is in words for its owner. Any other failure is
 // toolrackd's own and is returned as it is.
-func (s *Service) Refresh(ctx context.Context, userID, connectionID int64) (Refreshed, error) {
-	if _, err := s.Connection(ctx, userID, connectionID); err != nil {
+func (s *Service) Refresh(ctx context.Context, nsID, connectionID int64) (Refreshed, error) {
+	if _, err := s.Connection(ctx, nsID, connectionID); err != nil {
 		return Refreshed{}, err
 	}
 	r, err := s.list(ctx, connectionID, true)
@@ -336,7 +336,7 @@ var upsertTool = `INSERT INTO toolrack.tools AS t (connection_id, name, title, d
 	RETURNING (xmax = 0), hash <> accepted_hash`
 
 // store writes a listing into the catalog. It trusts connectionID: callers
-// have checked the user.
+// have checked the namespace.
 //
 //   - A tool not seen before is added hidden, its definition accepted as it
 //     is: its owner reads it when they turn it on.
@@ -454,7 +454,7 @@ type ToolFilter struct {
 }
 
 // Tools lists one connection's tools by name, and how many match in all.
-func (s *Service) Tools(ctx context.Context, userID, connectionID int64, f ToolFilter) ([]Tool, int, error) {
+func (s *Service) Tools(ctx context.Context, nsID, connectionID int64, f ToolFilter) ([]Tool, int, error) {
 	// $3 is the pattern to match, or empty for none.
 	where := `WHERE ` + canUse + ` AND c.id = $2
 		AND ($3 = '' OR t.name ILIKE $3 OR t.title ILIKE $3 OR t.description ILIKE $3)`
@@ -470,7 +470,7 @@ func (s *Service) Tools(ctx context.Context, userID, connectionID int64, f ToolF
 	}
 
 	var total int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*)`+fromTools+where, userID, connectionID, pattern).Scan(&total); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT count(*)`+fromTools+where, nsID, connectionID, pattern).Scan(&total); err != nil {
 		return fail(err)
 	}
 	limit := f.Limit
@@ -479,7 +479,7 @@ func (s *Service) Tools(ctx context.Context, userID, connectionID int64, f ToolF
 	}
 	// Tools waiting to be accepted come first: they need their owner.
 	rows, err := s.pool.Query(ctx, selectTools+where+` ORDER BY (`+sqlChanged+`) DESC, t.name LIMIT $4 OFFSET $5`,
-		userID, connectionID, pattern, limit, max(f.Offset, 0))
+		nsID, connectionID, pattern, limit, max(f.Offset, 0))
 	if err != nil {
 		return fail(err)
 	}
@@ -490,9 +490,9 @@ func (s *Service) Tools(ctx context.Context, userID, connectionID int64, f ToolF
 	return out, total, nil
 }
 
-// OfferedTools lists every tool an agent acting for the user sees.
-func (s *Service) OfferedTools(ctx context.Context, userID int64) ([]Tool, error) {
-	rows, err := s.pool.Query(ctx, selectTools+`WHERE `+canUse+` AND `+sqlOffered+` ORDER BY c.name, t.name`, userID)
+// OfferedTools lists every tool an agent served the namespace sees.
+func (s *Service) OfferedTools(ctx context.Context, nsID int64) ([]Tool, error) {
+	rows, err := s.pool.Query(ctx, selectTools+`WHERE `+canUse+` AND `+sqlOffered+` ORDER BY c.name, t.name`, nsID)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: list offered tools: %w", err)
 	}

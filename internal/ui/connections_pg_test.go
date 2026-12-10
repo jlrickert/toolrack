@@ -78,10 +78,10 @@ func TestConnectionsPages(t *testing.T) {
 	for _, m := range hashField.FindAllStringSubmatch(body, -1) {
 		hashes[m[1]] = m[2]
 	}
-	conns, err := svc.Connections(t.Context(), pat.ID)
+	conns, err := svc.Connections(t.Context(), pat.NamespaceID)
 	require.NoError(t, err)
 	require.Len(t, conns, 1)
-	all, _, err := svc.Tools(t.Context(), pat.ID, conns[0].ID, gateway.ToolFilter{})
+	all, _, err := svc.Tools(t.Context(), pat.NamespaceID, conns[0].ID, gateway.ToolFilter{})
 	require.NoError(t, err)
 	var form []string
 	ids := map[string]string{}
@@ -253,7 +253,7 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 	ctx := t.Context()
 	upstream := mcptest.New(t)
 
-	c := gatewaytest.Connect(t, svc, pat.ID, "notes", upstream)
+	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "notes", upstream)
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
 	page := "/connections/" + strconv.FormatInt(c.ID, 10)
 
@@ -266,7 +266,7 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 
 	// The server changes the tool that is on.
 	upstream.SetTool("echo", "Now does something else.")
-	_, err := svc.Refresh(ctx, pat.ID, c.ID)
+	_, err := svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	_, body = b.get("/")
 	require.Contains(t, body, `id="needs-you"`)
@@ -276,7 +276,7 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 
 	// The server goes away.
 	upstream.RequireToken("now-required")
-	_, err = svc.Refresh(ctx, pat.ID, c.ID)
+	_, err = svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.Error(t, err)
 	_, body = b.get("/")
 	require.Contains(t, body, "could not be reached when its tools were last listed")

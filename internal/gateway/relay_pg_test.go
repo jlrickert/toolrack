@@ -54,19 +54,19 @@ func TestRelayConnection(t *testing.T) {
 	require.Equal(t, gateway.RelayOffer{Server: "files", ConnectionID: c.ID, ConnectionName: "my-files"}, relays[0].Offers[0])
 
 	// It has no credential to set.
-	require.ErrorAs(t, svc.SetCredential(ctx, pat.ID, c.ID, gateway.Credential{Kind: gateway.AuthBearer, Value: "x"}), &userErr)
+	require.ErrorAs(t, svc.SetCredential(ctx, pat.NamespaceID, c.ID, gateway.Credential{Kind: gateway.AuthBearer, Value: "x"}), &userErr)
 
 	// Its tools are listed and start hidden, like any connection's.
-	listed, err := svc.Refresh(ctx, pat.ID, c.ID)
+	listed, err := svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.Equal(t, 1, listed.Tools)
-	_, err = svc.Call(ctx, pat.ID, gateway.Caller{}, "my-files__echo", json.RawMessage(`{}`))
+	_, err = svc.Call(ctx, pat.NamespaceID, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{}`))
 	require.ErrorIs(t, err, gateway.ErrNoSuchTool)
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
-	res, err := svc.Call(ctx, pat.ID, gateway.Caller{}, "my-files__echo", json.RawMessage(`{"a":1}`))
+	res, err := svc.Call(ctx, pat.NamespaceID, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{"a":1}`))
 	require.NoError(t, err)
 	require.Equal(t, `files: {"a":1}`, text(t, res))
-	_, err = svc.Call(ctx, sam.ID, gateway.Caller{}, "my-files__echo", json.RawMessage(`{}`))
+	_, err = svc.Call(ctx, sam.NamespaceID, gateway.Caller{UserID: sam.ID}, "my-files__echo", json.RawMessage(`{}`))
 	require.ErrorIs(t, err, gateway.ErrNoSuchTool)
 
 	// A second relay of the same name does not take the first one's place.
@@ -76,20 +76,20 @@ func TestRelayConnection(t *testing.T) {
 	// With the relay gone the tool is still listed, and a call says why it
 	// did not run. The connection is not marked as failed.
 	laptop.Detach()
-	c, err = svc.Connection(ctx, pat.ID, c.ID)
+	c, err = svc.Connection(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.False(t, svc.Online(c))
-	offered, err := svc.OfferedTools(ctx, pat.ID)
+	offered, err := svc.OfferedTools(ctx, pat.NamespaceID)
 	require.NoError(t, err)
 	require.Len(t, offered, 1)
-	res, err = svc.Call(ctx, pat.ID, gateway.Caller{}, "my-files__echo", json.RawMessage(`{}`))
+	res, err = svc.Call(ctx, pat.NamespaceID, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{}`))
 	require.NoError(t, err)
 	require.True(t, res.IsError)
 	require.Contains(t, text(t, res), "the relay there is not connected")
-	_, err = svc.Refresh(ctx, pat.ID, c.ID)
+	_, err = svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.ErrorAs(t, err, &userErr)
 	require.Contains(t, err.Error(), "relay")
-	c, err = svc.Connection(ctx, pat.ID, c.ID)
+	c, err = svc.Connection(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.False(t, c.ListFailed)
 
@@ -102,10 +102,10 @@ func TestRelayConnection(t *testing.T) {
 	t.Cleanup(handle.Detach)
 	handle.Offer([]string{"files"})
 	require.Eventually(t, func() bool {
-		c, err := svc.Connection(ctx, pat.ID, c.ID)
+		c, err := svc.Connection(ctx, pat.NamespaceID, c.ID)
 		return err == nil && c.Changed == 1
 	}, 5*time.Second, 20*time.Millisecond)
-	offered, err = svc.OfferedTools(ctx, pat.ID)
+	offered, err = svc.OfferedTools(ctx, pat.NamespaceID)
 	require.NoError(t, err)
 	require.Empty(t, offered)
 

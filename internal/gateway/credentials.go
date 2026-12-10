@@ -109,9 +109,10 @@ func (s *Service) mayCarryCredential(address string) bool {
 	return err == nil && s.guard.Listed(addr)
 }
 
-// binding names the row a sealed credential belongs to.
-func binding(userID, connectionID int64) string {
-	return fmt.Sprintf("connection:%d:user:%d", connectionID, userID)
+// binding names the row a sealed credential belongs to: the connection and
+// the namespace that owns it.
+func binding(nsID, connectionID int64) string {
+	return fmt.Sprintf("connection:%d:namespace:%d", connectionID, nsID)
 }
 
 // CanStoreCredentials reports whether the server has a key to seal a
@@ -120,8 +121,8 @@ func (s *Service) CanStoreCredentials() bool { return s.box.HasKey() }
 
 // SetCredential replaces how a connection signs in to its server. The zero
 // Credential removes the stored one.
-func (s *Service) SetCredential(ctx context.Context, userID, connectionID int64, cred Credential) error {
-	c, err := s.Connection(ctx, userID, connectionID)
+func (s *Service) SetCredential(ctx context.Context, nsID, connectionID int64, cred Credential) error {
+	c, err := s.Connection(ctx, nsID, connectionID)
 	if err != nil {
 		return err
 	}
@@ -134,13 +135,13 @@ func (s *Service) SetCredential(ctx context.Context, userID, connectionID int64,
 	var sealed []byte
 	var keyID string
 	if cred.Value != "" {
-		if sealed, keyID, err = s.box.Seal(cred.Value, binding(userID, connectionID)); err != nil {
+		if sealed, keyID, err = s.box.Seal(cred.Value, binding(nsID, connectionID)); err != nil {
 			return fmt.Errorf("gateway: seal the credential of connection %d: %w", connectionID, err)
 		}
 	}
 	tag, err := s.pool.Exec(ctx, `UPDATE toolrack.connections c
 		SET auth_kind = $3, auth_header = $4, credential = $5, key_id = $6
-		WHERE `+canUse+` AND c.id = $2`, userID, connectionID, cred.Kind, cred.Header, sealed, keyID)
+		WHERE `+canUse+` AND c.id = $2`, nsID, connectionID, cred.Kind, cred.Header, sealed, keyID)
 	if err != nil {
 		return fmt.Errorf("gateway: set the credential of connection %d: %w", connectionID, err)
 	}
@@ -170,30 +171,30 @@ func (s *Service) Reseal(ctx context.Context) (Resealed, error) {
 		return done, secretbox.ErrNoKey
 	}
 	type sealedRow struct {
-		id, userID int64
-		sealed     []byte
-		keyID      string
+		id, nsID int64
+		sealed   []byte
+		keyID    string
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, user_id, credential, key_id FROM toolrack.connections
+	rows, err := s.pool.Query(ctx, `SELECT id, namespace_id, credential, key_id FROM toolrack.connections
 		WHERE credential IS NOT NULL AND key_id <> $1 ORDER BY id`, s.box.KeyID())
 	if err != nil {
 		return done, fmt.Errorf("gateway: read sealed credentials: %w", err)
 	}
 	old, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sealedRow, error) {
 		var r sealedRow
-		return r, row.Scan(&r.id, &r.userID, &r.sealed, &r.keyID)
+		return r, row.Scan(&r.id, &r.nsID, &r.sealed, &r.keyID)
 	})
 	if err != nil {
 		return done, fmt.Errorf("gateway: read sealed credentials: %w", err)
 	}
 	for _, r := range old {
-		plain, err := s.box.Open(r.sealed, r.keyID, binding(r.userID, r.id))
+		plain, err := s.box.Open(r.sealed, r.keyID, binding(r.nsID, r.id))
 		if err != nil {
 			s.log.Warn("gateway: a stored credential did not open", "connection", r.id, "error", err)
 			done.Unreadable++
 			continue
 		}
-		sealed, keyID, err := s.box.Seal(plain, binding(r.userID, r.id))
+		sealed, keyID, err := s.box.Seal(plain, binding(r.nsID, r.id))
 		if err != nil {
 			return done, fmt.Errorf("gateway: seal the credential of connection %d: %w", r.id, err)
 		}

@@ -96,6 +96,7 @@ func TestOIDCSignInCreatesThenReusesAUser(t *testing.T) {
 	require.False(t, user.HasPassword)
 	require.False(t, user.Admin())
 	require.False(t, user.MustChangePassword)
+	require.NotZero(t, user.NamespaceID, "a provider's user has a personal namespace too")
 
 	resp, body = b.get("/account")
 	require.Equal(t, http.StatusOK, resp.code)
@@ -146,6 +147,9 @@ func TestOIDCNeverTakesOverAnExistingAccount(t *testing.T) {
 	resp, _ = b.get("/admin")
 	require.Equal(t, http.StatusForbidden, resp.code)
 
+	_, err = env.Pool.Exec(t.Context(), `INSERT INTO toolrack.namespaces (name, kind) VALUES ('team', 'shared')`)
+	require.NoError(t, err)
+
 	// Usernames the provider allows and toolrack does not are made to fit.
 	// In order: each case depends on the names the ones before it took.
 	for i, c := range []struct{ given, want string }{
@@ -153,6 +157,8 @@ func TestOIDCNeverTakesOverAnExistingAccount(t *testing.T) {
 		{"", "user"},
 		{"_", "user-2"},
 		{"ada", "ada-3"},
+		// A name a shared namespace holds is taken as well.
+		{"team", "team-2"},
 	} {
 		subject := "sub-" + strconv.Itoa(i)
 		issuer.SignInAs(oidctest.Person{Subject: subject, Username: c.given})

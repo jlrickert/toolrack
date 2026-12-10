@@ -173,14 +173,11 @@ func (s *Service) authenticateToken(ctx context.Context, plain string) (Token, U
 		u User
 	)
 	err := s.pool.QueryRow(ctx, `SELECT t.id, t.user_id, t.name, t.prefix, t.created_at, t.expires_at, t.last_used_at,
-			u.id, u.username, u.display_name, u.email, u.is_admin, u.oidc_admin,
-			u.password_hash IS NOT NULL, u.must_change_password, u.disabled_at, u.created_at
+			`+joinedUserColumns+`
 		FROM toolrack.tokens t JOIN toolrack.users u ON u.id = t.user_id
 		WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > $2)
 			AND u.disabled_at IS NULL`, digest(plain), now).
-		Scan(&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed,
-			&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.IsAdmin, &u.OIDCAdmin,
-			&u.HasPassword, &u.MustChangePassword, &u.DisabledAt, &u.CreatedAt)
+		Scan(append([]any{&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.CreatedAt, &t.ExpiresAt, &t.LastUsed}, userDest(&u)...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Token{}, User{}, ErrInvalidToken
 	}

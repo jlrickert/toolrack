@@ -144,6 +144,19 @@ func (s *Server) SetTool(name, description string) {
 		})
 }
 
+// SetImageTool adds a tool that answers with a line of text and then an
+// image, as a server that takes screenshots would.
+func (s *Server) SetImageTool(name, mimeType string, data []byte) {
+	s.mcp.AddTool(&mcp.Tool{Name: name, Description: "Returns a picture.", InputSchema: object},
+		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			s.note(req)
+			return &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.TextContent{Text: "a picture"},
+				&mcp.ImageContent{MIMEType: mimeType, Data: data},
+			}}, nil
+		})
+}
+
 // RemoveTool stops offering a tool.
 func (s *Server) RemoveTool(name string) { s.mcp.RemoveTools(name) }
 

@@ -208,13 +208,13 @@ func TestRelayEndpointServesARelay(t *testing.T) {
 	require.NoError(t, err)
 	// A definition that is not a tool is left out, and a field this build
 	// does not know does no harm.
-	listed, err := fx.svc.Refresh(ctx, pat.ID, c.ID)
+	listed, err := fx.svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.Equal(t, 1, listed.Tools)
 	gatewaytest.SetMode(t, fx.svc, c, gateway.ModeDirect, "echo")
 
 	call := func() (string, bool) {
-		res, err := fx.svc.Call(ctx, pat.ID, gateway.Caller{}, "files__echo", json.RawMessage(`{"a":1}`))
+		res, err := fx.svc.Call(ctx, pat.NamespaceID, gateway.Caller{UserID: pat.ID}, "files__echo", json.RawMessage(`{"a":1}`))
 		require.NoError(t, err)
 		require.Len(t, res.Content, 1)
 		return gatewaytest.Text(t, res), res.IsError

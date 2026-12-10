@@ -111,7 +111,7 @@ func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 	// Its owner adds the server and turns a tool on, as on the page.
 	c, err := gw.AddRelayConnection(ctx, pat.ID, "mine", "laptop", "local")
 	require.NoError(t, err)
-	listed, err := gw.Refresh(ctx, pat.ID, c.ID)
+	listed, err := gw.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.Equal(t, 3, listed.Tools)
 	gatewaytest.SetMode(t, gw, c, gateway.ModeDirect, "echo")

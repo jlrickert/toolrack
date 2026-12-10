@@ -14,11 +14,15 @@ import (
 	"github.com/jlrickert/toolrack/internal/netguard"
 )
 
-// Connection is a source of tools that one user owns.
+// Connection is a source of tools that one namespace owns.
 type Connection struct {
-	ID     int64
-	UserID int64
-	Name   string
+	ID          int64
+	NamespaceID int64
+	// Owner is the person whose personal namespace this is, or zero for a
+	// shared one. A relay is a person's, so a relay connection is reached
+	// through its owner.
+	Owner int64
+	Name  string
 	// Kind is KindRemote or KindRelay. A remote connection has an Address
 	// and may have a credential. A relay connection has neither: it names
 	// the relay and the server on it.
@@ -48,15 +52,17 @@ type NewConnection struct {
 	Credential Credential
 }
 
-// canUse is the one place that says which connections a user may use: the
-// ones they own. It is a condition on toolrack.connections aliased c, with
-// the user as parameter $1.
-const canUse = `c.user_id = $1`
+// canUse is the one place that says which connections belong to a
+// namespace. It is a condition on toolrack.connections aliased c, with the
+// namespace as parameter $1. Whether a person may act for that namespace
+// is the caller's to have settled.
+const canUse = `c.namespace_id = $1`
 
 // selectConnections reads connections, aliased c, with their tools counted.
-const selectConnections = `SELECT c.id, c.user_id, c.name, c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header,
+const selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c.name, c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header,
 		c.credential IS NOT NULL, c.listed_at, c.list_failed, n.tools, n.direct, n.changed
 	FROM toolrack.connections c
+	JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
 	CROSS JOIN LATERAL (SELECT
 			count(*) FILTER (WHERE ` + sqlPresent + `) AS tools,
 			count(*) FILTER (WHERE ` + sqlOffered + `) AS direct,
@@ -65,14 +71,14 @@ const selectConnections = `SELECT c.id, c.user_id, c.name, c.kind, c.address, c.
 
 func scanConnection(row pgx.CollectableRow) (Connection, error) {
 	var c Connection
-	err := row.Scan(&c.ID, &c.UserID, &c.Name, &c.Kind, &c.Address, &c.RelayName, &c.RelayServer, &c.AuthKind, &c.AuthHeader,
+	err := row.Scan(&c.ID, &c.NamespaceID, &c.Owner, &c.Name, &c.Kind, &c.Address, &c.RelayName, &c.RelayServer, &c.AuthKind, &c.AuthHeader,
 		&c.HasCredential, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Changed)
 	return c, err
 }
 
-// Connections lists a user's connections by name.
-func (s *Service) Connections(ctx context.Context, userID int64) ([]Connection, error) {
-	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` ORDER BY c.name`, userID)
+// Connections lists a namespace's connections by name.
+func (s *Service) Connections(ctx context.Context, nsID int64) ([]Connection, error) {
+	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` ORDER BY c.name`, nsID)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: list connections: %w", err)
 	}
@@ -83,9 +89,9 @@ func (s *Service) Connections(ctx context.Context, userID int64) ([]Connection, 
 	return out, nil
 }
 
-// Connection returns one of a user's connections, or ErrNotFound.
-func (s *Service) Connection(ctx context.Context, userID, connectionID int64) (Connection, error) {
-	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` AND c.id = $2`, userID, connectionID)
+// Connection returns one of a namespace's connections, or ErrNotFound.
+func (s *Service) Connection(ctx context.Context, nsID, connectionID int64) (Connection, error) {
+	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` AND c.id = $2`, nsID, connectionID)
 	if err != nil {
 		return Connection{}, fmt.Errorf("gateway: read connection %d: %w", connectionID, err)
 	}
@@ -131,9 +137,9 @@ func checkAddress(address string) error {
 	return UserError("The address must be an http or https URL, such as https://mcp.example.com/mcp.")
 }
 
-// CreateConnection adds a connection for a user. It does not reach the
+// CreateConnection adds a connection to a namespace. It does not reach the
 // server; call Refresh to list its tools.
-func (s *Service) CreateConnection(ctx context.Context, userID int64, n NewConnection) (Connection, error) {
+func (s *Service) CreateConnection(ctx context.Context, nsID int64, n NewConnection) (Connection, error) {
 	n.Name = strings.TrimSpace(n.Name)
 	n.Address = strings.TrimSpace(n.Address)
 	if err := checkName(n.Name); err != nil {
@@ -146,11 +152,11 @@ func (s *Service) CreateConnection(ctx context.Context, userID int64, n NewConne
 	if err != nil {
 		return Connection{}, err
 	}
-	id, err := s.insertConnection(ctx, userID, newRow{name: n.Name, kind: KindRemote, address: n.Address, cred: cred})
+	id, err := s.insertConnection(ctx, nsID, newRow{name: n.Name, kind: KindRemote, address: n.Address, cred: cred})
 	if err != nil {
 		return Connection{}, err
 	}
-	return s.Connection(ctx, userID, id)
+	return s.Connection(ctx, nsID, id)
 }
 
 // newRow is a checked connection to store.
@@ -168,8 +174,8 @@ type newRow struct {
 const relayServerIndex = "connections_relay_server"
 
 // insertConnection stores a checked connection and its sealed credential,
-// and returns its id. It holds a user to MaxConnections.
-func (s *Service) insertConnection(ctx context.Context, userID int64, n newRow) (int64, error) {
+// and returns its id. It holds a namespace to MaxConnections.
+func (s *Service) insertConnection(ctx context.Context, nsID int64, n newRow) (int64, error) {
 	cred := n.cred
 	if cred.Kind == "" {
 		cred.Kind = AuthNone
@@ -180,12 +186,12 @@ func (s *Service) insertConnection(ctx context.Context, userID int64, n newRow) 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Serialize a user's additions, so the limit holds.
+	// Serialize a namespace's additions, so the limit holds.
 	var count int
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM toolrack.users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM toolrack.namespaces WHERE id = $1 FOR UPDATE`, nsID); err != nil {
 		return 0, fmt.Errorf("gateway: add a connection: %w", err)
 	}
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM toolrack.connections WHERE user_id = $1`, userID).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM toolrack.connections WHERE namespace_id = $1`, nsID).Scan(&count); err != nil {
 		return 0, fmt.Errorf("gateway: add a connection: %w", err)
 	}
 	if count >= MaxConnections {
@@ -193,9 +199,9 @@ func (s *Service) insertConnection(ctx context.Context, userID int64, n newRow) 
 	}
 
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (user_id, name, kind, address, relay_name, relay_server, auth_kind, auth_header)
+	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (namespace_id, name, kind, address, relay_name, relay_server, auth_kind, auth_header)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		userID, n.name, n.kind, n.address, n.relay, n.server, cred.Kind, cred.Header).Scan(&id)
+		nsID, n.name, n.kind, n.address, n.relay, n.server, cred.Kind, cred.Header).Scan(&id)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.ConstraintName == relayServerIndex {
 		return 0, UserError("You have already added that server.")
@@ -208,7 +214,7 @@ func (s *Service) insertConnection(ctx context.Context, userID int64, n newRow) 
 	}
 	if cred.Value != "" {
 		// The sealed value is bound to the row, so it needs the row's id.
-		sealed, keyID, err := s.box.Seal(cred.Value, binding(userID, id))
+		sealed, keyID, err := s.box.Seal(cred.Value, binding(nsID, id))
 		if err != nil {
 			return 0, fmt.Errorf("gateway: seal the credential of connection %d: %w", id, err)
 		}
@@ -223,8 +229,8 @@ func (s *Service) insertConnection(ctx context.Context, userID int64, n newRow) 
 }
 
 // RemoveConnection deletes a connection and its tools.
-func (s *Service) RemoveConnection(ctx context.Context, userID, connectionID int64) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM toolrack.connections c WHERE `+canUse+` AND c.id = $2`, userID, connectionID)
+func (s *Service) RemoveConnection(ctx context.Context, nsID, connectionID int64) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM toolrack.connections c WHERE `+canUse+` AND c.id = $2`, nsID, connectionID)
 	if err != nil {
 		return fmt.Errorf("gateway: remove connection %d: %w", connectionID, err)
 	}
