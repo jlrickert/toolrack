@@ -200,7 +200,12 @@ func NewPoolFrom(t *testing.T, key string, setup func(context.Context, *pgxpool.
 
 func open(t *testing.T, dsn string) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.New(t.Context(), dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("open test pool: %v", err)
+	}
+	cfg.ConnConfig.Tracer = &Trace{}
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
 	if err != nil {
 		t.Fatalf("open test pool: %v", err)
 	}

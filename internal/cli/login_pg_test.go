@@ -60,15 +60,90 @@ func accountServerAt(t *testing.T, baseURL string) (*auth.Service, auth.User, st
 	require.NoError(t, err)
 	lib := core.New(core.Options{Accounts: svc})
 	guard := authtest.Guard(t, lib, httpauth.Options{})
+	asked := &requestLog{}
 	srv := httptest.NewServer(server.New(server.Options{
-		Middleware: []func(http.Handler) http.Handler{guard.Middleware},
+		Middleware: []func(http.Handler) http.Handler{asked.note, guard.Middleware},
 		Mounts: []func(chi.Router){
 			api.Mount(api.ServerInfo{Name: "toolrack", Version: "9.9.9", Capabilities: api.Core}),
 			api.MountAccount(api.AccountOptions{Core: lib, Guard: guard, BaseURL: baseURL}),
 		},
 	}))
 	t.Cleanup(srv.Close)
+	requestLogs.Store(srv.URL, asked)
+	t.Cleanup(func() { requestLogs.Delete(srv.URL) })
 	return svc, user, srv.URL
+}
+
+// requestLog keeps what a test server was asked, so a test can say how
+// many trips to the server a command makes.
+type requestLog struct {
+	mu    sync.Mutex
+	asked []string
+}
+
+// requestLogs holds each account server's log, by the server's address.
+var requestLogs sync.Map
+
+func (l *requestLog) note(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l.mu.Lock()
+		l.asked = append(l.asked, r.Method+" "+r.URL.Path)
+		l.mu.Unlock()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// askedDuring returns what the server at url was asked while do ran, with
+// a run of the same request counted once: how often the CLI asks whether a
+// sign-in was approved depends on how long the answer takes.
+func askedDuring(t *testing.T, url string, do func()) []string {
+	t.Helper()
+	found, ok := requestLogs.Load(url)
+	require.True(t, ok, "no account server at %s", url)
+	l := found.(*requestLog)
+	l.mu.Lock()
+	l.asked = nil
+	l.mu.Unlock()
+	do()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, a := range l.asked {
+		if len(out) == 0 || out[len(out)-1] != a {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Rule: a command that works asks the server only for what it came for.
+// What the server offers is asked when something fails, to say why, and
+// never on the way to an answer the server would have given anyway.
+func TestACommandThatWorksAsksTheServerOnce(t *testing.T) {
+	svc, user, url := accountServer(t)
+	h := newHarness(t, "1.0.0")
+	require.NoError(t, h.rt.Set(cli.EnvServer, url))
+
+	// Signing in: start, then ask until it is approved. The approval's
+	// answer says who the sign-in is for, so nothing is asked after it.
+	var err error
+	asked := askedDuring(t, url, func() { _, _, err = login(t, h, svc, user, true) })
+	require.NoError(t, err)
+	require.Equal(t, []string{"POST " + api.DeviceAuthorizationPath, "POST " + api.DeviceTokenPath}, asked)
+
+	asked = askedDuring(t, url, func() { _, _, err = h.run("whoami") })
+	require.NoError(t, err)
+	require.Equal(t, []string{"GET " + api.WhoamiPath}, asked)
+
+	asked = askedDuring(t, url, func() { _, _, err = h.run("logout") })
+	require.NoError(t, err)
+	require.Equal(t, []string{"DELETE " + api.CredentialPath}, asked)
+
+	// Not signed in any more: now the CLI asks nothing of the server but
+	// what it offers, to be sure that signing in is the answer.
+	asked = askedDuring(t, url, func() { _, _, err = h.run("whoami") })
+	require.ErrorContains(t, err, "toolrack login")
+	require.Equal(t, []string{"GET " + api.ServerInfoPath}, asked)
 }
 
 var shownCode = regexp.MustCompile(`\n  ([A-Z]{4}-[A-Z]{4})\n`)

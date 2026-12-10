@@ -14,7 +14,10 @@ import (
 
 const day = 24 * time.Hour
 
-func TestCLISignInActsLikeATokenAndNeverAdministers(t *testing.T) {
+// Rule: the CLI's sign-in is kept as a hash, works under /api/, and opens
+// no page: a page is made for a browser. What it may do under /api/ is the
+// core's to say, and is proved through every door in internal/rules.
+func TestCLISignInIsKeptHashedAndOpensNoPage(t *testing.T) {
 	e := authtest.New(t)
 	root := e.User(t, "root", true)
 	secret, signIn := e.CLISignIn(t, root.ID, "laptop")
@@ -24,8 +27,8 @@ func TestCLISignInActsLikeATokenAndNeverAdministers(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, "hello root", body)
 
-	// Its owner is an administrator. It is still refused where only a
-	// browser will do, and everywhere outside /api.
+	// It is refused behind the gates a page sits behind, wherever they are
+	// put, and everywhere outside /api.
 	for _, path := range []string{"/api/admin", "/api/session-only", "/open", "/members", "/admin", "/api/../members"} {
 		code, body = withToken(t, e, secret, path)
 		require.Equal(t, http.StatusForbidden, code, path)
