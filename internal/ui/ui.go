@@ -32,8 +32,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jlrickert/cli-toolkit/clock"
 
-	"github.com/jlrickert/toolrack/internal/auth"
-	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 	"github.com/jlrickert/toolrack/internal/migrations"
 )
 
@@ -88,21 +88,20 @@ type Options struct {
 	Ready func(ctx context.Context) error
 	// Migrations reports each migration set's state. Nil means unknown.
 	Migrations func(ctx context.Context) ([]migrations.SetStatus, error)
-	// Auth holds accounts and sessions. Nil leaves out sign-in, the account
-	// pages, and the users pages; the admin pages still require an
-	// administrator in the request's context.
-	Auth *auth.Service
-	// OIDC is sign-in through a provider, and OIDCLabel the text of its
-	// button on the sign-in page. Nil leaves it out. It needs Auth.
-	OIDC      *auth.OIDC
+	// Core is what the pages show and change. Nil leaves out sign-in, the
+	// account pages, the users pages and a person's own pages; the admin
+	// pages still require an administrator in the request's context.
+	Core *core.Service
+	// Guard sets and clears the session cookie and tells a client's
+	// address. It is needed with Core.
+	Guard *httpauth.Guard
+	// OIDCLabel is the text of the provider's button on the sign-in page,
+	// when the core has a provider.
 	OIDCLabel string
 	// Logger receives render and check failures. Nil discards them.
 	Logger *slog.Logger
 	// Clock tells the time. Nil means the system clock.
 	Clock clock.Clock
-	// Gateway holds connections and tools. Nil leaves out their pages. It
-	// needs Auth.
-	Gateway *gateway.Service
 	// BaseURL is the address people reach the server at. Empty means the
 	// address each request came to.
 	BaseURL string
@@ -147,7 +146,10 @@ func parseTemplates() templates {
 }
 
 type handler struct {
-	opts    Options
+	opts Options
+	// core is what every page calls. Nil when the interface was built
+	// without accounts.
+	core    *core.Service
 	log     *slog.Logger
 	clock   clock.Clock
 	started time.Time
@@ -169,7 +171,7 @@ type handler struct {
 
 // Mount returns a function that registers the interface's routes.
 func Mount(opts Options) func(chi.Router) {
-	h := &handler{opts: opts, log: opts.Logger, clock: clock.OrDefault(opts.Clock), t: parseTemplates()}
+	h := &handler{opts: opts, core: opts.Core, log: opts.Logger, clock: clock.OrDefault(opts.Clock), t: parseTemplates()}
 	if h.log == nil {
 		h.log = slog.New(slog.DiscardHandler)
 	}
@@ -177,7 +179,7 @@ func Mount(opts Options) func(chi.Router) {
 	h.caps = slices.Sorted(slices.Values(opts.Capabilities))
 
 	h.nav = []navGroup{{Title: "Instance", Items: []navItem{{Title: "Status", URL: adminPath}}}}
-	if opts.Auth != nil {
+	if h.core != nil {
 		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Users", URL: usersPath})
 	}
 	for _, name := range opts.Extensions {
@@ -202,7 +204,7 @@ func Mount(opts Options) func(chi.Router) {
 	return func(r chi.Router) {
 		r.Get("/", h.serveHome)
 		r.Get("/static/*", static)
-		admin := r.With(auth.RequireAdmin)
+		admin := r.With(httpauth.RequireAdmin)
 		admin.Get(adminPath, h.serveAdmin)
 		admin.Get(statusPath, h.serveStatus)
 		for _, p := range opts.Pages {
@@ -211,24 +213,29 @@ func Mount(opts Options) func(chi.Router) {
 		if opts.Gallery {
 			admin.Get(GalleryPath, h.serveGallery)
 		}
-		if opts.Auth == nil {
+		if opts.Core == nil {
 			return
 		}
 		h.mountSignIn(r)
 		h.mountUsers(admin)
-		// A browser session only. An agent's access token must not reach a
-		// person's password or tokens, approve a sign-in for another token,
-		// add a connection, read or replace a credential, or decide which
-		// tools it may call.
+		// Pages are for a browser: someone who is not signed in with one is
+		// sent to sign in. What each page may do for them is the core's to
+		// say, as it is for the API.
 		r.Group(func(r chi.Router) {
-			r.Use(auth.RequireSession)
+			r.Use(httpauth.RequireSession)
 			h.mountAccount(r)
-			if opts.Gateway != nil {
+			if h.hasTools() {
 				h.mountConnections(r)
 			}
 		})
 	}
 }
+
+// hasTools reports whether the server has connections and tools.
+func (h *handler) hasTools() bool { return h.core != nil && h.core.HasGateway() }
+
+// hasProvider reports whether people can sign in through a provider.
+func (h *handler) hasProvider() bool { return h.core != nil && h.core.HasProvider() }
 
 // serveExtensionPage shows an extension's page inside the admin layout.
 func (h *handler) serveExtensionPage(p Page) http.HandlerFunc {

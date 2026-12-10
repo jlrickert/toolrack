@@ -6,14 +6,14 @@ import (
 	"strings"
 
 	"github.com/jlrickert/toolrack/internal/api"
-	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // The page at /: what toolrack is for someone who is not signed in, and
 // for someone who is, what waits for them and how to connect an agent.
 
 func (h *handler) serveHome(w http.ResponseWriter, r *http.Request) {
-	if _, ok := auth.UserFrom(r.Context()); ok && h.opts.Auth != nil {
+	if signedIn(r) && h.core != nil {
 		h.serveOverview(w, r)
 		return
 	}
@@ -37,15 +37,14 @@ type overviewData struct {
 // serveOverview shows a signed-in person what waits for them, their
 // connections, and how to connect an agent.
 func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
-	data := overviewData{HasTools: h.opts.Gateway != nil}
+	data := overviewData{HasTools: h.hasTools()}
 	if data.HasTools {
-		list, err := h.opts.Gateway.Connections(r.Context(), currentUser(r).NamespaceID)
-		if err != nil {
-			h.fail(w, "listing connections failed", err)
+		ns, err := h.core.Namespace(r.Context(), actor(r), core.Own)
+		if !h.answer(w, r, "reading the namespace failed", err) {
 			return
 		}
-		for _, c := range list {
-			row := connectionRowOf(c, h.opts.Gateway.Online(c))
+		for _, c := range ns.Connections {
+			row := connectionRowOf(c)
 			data.Connections = append(data.Connections, row)
 			switch {
 			case c.Changed == 1:

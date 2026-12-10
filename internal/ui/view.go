@@ -10,8 +10,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/jlrickert/toolrack/internal/auth"
-	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 )
 
 // What every page shares: the view a template renders from, the messages a
@@ -57,7 +57,7 @@ type view struct {
 	// Crumb is where the page sits, or nil.
 	Crumb *crumb
 	// User is who is signed in, or nil. CSRF is their session's token.
-	User *auth.User
+	User *core.Person
 	CSRF string
 	// CanSignIn is false when the interface was built without accounts.
 	CanSignIn bool
@@ -75,11 +75,18 @@ type pageView[T any] struct {
 // none is the data of a page that has none.
 type none struct{}
 
-// currentUser returns who a request is from. Every route that calls it is
-// behind a middleware that requires someone.
-func currentUser(r *http.Request) auth.User {
-	user, _ := auth.UserFrom(r.Context())
-	return user
+// actor returns who a request is from, as every call on the core wants it.
+// For a request nobody is signed in on it is the empty actor, which the
+// core refuses.
+func actor(r *http.Request) core.Actor {
+	a, _ := httpauth.ActorFrom(r.Context())
+	return a
+}
+
+// signedIn reports whether a request is from someone.
+func signedIn(r *http.Request) bool {
+	_, ok := httpauth.ActorFrom(r.Context())
+	return ok
 }
 
 // view is the part of a page that does not depend on where it is.
@@ -87,8 +94,8 @@ func (h *handler) view(r *http.Request, title string) view {
 	v := view{
 		Title:     title,
 		Version:   h.opts.Version,
-		CSRF:      auth.CSRFToken(r.Context()),
-		CanSignIn: h.opts.Auth != nil,
+		CSRF:      httpauth.CSRFToken(r.Context()),
+		CanSignIn: (h.core != nil),
 	}
 	if n, ok := notices[r.URL.Query().Get(noticeParam)]; ok {
 		if n.warn {
@@ -97,8 +104,8 @@ func (h *handler) view(r *http.Request, title string) view {
 			v.Notice = n.text
 		}
 	}
-	if user, ok := auth.UserFrom(r.Context()); ok {
-		v.User = &user
+	if a, ok := httpauth.ActorFrom(r.Context()); ok {
+		v.User = &a.Person
 	}
 	return v
 }
@@ -109,11 +116,11 @@ func (h *handler) view(r *http.Request, title string) view {
 func (h *handler) userView(r *http.Request, title, active string) view {
 	v := h.view(r, title)
 	pages := navGroup{Items: []navItem{{Title: "Overview", URL: "/"}}}
-	if h.opts.Gateway != nil {
+	if h.hasTools() {
 		pages.Items = append(pages.Items, navItem{Title: "Connections", URL: connectionsPath})
 	}
 	v.Nav = []navGroup{pages}
-	if h.opts.Auth != nil {
+	if h.core != nil {
 		v.Foot, v.FootLabel = append(v.Foot, navItem{Title: "Account", URL: accountPath}), "Your account"
 	}
 	if v.User != nil && v.User.Admin() {
@@ -303,22 +310,26 @@ var (
 	noticeModesStale        = newWarning("modes-stale", "Some tools changed while you were looking and were left as they were. Read them again.")
 )
 
-// userText returns the text of an error written for the person using
-// toolrack, or "" when err is anything else and must stay in the log.
-func userText(err error) string {
-	var ue auth.UserError
-	if errors.As(err, &ue) {
-		return ue.Error()
+// refused is what a person is told when the core says they may not do what
+// a page asked for. The pages offer nothing a signed-in person may not do,
+// so this answers a request made some other way.
+const refused = "You may not do this."
+
+// answer handles what a workflow answered when showing a page, and reports
+// whether the page can go on: false when it has already answered 404, 403
+// or 500.
+func (h *handler) answer(w http.ResponseWriter, r *http.Request, what string, err error) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, core.ErrNotFound):
+		http.NotFound(w, r)
+	case errors.Is(err, core.ErrRefused), errors.Is(err, core.ErrNotSignedIn):
+		http.Error(w, refused, http.StatusForbidden)
+	default:
+		h.fail(w, what, err)
 	}
-	var pe *auth.PasswordError
-	if errors.As(err, &pe) {
-		return pe.Error()
-	}
-	var ge gateway.UserError
-	if errors.As(err, &ge) {
-		return ge.Error()
-	}
-	return ""
+	return false
 }
 
 // fail answers a request whose cause is not for the browser.
@@ -328,7 +339,7 @@ func (h *handler) fail(w http.ResponseWriter, what string, err error) {
 }
 
 // seeOther sends the browser to a path on this server. Callers pass a path
-// they built, or one that went through auth.SafeNext.
+// they built, or one that went through core.SafeNext.
 func seeOther(w http.ResponseWriter, r *http.Request, to string) {
 	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // see above
 }
@@ -367,16 +378,17 @@ type change struct {
 // it was about is not there, or is not this person's; the page again when
 // the change was refused; and otherwise on to the next page.
 func (h *handler) settle(w http.ResponseWriter, r *http.Request, err error, c change) {
-	// Not found comes first: the auth package's is worded for a person too.
-	switch text := userText(err); {
-	case errors.Is(err, gateway.ErrNotFound), errors.Is(err, auth.ErrNotFound):
+	switch text := core.UserText(err); {
+	case errors.Is(err, core.ErrNotFound):
 		http.NotFound(w, r)
+	case errors.Is(err, core.ErrRefused), errors.Is(err, core.ErrNotSignedIn):
+		http.Error(w, refused, http.StatusForbidden)
 	case text != "":
 		c.again(text)
 	case err != nil:
 		h.fail(w, "failed: "+c.what, err)
 	default:
-		h.log.Info(c.what, append([]any{"by", currentUser(r).Username}, c.attrs...)...)
+		h.log.Info(c.what, append([]any{"by", actor(r).Person.Username}, c.attrs...)...)
 		redirectNotice(w, r, c.to, c.notice)
 	}
 }

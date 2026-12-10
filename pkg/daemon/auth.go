@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 )
 
 // User is the person a request comes from.
@@ -28,11 +28,12 @@ type User struct {
 // UserFrom returns the signed-in user for a request's context. It is false
 // for a request nobody is signed in on.
 func UserFrom(ctx context.Context) (User, bool) {
-	u, ok := auth.UserFrom(ctx)
+	a, ok := httpauth.ActorFrom(ctx)
 	if !ok {
 		return User{}, false
 	}
-	return User{ID: u.ID, Username: u.Username, Name: u.Name(), Admin: u.Admin(), ByCredential: auth.ByCredential(ctx)}, true
+	u := a.Person
+	return User{ID: u.ID, Username: u.Username, Name: u.Name(), Admin: u.Admin(), ByCredential: a.ByCredential()}, true
 }
 
 // Auth guards an extension's own routes. toolrackd passes one to Init in Env.
@@ -55,12 +56,12 @@ type Auth struct{}
 // RequireUser lets a request through only when someone is signed in: with a
 // browser, or under /api/ with an access token. A browser that is not is
 // sent to the sign-in page; another client gets 401.
-func (*Auth) RequireUser(next http.Handler) http.Handler { return auth.RequireUser(next) }
+func (*Auth) RequireUser(next http.Handler) http.Handler { return httpauth.RequireUser(next) }
 
 // RequireSession lets a request through only for a person signed in with a
 // browser. An access token is refused.
-func (*Auth) RequireSession(next http.Handler) http.Handler { return auth.RequireSession(next) }
+func (*Auth) RequireSession(next http.Handler) http.Handler { return httpauth.RequireSession(next) }
 
 // RequireAdmin lets a request through only for an administrator signed in
 // with a browser. An access token never administers, whoever owns it.
-func (*Auth) RequireAdmin(next http.Handler) http.Handler { return auth.RequireAdmin(next) }
+func (*Auth) RequireAdmin(next http.Handler) http.Handler { return httpauth.RequireAdmin(next) }

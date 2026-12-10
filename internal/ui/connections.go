@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -10,8 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/jlrickert/toolrack/internal/auth"
-	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // The pages where a person keeps their connections and says which tools
@@ -23,8 +21,6 @@ const connectionsPath = "/connections"
 const (
 	// toolsPerPage is how many tools one page of a connection shows.
 	toolsPerPage = 50
-	// changedShown is how many changed tools a connection's page lays out.
-	changedShown = 20
 	// descriptionShown is how much of a tool's description the list shows.
 	descriptionShown = 240
 )
@@ -56,7 +52,7 @@ func connectionURL(id int64) string {
 
 // connectionRow is a connection as the pages show it.
 type connectionRow struct {
-	gateway.Connection
+	core.Connection
 	URL string
 	// State is "ready", "unreachable", "relay offline", or "not listed yet".
 	State, StateClass string
@@ -70,12 +66,13 @@ type connectionRow struct {
 	RemoveText string
 }
 
-// connectionRowOf describes a connection. online says whether it can be
-// used right now, which only a relay connection can fail.
-func connectionRowOf(c gateway.Connection, online bool) connectionRow {
+// connectionRowOf describes a connection and whether it can be used right
+// now, which only a relay connection can fail.
+func connectionRowOf(state core.ConnectionState) connectionRow {
+	c, online := state.Connection, state.Online
 	row := connectionRow{
 		Connection: c, URL: connectionURL(c.ID), State: "not listed yet", Listed: "never", Credential: "none",
-		Relayed:    c.Kind == gateway.KindRelay,
+		Relayed:    c.Kind == core.KindRelay,
 		RemoveText: "Its tools disappear from your agents at once, and its credential is deleted. This cannot be undone.",
 	}
 	if row.Relayed {
@@ -93,9 +90,9 @@ func connectionRowOf(c gateway.Connection, online bool) connectionRow {
 		row.Offline, row.State, row.StateClass = true, "relay offline", ""
 	}
 	switch c.AuthKind {
-	case gateway.AuthBearer:
+	case core.AuthBearer:
 		row.Credential = "a bearer token"
-	case gateway.AuthHeader:
+	case core.AuthHeader:
 		row.Credential = "the header " + c.AuthHeader
 	}
 	return row
@@ -104,15 +101,15 @@ func connectionRowOf(c gateway.Connection, online bool) connectionRow {
 // credentialField is the select that says how a credential is sent.
 func credentialField(kind, hint string) selectField {
 	if kind == "" {
-		kind = gateway.AuthNone
+		kind = core.AuthNone
 	}
 	return selectField{Name: "auth", Label: "Credential", Hint: hint, Options: options(kind,
-		gateway.AuthNone, "None", gateway.AuthBearer, "A bearer token", gateway.AuthHeader, "A value in a header")}
+		core.AuthNone, "None", core.AuthBearer, "A bearer token", core.AuthHeader, "A value in a header")}
 }
 
 // credentialOf reads a credential from a posted form.
-func credentialOf(r *http.Request) gateway.Credential {
-	return gateway.Credential{
+func credentialOf(r *http.Request) core.Credential {
+	return core.Credential{
 		Kind:   r.PostFormValue("auth"),
 		Header: strings.TrimSpace(r.PostFormValue("header")),
 		Value:  r.PostFormValue("credential"),
@@ -151,21 +148,15 @@ type connectionsData struct {
 }
 
 func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, form connectionForm, problem string) {
-	list, err := h.opts.Gateway.Connections(r.Context(), currentUser(r).NamespaceID)
-	if err != nil {
-		h.fail(w, "listing connections failed", err)
+	ns, err := h.core.Namespace(r.Context(), actor(r), core.Own)
+	if !h.answer(w, r, "reading the namespace failed", err) {
 		return
 	}
-	relays, err := h.opts.Gateway.Relays(r.Context(), currentUser(r).ID)
-	if err != nil {
-		h.fail(w, "listing relays failed", err)
-		return
+	data := connectionsData{Form: form, CanStore: ns.CanStoreCredentials}
+	for _, c := range ns.Connections {
+		data.Connections = append(data.Connections, connectionRowOf(c))
 	}
-	data := connectionsData{Form: form, CanStore: h.opts.Gateway.CanStoreCredentials()}
-	for _, c := range list {
-		data.Connections = append(data.Connections, connectionRowOf(c, h.opts.Gateway.Online(c)))
-	}
-	for _, info := range relays {
+	for _, info := range ns.Relays {
 		row := relayRow{Name: info.Name, Since: info.Since.UTC().Format(timeLayout)}
 		for _, o := range info.Offers {
 			offer := offerRow{Relay: info.Name, Server: o.Server, ConnectionName: o.ConnectionName, FieldID: "add-" + info.Name + "-" + o.Server}
@@ -191,7 +182,6 @@ func (h *handler) serveConnections(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	user := currentUser(r)
 	credential := credentialOf(r)
 	form := connectionForm{
 		Name:    strings.TrimSpace(r.PostFormValue("name")),
@@ -199,31 +189,25 @@ func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 		Header:  credential.Header,
 		Auth:    credentialField(credential.Kind, authHint),
 	}
-	c, err := h.opts.Gateway.CreateConnection(r.Context(), user.NamespaceID, gateway.NewConnection{
+	added, err := h.core.AddConnection(r.Context(), actor(r), core.Own, core.NewConnection{
 		Name: form.Name, Address: form.Address, Credential: credential,
 	})
-	h.added(w, r, c, err, form)
+	h.added(w, r, added, err, form)
 }
 
 // postRelayConnection adds a connection to a server one of the person's
-// relays offers. Like every change here it needs a browser session: a relay
-// offers, and only its owner adds.
+// relays offers: a relay offers, and only its person adds.
 func (h *handler) postRelayConnection(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	c, err := h.opts.Gateway.AddRelayConnection(r.Context(), currentUser(r).ID,
+	added, err := h.core.AddRelayConnection(r.Context(), actor(r),
 		strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("relay"), r.PostFormValue("server"))
-	h.added(w, r, c, err, connectionForm{Auth: credentialField("", authHint)})
+	h.added(w, r, added, err, connectionForm{Auth: credentialField("", authHint)})
 }
 
 func (h *handler) postRelayDisconnect(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	name := r.PostFormValue("relay")
-	err := h.opts.Gateway.DisconnectRelay(currentUser(r).ID, name)
-	if errors.Is(err, gateway.ErrNotFound) {
-		// It left by itself meanwhile, which is what was asked for.
-		err = nil
-	}
-	h.settle(w, r, err, change{
+	h.settle(w, r, h.core.DisconnectRelay(r.Context(), actor(r), name), change{
 		what:  "relay disconnected",
 		attrs: []any{"relay", name},
 		again: func(problem string) {
@@ -235,26 +219,23 @@ func (h *handler) postRelayDisconnect(w http.ResponseWriter, r *http.Request) {
 
 // added answers a posted new connection: on to its page with its tools
 // listed, or the connections page again with what was wrong.
-func (h *handler) added(w http.ResponseWriter, r *http.Request, c gateway.Connection, err error, form connectionForm) {
-	user := currentUser(r)
-	added := change{
+func (h *handler) added(w http.ResponseWriter, r *http.Request, added core.Added, err error, form connectionForm) {
+	c := added.Connection
+	answer := change{
 		what:  "connection added",
 		attrs: []any{"connection", c.ID},
 		again: func(problem string) { h.renderConnections(w, r, form, problem) },
 		to:    connectionURL(c.ID), notice: noticeConnectionAdded,
 	}
-	if err == nil {
-		// List its tools right away. When that fails the connection stays,
-		// and its page says what went wrong.
-		if _, err = h.opts.Gateway.Refresh(r.Context(), user.NamespaceID, c.ID); err != nil {
-			h.log.Info(added.what, "by", user.Username, "connection", c.ID)
-			added.what = "listing a new connection's tools"
-			added.again = func(problem string) {
-				h.renderConnection(w, r, c.ID, "The connection was added, but its tools could not be listed. "+problem)
-			}
+	if err == nil && added.ListErr != nil {
+		// The connection stays, and its page says what went wrong.
+		err = added.ListErr
+		answer.what = "listing a new connection's tools"
+		answer.again = func(problem string) {
+			h.renderConnection(w, r, c.ID, "The connection was added, but its tools could not be listed. "+problem)
 		}
 	}
-	h.settle(w, r, err, added)
+	h.settle(w, r, err, answer)
 }
 
 // toolRow is a tool as a connection's page lists it.
@@ -273,14 +254,14 @@ type toolRow struct {
 	Unusable string
 }
 
-func toolRowOf(t gateway.Tool) toolRow {
+func toolRowOf(t core.Tool) toolRow {
 	id := strconv.FormatInt(t.ID, 10)
 	return toolRow{
 		ID: t.ID, Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
 		Hash: t.Hash, Changed: t.Changed() && !t.Missing(), Missing: t.Missing(), Unusable: t.Unusable(),
 		Mode: selectField{
 			ID: modeField + id, Name: modeField + id, Label: "Mode of " + t.Name, LabelHidden: true,
-			Options: options(t.Mode, gateway.ModeHidden, "hidden", gateway.ModeDirect, "direct"),
+			Options: options(t.Mode, core.ModeHidden, "hidden", core.ModeDirect, "direct"),
 		},
 	}
 }
@@ -316,21 +297,12 @@ type connectionData struct {
 	Return string
 }
 
-var toolStates = []string{gateway.StateDirect, gateway.StateHidden, gateway.StateChanged, gateway.StateMissing}
+var toolStates = []string{core.StateDirect, core.StateHidden, core.StateChanged, core.StateMissing}
 
-// renderConnection shows one connection. A connection that is not the
-// signed-in person's does not exist for them.
+// renderConnection shows one connection. A connection that is not in the
+// person's namespace does not exist for them.
 func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id int64, problem string) {
-	ctx, nsID := r.Context(), currentUser(r).NamespaceID
-	c, err := h.opts.Gateway.Connection(ctx, nsID, id)
-	if errors.Is(err, gateway.ErrNotFound) {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		h.fail(w, "reading a connection failed", err)
-		return
-	}
+	ctx := r.Context()
 	q := r.URL.Query()
 	query, state := strings.TrimSpace(q.Get("q")), ""
 	for _, s := range toolStates {
@@ -338,38 +310,37 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 			state = s
 		}
 	}
-	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]gateway.Tool, int, error) {
-		return h.opts.Gateway.Tools(ctx, nsID, id, gateway.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+	// One call per page tried: the connection comes with its tools.
+	var view core.ConnectionView
+	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
+		var err error
+		view, err = h.core.Connection(ctx, actor(r), core.Own, id, core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+		return view.Tools, view.Total, err
 	})
-	if err != nil {
-		h.fail(w, "listing tools failed", err)
+	if !h.answer(w, r, "reading a connection failed", err) {
 		return
 	}
-	changed, _, err := h.opts.Gateway.Tools(ctx, nsID, id, gateway.ToolFilter{State: gateway.StateChanged, Limit: changedShown})
-	if err != nil {
-		h.fail(w, "listing changed tools failed", err)
-		return
-	}
+	c := view.Connection.Connection
 
-	row := connectionRowOf(c, h.opts.Gateway.Online(c))
+	row := connectionRowOf(view.Connection)
 	filter := url.Values{"q": {query}, "state": {state}}
 	data := connectionData{
 		C: row,
 		Filter: filterForm{
 			Action: row.URL, Label: "Name or description", Query: query, Filtered: query != "" || state != "",
 			Select: selectField{Name: "state", Label: "Show", Options: options(state,
-				"", "All", gateway.StateDirect, "Direct", gateway.StateHidden, "Hidden",
-				gateway.StateChanged, "Changed", gateway.StateMissing, "Gone from the server")},
+				"", "All", core.StateDirect, "Direct", core.StateHidden, "Hidden",
+				core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
 		},
 		Pager:    newPager(row.URL, filter, page, toolsPerPage, total),
-		CanStore: h.opts.Gateway.CanStoreCredentials(),
+		CanStore: view.CanStoreCredentials,
 		Auth:     credentialField(c.AuthKind, ""),
 		Return:   pageURL(row.URL, filter, page),
 	}
 	for _, t := range tools {
 		data.Tools = append(data.Tools, toolRowOf(t))
 	}
-	for _, t := range changed {
+	for _, t := range view.Changed {
 		data.Changed = append(data.Changed, changedTool{
 			ID: t.ID, Name: t.Name, Hash: t.Hash,
 			AcceptURL: row.URL + "/tools/" + strconv.FormatInt(t.ID, 10) + "/accept",
@@ -394,8 +365,8 @@ func (h *handler) serveConnection(w http.ResponseWriter, r *http.Request) {
 
 // changeConnection runs one change to the connection in the address and
 // answers: on with a notice, the connection's page again with what was
-// wrong, or 404 for a connection that is not the signed-in person's.
-func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what, to string, n notice, apply func(nsID, id int64) error) {
+// wrong, or 404 for a connection that is not in the person's namespace.
+func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what, to string, n notice, apply func(id int64) error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	id, ok := pathID(r, "id")
 	if !ok {
@@ -405,7 +376,7 @@ func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what,
 	if to == "" {
 		to = connectionURL(id)
 	}
-	h.settle(w, r, apply(currentUser(r).NamespaceID, id), change{
+	h.settle(w, r, apply(id), change{
 		what:  what,
 		attrs: []any{"connection", id},
 		again: func(problem string) { h.renderConnection(w, r, id, problem) },
@@ -414,46 +385,49 @@ func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what,
 }
 
 func (h *handler) postConnectionRefresh(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "connection refreshed", "", noticeRefreshed, func(nsID, id int64) error {
-		_, err := h.opts.Gateway.Refresh(r.Context(), nsID, id)
+	h.changeConnection(w, r, "connection refreshed", "", noticeRefreshed, func(id int64) error {
+		_, err := h.core.RefreshConnection(r.Context(), actor(r), core.Own, id)
 		return err
 	})
 }
 
 func (h *handler) postConnectionCredential(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "connection credential replaced", "", noticeCredentialSaved, func(nsID, id int64) error {
-		return h.opts.Gateway.SetCredential(r.Context(), nsID, id, credentialOf(r))
+	h.changeConnection(w, r, "connection credential replaced", "", noticeCredentialSaved, func(id int64) error {
+		return h.core.SetCredential(r.Context(), actor(r), core.Own, id, credentialOf(r))
 	})
 }
 
 func (h *handler) postConnectionRemove(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "connection removed", connectionsPath, noticeConnectionRemoved, func(nsID, id int64) error {
-		return h.opts.Gateway.RemoveConnection(r.Context(), nsID, id)
+	h.changeConnection(w, r, "connection removed", connectionsPath, noticeConnectionRemoved, func(id int64) error {
+		return h.core.RemoveConnection(r.Context(), actor(r), core.Own, id)
 	})
 }
 
 func (h *handler) postToolAccept(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "tool definition accepted", "", noticeToolAccepted, func(nsID, id int64) error {
+	h.changeConnection(w, r, "tool definition accepted", "", noticeToolAccepted, func(id int64) error {
 		toolID, ok := pathID(r, "tool")
 		if !ok {
-			return gateway.ErrNotFound
+			return core.ErrNotFound
 		}
-		return h.opts.Gateway.Accept(r.Context(), nsID, id, gateway.Seen{ToolID: toolID, Hash: r.PostFormValue("hash")})
+		_, err := h.core.ChangeTools(r.Context(), actor(r), core.Own, id, core.ToolChanges{
+			Accept: []core.Seen{{ToolID: toolID, Hash: r.PostFormValue("hash")}},
+		})
+		return err
 	})
 }
 
 // modeChanges reads the modes form: the mode of every tool on the page that
 // was posted, each with the hash of the definition its owner was shown.
-func modeChanges(form url.Values) []gateway.ModeChange {
-	var changes []gateway.ModeChange
+func modeChanges(form url.Values) []core.ModeChange {
+	var changes []core.ModeChange
 	for name, values := range form {
 		id, isMode := strings.CutPrefix(name, modeField)
 		toolID, err := strconv.ParseInt(id, 10, 64)
 		if !isMode || err != nil || len(values) != 1 {
 			continue
 		}
-		changes = append(changes, gateway.ModeChange{
-			Seen: gateway.Seen{ToolID: toolID, Hash: form.Get(hashField + id)},
+		changes = append(changes, core.ModeChange{
+			Seen: core.Seen{ToolID: toolID, Hash: form.Get(hashField + id)},
 			Mode: values[0],
 		})
 	}
@@ -469,17 +443,17 @@ func (h *handler) postConnectionModes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	changed, stale, err := h.opts.Gateway.SetModes(r.Context(), currentUser(r).NamespaceID, id, modeChanges(r.PostForm))
+	done, err := h.core.ChangeTools(r.Context(), actor(r), core.Own, id, core.ToolChanges{Modes: modeChanges(r.PostForm)})
 	c := change{
 		what:  "tool modes saved",
-		attrs: []any{"connection", id, "changed", changed, "stale", stale},
+		attrs: []any{"connection", id, "changed", done.Changed, "stale", done.Stale},
 		again: func(problem string) { h.renderConnection(w, r, id, problem) },
 		to:    connectionURL(id), notice: noticeModesSaved,
 	}
 	if next := r.PostForm.Get("return"); strings.HasPrefix(next, c.to+"?") {
-		c.to = auth.SafeNext(next)
+		c.to = core.SafeNext(next)
 	}
-	if stale > 0 {
+	if done.Stale > 0 {
 		c.notice = noticeModesStale
 	}
 	h.settle(w, r, err, c)

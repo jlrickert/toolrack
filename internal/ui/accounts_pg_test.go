@@ -16,6 +16,7 @@ import (
 
 	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 )
 
 func TestSignInAndOut(t *testing.T) {
@@ -326,7 +327,7 @@ func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			refused := rec.Code == http.StatusForbidden && strings.Contains(rec.Body.String(), "cannot be used here")
-			if strings.HasPrefix(route, auth.TokenPathPrefix) {
+			if strings.HasPrefix(route, httpauth.TokenPathPrefix) {
 				require.False(t, refused, "%s %s", method, route)
 			} else {
 				require.True(t, refused, "%s %s answered %d", method, route, rec.Code)

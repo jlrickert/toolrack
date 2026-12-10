@@ -14,8 +14,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/jlrickert/toolrack/internal/auth"
-	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 	"github.com/jlrickert/toolrack/internal/relay"
 )
 
@@ -31,19 +31,13 @@ const CapRelay = "relay"
 // at a time. One more is answered as overloaded without being sent.
 const maxRelayRequests = 64
 
-// SignInChecker says whether a CLI sign-in still works. Asking counts as a
-// use of it, so a relay that stays connected stays signed in.
-type SignInChecker interface {
-	TouchCLISession(ctx context.Context, id int64) (bool, error)
-}
-
 // RelayOptions configures the relay endpoint.
 type RelayOptions struct {
-	Gateway *gateway.Service
-	// SignIns is asked on every ping whether the relay's sign-in still
-	// works.
-	SignIns SignInChecker
-	Logger  *slog.Logger
+	// Core attaches the relay, and is asked on every ping whether the
+	// relay's sign-in still works. Asking counts as a use of it, so a
+	// relay that stays connected stays signed in.
+	Core   *core.Service
+	Logger *slog.Logger
 	// PingEvery is how often a relay is pinged. Zero means relay.PingEvery.
 	PingEvery time.Duration
 }
@@ -56,7 +50,7 @@ type RelayOptions struct {
 // offers servers and answers for them. It adds no connection and changes no
 // mode: a signed-in person does that.
 func MountRelay(opts RelayOptions) func(chi.Router) {
-	e := &relayEndpoint{gateway: opts.Gateway, signIns: opts.SignIns, log: opts.Logger, pingEvery: opts.PingEvery}
+	e := &relayEndpoint{core: opts.Core, log: opts.Logger, pingEvery: opts.PingEvery}
 	if e.log == nil {
 		e.log = slog.New(slog.DiscardHandler)
 	}
@@ -64,21 +58,19 @@ func MountRelay(opts RelayOptions) func(chi.Router) {
 		e.pingEvery = relay.PingEvery
 	}
 	return func(r chi.Router) {
-		r.With(auth.RequireUserNoRedirect).Get(RelayPath, e.serve)
+		r.With(httpauth.RequireUserNoRedirect).Get(RelayPath, e.serve)
 	}
 }
 
 type relayEndpoint struct {
-	gateway   *gateway.Service
-	signIns   SignInChecker
+	core      *core.Service
 	log       *slog.Logger
 	pingEvery time.Duration
 }
 
 func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFrom(r.Context())
-	signIn, ok := auth.CLISessionFrom(r.Context())
-	if !ok {
+	who := actor(r)
+	if who.CLI == nil {
 		http.Error(w, "A relay signs in with `toolrack login`. An access token, or a browser, cannot run one.", http.StatusForbidden)
 		return
 	}
@@ -94,7 +86,7 @@ func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	s := &relaySession{
 		conn: conn, ctx: ctx, cancel: cancel, pending: map[uint64]chan relay.Envelope{},
-		log: e.log.With("user", user.ID),
+		log: e.log.With("user", who.Person.ID),
 	}
 	defer s.Close(relay.CodeGoingAway)
 	s.seen.Store(time.Now().UnixNano())
@@ -105,12 +97,12 @@ func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log = s.log.With("relay", reg.Name)
-	handle, err := e.gateway.AttachRelay(user.ID, reg.Name, s)
+	handle, err := e.core.AttachRelay(who, reg.Name, s)
 	switch {
-	case errors.Is(err, gateway.ErrRelayNameTaken):
+	case errors.Is(err, core.ErrRelayNameTaken):
 		s.Close(relay.CodeNameTaken)
 		return
-	case errors.Is(err, gateway.ErrTooManyRelays):
+	case errors.Is(err, core.ErrTooManyRelays):
 		s.Close(relay.CodeTooMany)
 		return
 	case err != nil:
@@ -126,7 +118,7 @@ func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("a relay connected")
 	defer s.log.Info("a relay disconnected")
 
-	go e.heartbeat(s, signIn.ID)
+	go e.heartbeat(s, who.CLI.ID)
 	s.read(handle)
 }
 
@@ -142,7 +134,7 @@ func (e *relayEndpoint) heartbeat(s *relaySession, signInID int64) {
 		case <-tick.C:
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, relay.WriteWithin)
-		live, err := e.signIns.TouchCLISession(ctx, signInID)
+		live, err := e.core.TouchCLISignIn(ctx, signInID)
 		cancel()
 		switch {
 		case err != nil:
@@ -256,7 +248,7 @@ func (s *relaySession) receive(ctx context.Context) (relay.Envelope, error) {
 
 // read handles what the relay sends until the connection ends. A message
 // that breaks the contract ends it.
-func (s *relaySession) read(handle *gateway.Relay) {
+func (s *relaySession) read(handle *core.Relay) {
 	for {
 		env, err := s.receive(s.ctx)
 		if err != nil {
@@ -335,14 +327,14 @@ func (s *relaySession) ask(ctx context.Context, typ string, body interface{ Vali
 		if errors.As(err, &tooLarge) {
 			return relay.Envelope{}, err
 		}
-		return relay.Envelope{}, gateway.ErrRelayOffline
+		return relay.Envelope{}, core.ErrRelayOffline
 	}
 	select {
 	case env := <-ch:
 		return env, nil
 	case <-s.ctx.Done():
 		forget()
-		return relay.Envelope{}, gateway.ErrRelayOffline
+		return relay.Envelope{}, core.ErrRelayOffline
 	case <-ctx.Done():
 		forget()
 		// Nobody waits for the answer now. Telling the relay is a favor to
@@ -362,19 +354,19 @@ func answer[T interface{ Validate() error }](s *relaySession, env relay.Envelope
 		var said *relay.Error
 		if err != nil && !errors.As(err, &said) {
 			s.Close(relay.CodeBadMessage)
-			return zero, gateway.ErrRelayOffline
+			return zero, core.ErrRelayOffline
 		}
 		return body, err
 	case relay.TypeError:
 		e, err := relay.Decode[relay.Error](env)
 		if err != nil {
 			s.Close(relay.CodeBadMessage)
-			return zero, gateway.ErrRelayOffline
+			return zero, core.ErrRelayOffline
 		}
 		return zero, &e
 	}
 	s.Close(relay.CodeBadMessage)
-	return zero, gateway.ErrRelayOffline
+	return zero, core.ErrRelayOffline
 }
 
 // ListTools asks the relay for a server's tools. A definition that is not

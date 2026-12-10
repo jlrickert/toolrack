@@ -6,7 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // Signing in with a password and signing out. oidc.go holds sign-in through
@@ -14,12 +14,12 @@ import (
 
 // mountSignIn registers the routes that answer someone who is not signed in.
 func (h *handler) mountSignIn(r chi.Router) {
-	r.Get(auth.LoginPath, h.serveLogin)
-	r.Post(auth.LoginPath, h.postLogin)
+	r.Get(core.LoginPath, h.serveLogin)
+	r.Post(core.LoginPath, h.postLogin)
 	r.Post("/logout", h.postLogout)
-	if h.opts.OIDC != nil {
-		r.Get(auth.OIDCLoginPath, h.serveOIDCLogin)
-		r.Get(auth.OIDCCallbackPath, h.serveOIDCCallback)
+	if h.hasProvider() {
+		r.Get(core.ProviderLoginPath, h.serveOIDCLogin)
+		r.Get(core.ProviderCallbackPath, h.serveOIDCCallback)
 	}
 }
 
@@ -35,15 +35,15 @@ type loginData struct {
 func (h *handler) renderLogin(w http.ResponseWriter, r *http.Request, data loginData, problem string, code int) {
 	v := h.view(r, "Sign in")
 	v.Error = problem
-	if h.opts.OIDC != nil {
+	if h.hasProvider() {
 		data.OIDCURL, data.OIDCLabel = oidcLoginURL(data.Next), h.opts.OIDCLabel
 	}
 	showCode(h, w, h.t.login, v, data, code)
 }
 
 func (h *handler) serveLogin(w http.ResponseWriter, r *http.Request) {
-	next := auth.SafeNext(r.URL.Query().Get("next"))
-	if _, ok := auth.UserFrom(r.Context()); ok {
+	next := core.SafeNext(r.URL.Query().Get("next"))
+	if signedIn(r) {
 		seeOther(w, r, next)
 		return
 	}
@@ -53,12 +53,13 @@ func (h *handler) serveLogin(w http.ResponseWriter, r *http.Request) {
 func (h *handler) postLogin(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	username := r.PostFormValue("username")
-	next := auth.SafeNext(r.PostFormValue("next"))
+	next := core.SafeNext(r.PostFormValue("next"))
 
-	value, err := h.opts.Auth.Login(r.Context(), username, r.PostFormValue("password"), h.opts.Auth.ClientAddr(r))
-	if text := userText(err); text != "" {
+	// A browser that was already signed in gets a new session, not a second one.
+	value, err := h.core.SignIn(r.Context(), actor(r), username, r.PostFormValue("password"), h.opts.Guard.ClientAddr(r))
+	if text := core.UserText(err); text != "" {
 		code := http.StatusUnauthorized
-		if errors.Is(err, auth.ErrThrottled) {
+		if errors.Is(err, core.ErrThrottled) {
 			code = http.StatusTooManyRequests
 		}
 		h.renderLogin(w, r, loginData{Next: next, Username: username}, text, code)
@@ -68,11 +69,7 @@ func (h *handler) postLogin(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "sign-in failed", err)
 		return
 	}
-	// A browser that was already signed in gets a new session, not a second one.
-	if old, ok := auth.SessionFrom(r.Context()); ok {
-		_ = h.opts.Auth.CloseSession(r.Context(), old)
-	}
-	h.opts.Auth.SetSessionCookie(w, value)
+	h.opts.Guard.SetSessionCookie(w, value)
 	seeOther(w, r, next)
 }
 
@@ -83,16 +80,14 @@ type signedOutData struct {
 }
 
 func (h *handler) postLogout(w http.ResponseWriter, r *http.Request) {
-	sess, signedIn := auth.SessionFrom(r.Context())
-	if signedIn {
-		if err := h.opts.Auth.CloseSession(r.Context(), sess); err != nil {
-			h.fail(w, "sign-out failed", err)
-			return
-		}
+	out, err := h.core.SignOut(r.Context(), actor(r))
+	if err != nil {
+		h.fail(w, "sign-out failed", err)
+		return
 	}
-	h.opts.Auth.ClearSessionCookie(w)
-	if !signedIn || sess.Method != auth.MethodOIDC || h.opts.OIDC == nil {
-		seeOther(w, r, auth.LoginPath)
+	h.opts.Guard.ClearSessionCookie(w)
+	if out.ProviderSignOut == "" {
+		seeOther(w, r, core.LoginPath)
 		return
 	}
 	// The provider's own session is offered as a link on a page of ours,
@@ -100,5 +95,5 @@ func (h *handler) postLogout(w http.ResponseWriter, r *http.Request) {
 	// Content-Security-Policy keeps a form from ending up on another site.
 	v := h.view(r, "Signed out")
 	v.User, v.CSRF = nil, ""
-	show(h, w, h.t.signedOut, v, signedOutData{ProviderLogout: h.opts.OIDC.LogoutURL(r.Context())})
+	show(h, w, h.t.signedOut, v, signedOutData{ProviderLogout: out.ProviderSignOut})
 }

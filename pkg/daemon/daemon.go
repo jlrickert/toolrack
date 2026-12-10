@@ -29,8 +29,10 @@ import (
 	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/boot"
 	"github.com/jlrickert/toolrack/internal/config"
+	"github.com/jlrickert/toolrack/internal/core"
 	"github.com/jlrickert/toolrack/internal/db"
 	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 	"github.com/jlrickert/toolrack/internal/migrations"
 	"github.com/jlrickert/toolrack/internal/netguard"
 	"github.com/jlrickert/toolrack/internal/server"
@@ -207,7 +209,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				return fmt.Errorf("the database schema is out of date (pending: %s): run `toolrackd migrate up`", strings.Join(pending, ", "))
 			}
 
-			accounts, err := auth.New(pool, auth.Options{BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies, Clock: rt.Clock(), Logger: log})
+			accounts, err := auth.New(pool, auth.Options{Clock: rt.Clock(), Logger: log})
 			if err != nil {
 				return err
 			}
@@ -270,6 +272,14 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 			}
 			admin.sealed, caps.sealed = true, true
 
+			// The engines are built above; from here on everything a
+			// request can do goes through the core.
+			lib := core.New(core.Options{Accounts: accounts, Provider: provider, Gateway: tools, Logger: log})
+			guard, err := httpauth.New(lib, httpauth.Options{BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies, Logger: log})
+			if err != nil {
+				return err
+			}
+
 			// The core's routes mount first; extension routes follow.
 			describe := api.Mount(api.ServerInfo{
 				Name:         "toolrack",
@@ -278,9 +288,9 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				Capabilities: caps.offered,
 				Retired:      caps.retired,
 			})
-			account := api.MountAccount(api.AccountOptions{Auth: accounts, BaseURL: cfg.BaseURL, Logger: log})
-			agents := api.MountGateway(api.GatewayOptions{Gateway: tools, Version: version, Logger: log})
-			relays := api.MountRelay(api.RelayOptions{Gateway: tools, SignIns: accounts, Logger: log})
+			account := api.MountAccount(api.AccountOptions{Core: lib, Guard: guard, BaseURL: cfg.BaseURL, Logger: log})
+			agents := api.MountGateway(api.GatewayOptions{Core: lib, Version: version, Logger: log})
+			relays := api.MountRelay(api.RelayOptions{Core: lib, Logger: log})
 			mounts = append([]func(chi.Router){describe, account, agents, relays, ui.Mount(ui.Options{
 				Version:      version,
 				Extensions:   names,
@@ -290,13 +300,12 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				Migrations: func(ctx context.Context) ([]migrations.SetStatus, error) {
 					return migrations.Status(ctx, pool, sets...)
 				},
-				Auth:      accounts,
-				OIDC:      provider,
+				Core:      lib,
+				Guard:     guard,
 				OIDCLabel: cfg.OIDC.Label,
 				Logger:    log,
 				Clock:     rt.Clock(),
 				Gallery:   cfg.DevGallery,
-				Gateway:   tools,
 				BaseURL:   cfg.BaseURL,
 			})}, mounts...)
 
@@ -304,7 +313,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				Handler: server.New(server.Options{
 					Logger:     log,
 					Ready:      pool.Ping,
-					Middleware: []func(http.Handler) http.Handler{accounts.Middleware},
+					Middleware: []func(http.Handler) http.Handler{guard.Middleware},
 					Mounts:     mounts,
 					LongLived:  []string{api.RelayPath},
 				}),

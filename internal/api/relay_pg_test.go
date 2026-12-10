@@ -173,10 +173,11 @@ func relayServer(t *testing.T, pingEvery time.Duration) relayFixture {
 	t.Helper()
 	env := authtest.New(t)
 	svc := gatewaytest.New(t, env, gateway.Options{CallTimeout: 2 * time.Second})
+	lib, guard := env.Doors(t, svc)
 	ts := httptest.NewServer(server.New(server.Options{
-		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
+		Middleware: []func(http.Handler) http.Handler{guard.Middleware},
 		Mounts: []func(chi.Router){
-			api.MountRelay(api.RelayOptions{Gateway: svc, SignIns: env.Auth, PingEvery: pingEvery}),
+			api.MountRelay(api.RelayOptions{Core: lib, PingEvery: pingEvery}),
 		},
 		LongLived: []string{api.RelayPath},
 	}))

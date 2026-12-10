@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/core"
 	"github.com/jlrickert/toolrack/internal/migrations"
 )
 
@@ -46,7 +46,7 @@ type status struct {
 	Capabilities []string
 	// Gateway is totals for the whole service, or nil when they are not
 	// known. They name no person, connection, or tool.
-	Gateway *gateway.Counts
+	Gateway *core.Counts
 }
 
 // checks is the outcome of one round of database checks.
@@ -59,20 +59,20 @@ type checks struct {
 }
 
 func (h *handler) serveAdmin(w http.ResponseWriter, r *http.Request) {
-	show(h, w, h.t.status, h.adminView(r, "Status", adminPath), h.status(r.Context()))
+	show(h, w, h.t.status, h.adminView(r, "Status", adminPath), h.status(r.Context(), actor(r)))
 }
 
 func (h *handler) serveStatus(w http.ResponseWriter, r *http.Request) {
-	h.render(w, h.t.status, "status", h.status(r.Context()), http.StatusOK)
+	h.render(w, h.t.status, "status", h.status(r.Context(), actor(r)), http.StatusOK)
 }
 
 // status gathers the status page's data. A failed check is logged and shown
 // as a state; its cause is never sent to the browser.
-func (h *handler) status(ctx context.Context) status {
+func (h *handler) status(ctx context.Context, who core.Actor) status {
 	c := h.check(ctx)
-	var totals *gateway.Counts
-	if h.opts.Gateway != nil && c.dbReady {
-		if counts, err := h.opts.Gateway.Counts(ctx); err != nil {
+	var totals *core.Counts
+	if h.hasTools() && c.dbReady {
+		if counts, err := h.core.Totals(ctx, who); err != nil {
 			h.log.Error("counting connections failed", "error", err)
 		} else {
 			totals = &counts

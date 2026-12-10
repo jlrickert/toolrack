@@ -19,6 +19,7 @@ import (
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/gateway"
 	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 	"github.com/jlrickert/toolrack/internal/migrations"
 	"github.com/jlrickert/toolrack/internal/server"
 	"github.com/jlrickert/toolrack/internal/ui"
@@ -32,7 +33,7 @@ import (
 // every page under /admin requires.
 func asAdmin(t *testing.T) context.Context {
 	t.Helper()
-	return auth.WithUser(t.Context(), auth.User{ID: 1, Username: "root", IsAdmin: true})
+	return httpauth.WithPerson(t.Context(), auth.User{ID: 1, Username: "root", IsAdmin: true})
 }
 
 // getAs requests path as user, or as nobody when user is nil.
@@ -42,7 +43,7 @@ func getAs(t *testing.T, opts ui.Options, user *auth.User, path string, header .
 	ui.Mount(opts)(r)
 	ctx := t.Context()
 	if user != nil {
-		ctx = auth.WithUser(ctx, *user)
+		ctx = httpauth.WithPerson(ctx, *user)
 	}
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	for i := 0; i+1 < len(header); i += 2 {
@@ -85,15 +86,17 @@ func newGateway(t *testing.T, env *authtest.Env) *gateway.Service {
 // behind the sign-in middleware. A nil gateway is a server without one.
 func assemble(t *testing.T, env *authtest.Env, gw *gateway.Service) http.Handler {
 	t.Helper()
+	lib := env.Core(gw, nil)
+	guard := authtest.Guard(t, lib, httpauth.Options{})
 	mounts := []func(chi.Router){
-		api.MountAccount(api.AccountOptions{Auth: env.Auth}),
-		ui.Mount(ui.Options{Auth: env.Auth, Clock: env.Clock, Migrations: current, Gateway: gw}),
+		api.MountAccount(api.AccountOptions{Core: lib, Guard: guard}),
+		ui.Mount(ui.Options{Core: lib, Guard: guard, Clock: env.Clock, Migrations: current}),
 	}
 	if gw != nil {
-		mounts = append(mounts, api.MountGateway(api.GatewayOptions{Gateway: gw}))
+		mounts = append(mounts, api.MountGateway(api.GatewayOptions{Core: lib}))
 	}
 	return server.New(server.Options{
-		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
+		Middleware: []func(http.Handler) http.Handler{guard.Middleware},
 		Mounts:     mounts,
 	})
 }

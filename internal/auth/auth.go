@@ -35,10 +35,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
-	"net/netip"
-	"net/url"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -76,9 +73,9 @@ const (
 )
 
 const (
-	// sessionLifetime is how long a session lasts without use. Each use
+	// SessionLifetime is how long a session lasts without use. Each use
 	// extends it.
-	sessionLifetime = 14 * 24 * time.Hour
+	SessionLifetime = 14 * 24 * time.Hour
 	// sessionMaxAge is how long a session lasts however much it is used.
 	// After it the person signs in again, so an account that has since lost
 	// its password or its rights does not keep a session alive by using it.
@@ -145,13 +142,6 @@ type Session struct {
 
 // Options configures a Service.
 type Options struct {
-	// BaseURL is the address people reach toolrack at. An https address
-	// makes cookies Secure and host-bound.
-	BaseURL string
-	// TrustedProxies are the reverse proxies whose X-Forwarded-For header
-	// ClientAddr believes. Empty means none: the client is whoever opened
-	// the connection.
-	TrustedProxies []netip.Prefix
 	// Clock tells the time. Nil means the system clock.
 	Clock clock.Clock
 	// Logger receives security events. Nil discards them.
@@ -170,8 +160,6 @@ type Service struct {
 	clock   clock.Clock
 	log     *slog.Logger
 	hash    HashParams
-	secure  bool
-	trusted []netip.Prefix
 	limiter *limiter
 	// hashSlots bounds how many password hashes are computed at once. Each
 	// takes the memory the cost settings name, so without a bound a burst of
@@ -186,20 +174,13 @@ type Service struct {
 
 // New returns a Service backed by pool.
 func New(pool *pgxpool.Pool, opts Options) (*Service, error) {
-	s := &Service{pool: pool, clock: clock.OrDefault(opts.Clock), log: opts.Logger, hash: opts.Hash, trusted: opts.TrustedProxies}
+	s := &Service{pool: pool, clock: clock.OrDefault(opts.Clock), log: opts.Logger, hash: opts.Hash}
 	s.hashSlots = make(chan struct{}, max(2, runtime.GOMAXPROCS(0)))
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
 	if s.hash == (HashParams{}) {
 		s.hash = DefaultHashParams
-	}
-	if opts.BaseURL != "" {
-		u, err := url.Parse(opts.BaseURL)
-		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-			return nil, fmt.Errorf("auth: base URL %q is not an http or https URL", opts.BaseURL)
-		}
-		s.secure = u.Scheme == "https"
 	}
 	s.limiter = newLimiter(s.clock)
 	s.deviceInterval = opts.DeviceInterval
@@ -686,7 +667,7 @@ func (s *Service) OpenSession(ctx context.Context, userID int64, method string) 
 	}
 	now := s.clock.Now()
 	_, err = s.pool.Exec(ctx, `INSERT INTO toolrack.sessions (id_hash, user_id, csrf_token, method, created_at, last_seen_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $5, $6)`, digest(id), userID, csrf, method, now, now.Add(min(sessionLifetime, maxSessionAge(method))))
+		VALUES ($1, $2, $3, $4, $5, $5, $6)`, digest(id), userID, csrf, method, now, now.Add(min(SessionLifetime, maxSessionAge(method))))
 	if err != nil {
 		return "", err
 	}
@@ -695,10 +676,10 @@ func (s *Service) OpenSession(ctx context.Context, userID int64, method string) 
 	return id, nil
 }
 
-// session returns the session and user for a cookie value, or ErrNotFound
+// SessionByCookie returns the session and user for a cookie value, or ErrNotFound
 // when the session does not exist, has expired, is older than a session may
 // get, or belongs to a disabled user.
-func (s *Service) session(ctx context.Context, cookie string) (Session, User, error) {
+func (s *Service) SessionByCookie(ctx context.Context, cookie string) (Session, User, error) {
 	if cookie == "" {
 		return Session{}, User{}, ErrNotFound
 	}
@@ -723,7 +704,7 @@ func (s *Service) session(ctx context.Context, cookie string) (Session, User, er
 	}
 	if now.Sub(sess.LastSeen) > sessionTouch {
 		sess.LastSeen = now
-		if sess.ExpiresAt = now.Add(sessionLifetime); sess.ExpiresAt.After(oldest) {
+		if sess.ExpiresAt = now.Add(SessionLifetime); sess.ExpiresAt.After(oldest) {
 			sess.ExpiresAt = oldest
 		}
 		_, _ = s.pool.Exec(ctx, `UPDATE toolrack.sessions SET last_seen_at = $2, expires_at = $3 WHERE id_hash = $1`,

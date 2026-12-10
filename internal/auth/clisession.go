@@ -156,9 +156,9 @@ func (s *Service) touchCLISession(ctx context.Context, id int64, used, now time.
 	return true
 }
 
-// authenticateCLISession returns the sign-in and its owner for a presented
+// AuthenticateCLISession returns the sign-in and its owner for a presented
 // secret, or ErrInvalidToken.
-func (s *Service) authenticateCLISession(ctx context.Context, plain string) (CLISession, User, error) {
+func (s *Service) AuthenticateCLISession(ctx context.Context, plain string) (CLISession, User, error) {
 	now := s.clock.Now()
 	var (
 		c CLISession

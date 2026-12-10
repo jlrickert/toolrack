@@ -2,8 +2,6 @@ package ui
 
 import (
 	"crypto/tls"
-	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/api"
-	"github.com/jlrickert/toolrack/internal/auth"
-	"github.com/jlrickert/toolrack/internal/gateway"
 )
 
 func TestAgentAddress(t *testing.T) {
@@ -69,14 +65,6 @@ func TestRedirectNotice(t *testing.T) {
 		require.Equal(t, http.StatusSeeOther, rec.Code)
 		require.Equal(t, want, rec.Header().Get("Location"))
 	}
-}
-
-func TestOnlyErrorsWrittenForAPersonAreShown(t *testing.T) {
-	require.Equal(t, "Too short.", userText(auth.UserError("Too short.")))
-	require.Equal(t, "Too short.", userText(fmt.Errorf("saving: %w", gateway.UserError("Too short."))))
-	require.Equal(t, "Too short.", userText(&auth.PasswordError{Reason: "Too short."}))
-	require.Empty(t, userText(nil))
-	require.Empty(t, userText(errors.New(`pq: relation "users" does not exist`)))
 }
 
 func TestRailMarksThePageOrItsParent(t *testing.T) {

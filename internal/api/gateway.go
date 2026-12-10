@@ -10,8 +10,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/jlrickert/toolrack/internal/auth"
-	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/httpauth"
 )
 
 // MCPPath is where an agent reaches its owner's tools: an MCP server over
@@ -27,7 +27,7 @@ const MaxMCPRequest = 2 << 20
 
 // GatewayOptions configures the agent endpoint.
 type GatewayOptions struct {
-	Gateway *gateway.Service
+	Core *core.Service
 	// Version is the server's version, which it tells agents.
 	Version string
 	Logger  *slog.Logger
@@ -40,7 +40,7 @@ type GatewayOptions struct {
 // requests, so a tool hidden a second ago is gone from the next one, and a
 // revoked token stops working at once.
 func MountGateway(opts GatewayOptions) func(chi.Router) {
-	e := &agentEndpoint{gateway: opts.Gateway, version: opts.Version, log: opts.Logger}
+	e := &agentEndpoint{core: opts.Core, version: opts.Version, log: opts.Logger}
 	if e.log == nil {
 		e.log = slog.New(slog.DiscardHandler)
 	}
@@ -54,13 +54,13 @@ func MountGateway(opts GatewayOptions) func(chi.Router) {
 		DisableLocalhostProtection: true,
 	})
 	return func(r chi.Router) {
-		r.With(auth.RequireUserNoRedirect).Handle(MCPPath, e)
+		r.With(httpauth.RequireUserNoRedirect).Handle(MCPPath, e)
 	}
 }
 
 // agentEndpoint answers MCP for whoever a request is from.
 type agentEndpoint struct {
-	gateway *gateway.Service
+	core    *core.Service
 	version string
 	log     *slog.Logger
 	// mcp speaks the protocol. It asks serverFor for the server to answer
@@ -71,24 +71,19 @@ type agentEndpoint struct {
 // caller is who a request is from and what they are offered, read once
 // when the request arrives.
 type caller struct {
-	nsID    int64
-	by      gateway.Caller
-	offered []gateway.Tool
+	// who is the actor as this endpoint sees everyone: through a rack.
+	who     core.Actor
+	offered []core.Tool
 }
 
 type callerKey struct{}
 
 func (e *agentEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFrom(r.Context())
-	c := caller{nsID: user.NamespaceID, by: gateway.Caller{UserID: user.ID}}
-	if tok, ok := auth.TokenFrom(r.Context()); ok {
-		c.by.TokenID = tok.ID
-	}
-	if signIn, ok := auth.CLISessionFrom(r.Context()); ok {
-		c.by.CLISessionID = signIn.ID
-	}
+	// Whoever a request here is from, it reads and calls and no more: this
+	// is the door agents use.
+	c := caller{who: actor(r).ThroughRack()}
 	var err error
-	if c.offered, err = e.gateway.OfferedTools(r.Context(), user.NamespaceID); err != nil {
+	if c.offered, err = e.core.OfferedTools(r.Context(), c.who, core.Own); err != nil {
 		e.log.Error("list offered tools", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -122,11 +117,11 @@ func (e *agentEndpoint) serverFor(r *http.Request) *mcp.Server {
 // call runs one tool for the caller. An error it returns is shown to the
 // agent, so it says nothing of the cause.
 func (e *agentEndpoint) call(ctx context.Context, c caller, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	res, err := e.gateway.Call(ctx, c.nsID, c.by, req.Params.Name, req.Params.Arguments)
+	res, err := e.core.CallTool(ctx, c.who, core.Own, req.Params.Name, req.Params.Arguments)
 	switch {
-	case errors.Is(err, gateway.ErrNoSuchTool):
+	case errors.Is(err, core.ErrNoSuchTool):
 		return nil, fmt.Errorf("unknown tool %q", req.Params.Name)
-	case errors.Is(err, gateway.ErrArguments):
+	case errors.Is(err, core.ErrArguments):
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
 	case err != nil:
 		e.log.Error("call a tool", "error", err)
@@ -138,7 +133,7 @@ func (e *agentEndpoint) call(ctx context.Context, c caller, req *mcp.CallToolReq
 // addTool registers one tool. Its definition is an upstream server's own
 // text, checked when it was cataloged; should the SDK still reject it, the
 // tool is left out rather than taking the request down.
-func (e *agentEndpoint) addTool(server *mcp.Server, t gateway.Tool, call mcp.ToolHandler) {
+func (e *agentEndpoint) addTool(server *mcp.Server, t core.Tool, call mcp.ToolHandler) {
 	defer func() {
 		if r := recover(); r != nil {
 			e.log.Warn("a tool could not be offered", "connection", t.ConnectionID, "tool", t.ID, "reason", fmt.Sprint(r))
