@@ -47,7 +47,10 @@ func TestTokensAreStoredHashedAndShownOnce(t *testing.T) {
 	require.ErrorIs(t, err, auth.ErrTokenName)
 }
 
-func TestTokenAuthenticatesButNeverAdministers(t *testing.T) {
+// Rule: an access token works under /api/ and opens no page, whoever made
+// it. What it may do under /api/ is the core's to say, and is proved
+// through every door in internal/rules.
+func TestATokenWorksUnderTheAPIAndOpensNoPage(t *testing.T) {
 	e := authtest.New(t)
 	root := e.User(t, "root", true)
 	plain, _, err := e.Auth.CreateToken(t.Context(), root.ID, "agent", 0)
@@ -59,8 +62,8 @@ func TestTokenAuthenticatesButNeverAdministers(t *testing.T) {
 	_, body = withToken(t, e, plain, "/api/open")
 	require.Equal(t, "hello root", body)
 
-	// The owner is an administrator. The token is still refused, under
-	// /api as well.
+	// Behind the gates a page sits behind it is refused, under /api as
+	// well.
 	code, body = withToken(t, e, plain, "/api/admin")
 	require.Equal(t, http.StatusForbidden, code)
 	require.Contains(t, body, "cannot be used here")

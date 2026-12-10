@@ -1,0 +1,281 @@
+package rules_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/jlrickert/toolrack/internal/api"
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
+	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
+	"github.com/jlrickert/toolrack/internal/testutil"
+)
+
+// sent returns the statements the database was sent while do ran. The
+// ones that only open and close a transaction are left out: they say
+// nothing about what a workflow reads or writes.
+func (w *world) sent(do func()) []testutil.Statement {
+	var out []testutil.Statement
+	for _, s := range w.trace.During(do) {
+		switch strings.ToLower(strings.TrimSpace(s.SQL)) {
+		case "begin", "commit", "rollback":
+		default:
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// listing writes statements out for a failed count, so the message shows
+// which one was not expected.
+func listing(list []testutil.Statement) string {
+	var b strings.Builder
+	for _, s := range list {
+		text := strings.Join(strings.Fields(s.SQL), " ")
+		if len(text) > 110 {
+			text = text[:110] + "…"
+		}
+		b.WriteString("\n  " + text)
+	}
+	return b.String()
+}
+
+// busy is a namespace with something in it: a connection whose server
+// lists tools, one of them offered, and calls made through it.
+type busy struct {
+	*world
+	person, agent asker
+	secret, token string
+	upstream      *mcptest.Server
+	connection    gateway.Connection
+}
+
+func newBusy(t *testing.T, calls int) *busy {
+	t.Helper()
+	b := &busy{world: newWorld(t)}
+	ctx := t.Context()
+	pat := b.env.User(t, "pat", false)
+	b.secret, _ = b.env.CLISignIn(t, pat.ID, "laptop")
+	b.person = b.program(t, "a person's CLI sign-in", b.secret)
+	b.upstream = mcptest.New(t)
+	b.connection = gatewaytest.Connect(t, b.gw, pat.NamespaceID, "test", b.upstream)
+	gatewaytest.SetMode(t, b.gw, b.connection, gateway.ModeDirect, "echo")
+	var err error
+	b.token, _, err = b.core.CreateToken(ctx, b.person.actor, core.NewToken{Name: "agent"})
+	require.NoError(t, err)
+	b.agent = throughRack(b.program(t, "an agent", b.token))
+	for range calls {
+		_, err = b.core.CallTool(ctx, b.agent.actor, core.Own, "test__echo", json.RawMessage(`{"text":"hi"}`))
+		require.NoError(t, err)
+	}
+	return b
+}
+
+// Rule: a workflow costs a fixed, small number of statements, whatever the
+// namespace holds. Each number below is the workflow's whole cost at the
+// database; a change that adds a statement fails here and has to say why.
+func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
+	b := newBusy(t, 3)
+	ctx := t.Context()
+	browser := b.browser(t, "a person's browser", "pat")
+	echo := gatewaytest.Tool(t, b.gw, b.connection, "echo")
+	mode := core.ModeDirect
+
+	costs := []struct {
+		name string
+		want int
+		do   func() error
+	}{
+		// Finding out who is asking is one statement, however they signed in.
+		{"who a token is", 1, func() error { _, err := b.core.Authenticate(ctx, b.token); return err }},
+		{"who a CLI sign-in is", 1, func() error { _, err := b.core.Authenticate(ctx, b.secret); return err }},
+		{"who a browser is", 1, func() error { _, err := b.core.Browser(ctx, browser.cookie.Value); return err }},
+
+		// What an agent does all day.
+		{"list the tools an agent is offered", 1, func() error {
+			_, err := b.core.OfferedTools(ctx, b.agent.actor, core.Own)
+			return err
+		}},
+		// Find the tool, and record the call.
+		{"call a tool", 2, func() error {
+			_, err := b.core.CallTool(ctx, b.agent.actor, core.Own, "test__echo", json.RawMessage(`{"text":"hi"}`))
+			return err
+		}},
+
+		// What a page or a program shows.
+		{"see a namespace", 1, func() error { _, err := b.core.Namespace(ctx, b.person.actor, core.Own); return err }},
+		// The connection; its tools and how many; those that changed and
+		// how many.
+		{"see a connection", 5, func() error {
+			_, err := b.core.Connection(ctx, b.person.actor, core.Own, core.ByName("test"), core.ToolFilter{})
+			return err
+		}},
+		{"list the calls", 1, func() error { _, err := b.core.Calls(ctx, b.person.actor, core.Own, core.CallFilter{}); return err }},
+		// Sessions, tokens and CLI sign-ins.
+		{"see their own account", 3, func() error { _, err := b.core.Account(ctx, b.person.actor); return err }},
+
+		// Find the connection, lock the tool, set its mode. Each time it is
+		// asked the mode is turned the other way, so there is one to set.
+		{"decide one tool", 3, func() error {
+			mode = map[string]string{core.ModeDirect: core.ModeHidden, core.ModeHidden: core.ModeDirect}[mode]
+			did, err := b.core.ChangeTools(ctx, b.person.actor, core.Own, core.ByName("test"), core.ToolChanges{
+				Modes: []core.ModeChange{{Seen: core.Seen{ToolID: echo.ID, Hash: echo.Hash}, Mode: mode}},
+			})
+			if err == nil && did.Changed != 1 {
+				err = fmt.Errorf("changed %d tools", did.Changed)
+			}
+			return err
+		}},
+	}
+	for _, c := range costs {
+		// Once to settle what is written on first use, such as when a
+		// credential was last seen; the second time is what it costs.
+		require.NoError(t, c.do(), c.name)
+		var err error
+		got := b.sent(func() { err = c.do() })
+		require.NoError(t, err, c.name)
+		require.Len(t, got, c.want, "%s: %s", c.name, listing(got))
+	}
+}
+
+// Rule: listing a server's tools costs the same however many it lists. A
+// server with three tools and one with sixty are both stored in one trip.
+func TestListingToolsCostsTheSameHoweverManyThereAre(t *testing.T) {
+	b := newBusy(t, 0)
+	ctx := t.Context()
+	add := func(name string, upstream *mcptest.Server) int {
+		var err error
+		got := b.sent(func() {
+			_, err = b.core.AddConnection(ctx, b.person.actor, core.Own, core.NewConnection{Name: name, Address: upstream.URL})
+		})
+		require.NoError(t, err)
+		return len(got)
+	}
+	few := add("few", b.upstream)
+	// The server with many tools is another one, filled before anything
+	// connects to it: a server that changes its tools tells the connections
+	// it has, and what they then list again would be counted here too.
+	big := mcptest.New(t)
+	for i := range 60 {
+		big.SetTool(fmt.Sprintf("tool_%02d", i), "One more tool.")
+	}
+	many := add("many", big)
+	view, err := b.core.Connection(ctx, b.person.actor, core.Own, core.ByName("many"), core.ToolFilter{})
+	require.NoError(t, err)
+	require.Greater(t, view.Connection.Tools, 60)
+	require.Equal(t, few, many, "the statements to add a connection and list its tools")
+	require.LessOrEqual(t, many, 10)
+}
+
+// Rule: a page of calls is read straight from its index, from the place
+// the page starts. Nothing is sorted and nothing before the page is read,
+// so the last page costs what the first does.
+func TestAPageOfCallsIsReadFromItsIndex(t *testing.T) {
+	b := newBusy(t, 7)
+	ctx := t.Context()
+
+	first, err := b.core.Calls(ctx, b.person.actor, core.Own, core.CallFilter{Limit: 3})
+	require.NoError(t, err)
+	require.Len(t, first.Calls, 3)
+	require.NotNil(t, first.Next)
+
+	// The statement the second page is read with, as the engine sent it.
+	var second core.CallsView
+	got := b.sent(func() {
+		second, err = b.core.Calls(ctx, b.person.actor, core.Own, core.CallFilter{Limit: 3, After: first.Next})
+	})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Len(t, second.Calls, 3)
+	require.Less(t, second.Calls[0].ID, first.Calls[2].ID, "the second page starts after the first ends")
+
+	// With so few rows the database would rather read them all. The plan
+	// is asked for as it is once there are too many for that.
+	tx, err := b.env.Pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, `SET LOCAL enable_seqscan = off`)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `SET LOCAL enable_bitmapscan = off`)
+	require.NoError(t, err)
+	rows, err := tx.Query(ctx, `EXPLAIN `+got[0].SQL, got[0].Args...)
+	require.NoError(t, err)
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		require.NoError(t, rows.Scan(&line))
+		plan.WriteString(line + "\n")
+	}
+	require.NoError(t, rows.Err())
+
+	require.Contains(t, plan.String(), "using calls_page on calls", plan.String())
+	require.NotContains(t, plan.String(), "Sort", "the index is in the order asked for:\n%s", plan.String())
+	// The page's start is where the index is entered, not a filter applied
+	// to every row before it.
+	require.Regexp(t, `Index Cond: .*namespace_id = .*ROW\(called_at, id\) < `, plan.String())
+}
+
+// Rule: over REST, each whole thing a program asks for is one request, and
+// costs what the workflow costs plus the one statement that finds out who
+// is asking.
+func TestEachRESTWorkflowIsOneRequest(t *testing.T) {
+	b := newBusy(t, 3)
+	ctx := t.Context()
+	cli := b.client(b.secret)
+
+	// See the namespace: who is asking, and its connections.
+	var err error
+	var trips int
+	got := b.sent(func() {
+		trips = b.tripsDuring(func() { _, err = cli.Namespace(ctx, "") })
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, trips)
+	require.Len(t, got, 2, listing(got))
+
+	// Each of these is something a person does in one step on a page.
+	var shown api.ConnectionDetail
+	steps := []struct {
+		name string
+		do   func() error
+	}{
+		{"see a connection with its tools", func() error {
+			shown, err = cli.Connection(ctx, "", "test", api.ToolFilter{})
+			return err
+		}},
+		{"decide several tools at once", func() error {
+			var ch api.ToolChanges
+			for _, tool := range shown.Tools {
+				ch.Modes = append(ch.Modes, api.ToolDecision{Tool: tool.ID, Hash: tool.Hash, Mode: "direct"})
+			}
+			did, err := cli.ChangeTools(ctx, "", "test", ch)
+			// All but the one that was offered already.
+			if err == nil && did.Changed != len(shown.Tools)-1 {
+				err = fmt.Errorf("changed %d of %d tools", did.Changed, len(shown.Tools))
+			}
+			return err
+		}},
+		{"list the calls", func() error { _, err := cli.Calls(ctx, "", api.CallFilter{}); return err }},
+		{"see the account", func() error { _, err := cli.Account(ctx); return err }},
+		{"make a token", func() error { _, err := cli.CreateToken(ctx, api.NewToken{Name: "another"}); return err }},
+		{"add a connection, its tools listed", func() error {
+			added, err := cli.AddConnection(ctx, "", api.NewConnection{Name: "second", Address: b.upstream.URL})
+			if err == nil && added.Connection.Tools == 0 {
+				err = fmt.Errorf("the answer does not count the tools")
+			}
+			return err
+		}},
+		{"remove a connection", func() error { return cli.RemoveConnection(ctx, "", "second") }},
+	}
+	for _, s := range steps {
+		var err error
+		trips := b.tripsDuring(func() { err = s.do() })
+		require.NoError(t, err, s.name)
+		require.Equal(t, 1, trips, s.name)
+	}
+}

@@ -1,0 +1,475 @@
+package rules_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/jlrickert/toolrack/internal/core"
+)
+
+// What an asker may do is one of five kinds of thing.
+const (
+	read = iota
+	manage
+	widen
+	account
+	administer
+)
+
+var kinds = []string{"read", "manage", "widen", "account", "administer"}
+
+// The three answers to "may they?".
+const (
+	yes     = "allowed"
+	refused = "refused"
+	nobody  = "not signed in"
+)
+
+// request is a workflow as one door offers it.
+type request struct {
+	method, path string
+	json         string
+	form         url.Values
+}
+
+// workflow is one thing toolrack does for whoever asks, through each door.
+// Every workflow here is asked about something that does not exist or with
+// nothing filled in, so that being allowed changes nothing: the answer
+// shows only whether the asker got past "may they?".
+type workflow struct {
+	name string
+	kind int
+	// method is the core's method, which the last test here holds the
+	// table to.
+	method string
+	core   func(ctx context.Context, c *core.Service, a core.Actor) error
+	rest   *request
+	page   *request
+}
+
+const missing = "999999"
+
+func form(pairs ...string) url.Values {
+	v := url.Values{}
+	for i := 0; i < len(pairs); i += 2 {
+		v.Set(pairs[i], pairs[i+1])
+	}
+	return v
+}
+
+var none = url.Values{}
+
+var workflows = []workflow{
+	{
+		name: "see a namespace", kind: read, method: "Namespace",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Namespace(ctx, a, core.Own)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~"},
+		page: &request{method: "GET", path: "/connections"},
+	},
+	{
+		name: "see a connection", kind: read, method: "Connection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Connection(ctx, a, core.Own, core.ByName("absent"), core.ToolFilter{})
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/connections/absent"},
+		page: &request{method: "GET", path: "/connections/" + missing},
+	},
+	{
+		name: "list the calls", kind: read, method: "Calls",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Calls(ctx, a, core.Own, core.CallFilter{})
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/calls"},
+	},
+	{
+		name: "list the tools an agent is offered", kind: read, method: "OfferedTools",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.OfferedTools(ctx, a, core.Own)
+			return err
+		},
+	},
+	{
+		name: "call a tool", kind: read, method: "CallTool",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.CallTool(ctx, a, core.Own, "absent__tool", nil)
+			return err
+		},
+	},
+	{
+		name: "add a connection", kind: manage, method: "AddConnection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.AddConnection(ctx, a, core.Own, core.NewConnection{})
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{}`},
+		page: &request{method: "POST", path: "/connections", form: none},
+	},
+	{
+		name: "add a relay's server", kind: manage, method: "AddRelayConnection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.AddRelayConnection(ctx, a, core.Own, "absent", "absent", "absent")
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{"name":"absent","relay":"absent","server":"absent"}`},
+		page: &request{method: "POST", path: "/connections/relay", form: form("name", "absent", "relay", "absent", "server", "absent")},
+	},
+	{
+		name: "disconnect a relay", kind: manage, method: "DisconnectRelay",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.DisconnectRelay(ctx, a, "absent")
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/account/relays/absent"},
+		page: &request{method: "POST", path: "/connections/relay/disconnect", form: form("relay", "absent")},
+	},
+	{
+		name: "list a connection's tools again", kind: manage, method: "RefreshConnection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.RefreshConnection(ctx, a, core.Own, core.ByName("absent"))
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/refresh"},
+		page: &request{method: "POST", path: "/connections/" + missing + "/refresh", form: none},
+	},
+	{
+		name: "set a connection's credential", kind: manage, method: "SetCredential",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.SetCredential(ctx, a, core.Own, core.ByName("absent"), core.Credential{})
+		},
+		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/connections/absent/credential", json: `{"kind":"none"}`},
+		page: &request{method: "POST", path: "/connections/" + missing + "/credential", form: form("auth", "none")},
+	},
+	{
+		name: "decide which tools are offered", kind: manage, method: "ChangeTools",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.ChangeTools(ctx, a, core.Own, core.ByName("absent"), core.ToolChanges{})
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/tools", json: `{}`},
+		page: &request{method: "POST", path: "/connections/" + missing + "/modes", form: none},
+	},
+	{
+		name: "remove a connection", kind: manage, method: "RemoveConnection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.RemoveConnection(ctx, a, core.Own, core.ByName("absent"))
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/connections/absent"},
+		page: &request{method: "POST", path: "/connections/" + missing + "/remove", form: none},
+	},
+	{
+		name: "make an access token", kind: widen, method: "CreateToken",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, _, err := c.CreateToken(ctx, a, core.NewToken{})
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/account/tokens", json: `{}`},
+		page: &request{method: "POST", path: "/account/tokens", form: form("lifetime", "90")},
+	},
+	{
+		name: "see their own account", kind: account, method: "Account",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Account(ctx, a)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/account"},
+		page: &request{method: "GET", path: "/account"},
+	},
+	{
+		name: "revoke one of their tokens", kind: account, method: "RevokeToken",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.RevokeToken(ctx, a, 999999)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/account/tokens/" + missing},
+		page: &request{method: "POST", path: "/account/tokens/" + missing + "/revoke", form: none},
+	},
+	{
+		name: "sign a machine out", kind: account, method: "CloseCLISignIn",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.CloseCLISignIn(ctx, a, 999999)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/account/sign-ins/" + missing},
+		page: &request{method: "POST", path: "/account/cli/" + missing + "/close", form: none},
+	},
+	{
+		name: "sign their other browsers out", kind: account, method: "CloseOtherSessions",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.CloseOtherSessions(ctx, a)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/account/sessions"},
+		page: &request{method: "POST", path: "/account/sessions/close-others", form: none},
+	},
+	{
+		name: "change their password", kind: account, method: "ChangePassword",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.ChangePassword(ctx, a, "not the password", "one new password", "another new password")
+		},
+		rest: &request{method: "PUT", path: "/api/v1/account/password", json: `{"current":"not the password","new":"a new password"}`},
+		page: &request{method: "POST", path: "/account/password", form: form("current", "not the password", "new", "one", "confirm", "another")},
+	},
+	{
+		name: "look up a CLI that asks to sign in", kind: account, method: "LookupCLISignIn",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.LookupCLISignIn(ctx, a, "")
+			return err
+		},
+		page: &request{method: "POST", path: "/device/check", form: form("user_code", "")},
+	},
+	{
+		name: "answer a CLI that asks to sign in", kind: account, method: "DecideCLISignIn",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.DecideCLISignIn(ctx, a, "", false)
+		},
+		rest: &request{method: "POST", path: "/api/v1/account/sign-ins", json: `{"user_code":""}`},
+		page: &request{method: "POST", path: "/device", form: form("user_code", "", "decision", "deny")},
+	},
+	{
+		name: "see the service's totals", kind: administer, method: "Totals",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Totals(ctx, a)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/admin"},
+		page: &request{method: "GET", path: "/admin"},
+	},
+	{
+		name: "list everyone", kind: administer, method: "People",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, _, err := c.People(ctx, a, core.PersonFilter{})
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/admin/users"},
+		page: &request{method: "GET", path: "/admin/users"},
+	},
+	{
+		name: "create an account", kind: administer, method: "CreatePerson",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.CreatePerson(ctx, a, core.NewPerson{})
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/admin/users", json: `{}`},
+		page: &request{method: "POST", path: "/admin/users", form: none},
+	},
+	{
+		name: "see someone's account", kind: administer, method: "Person",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Person(ctx, a, 999999)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/admin/users/" + missing},
+		page: &request{method: "GET", path: "/admin/users/" + missing},
+	},
+	{
+		name: "make someone an administrator", kind: administer, method: "SetAdmin",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.SetAdmin(ctx, a, 999999, true)
+		},
+		rest: &request{method: "PATCH", path: "/api/v1/admin/users/" + missing, json: `{"admin":true}`},
+		page: &request{method: "POST", path: "/admin/users/" + missing + "/admin", form: form("admin", "1")},
+	},
+	{
+		name: "disable someone's account", kind: administer, method: "SetDisabled",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.SetDisabled(ctx, a, 999999, true)
+		},
+		rest: &request{method: "PATCH", path: "/api/v1/admin/users/" + missing, json: `{"disabled":true}`},
+		page: &request{method: "POST", path: "/admin/users/" + missing + "/disabled", form: form("disabled", "1")},
+	},
+	{
+		name: "set someone's password", kind: administer, method: "ResetPassword",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.ResetPassword(ctx, a, 999999, "")
+		},
+		rest: &request{method: "PATCH", path: "/api/v1/admin/users/" + missing, json: `{"password":""}`},
+		page: &request{method: "POST", path: "/admin/users/" + missing + "/password", form: none},
+	},
+	{
+		name: "end all of someone's sign-ins", kind: administer, method: "RevokeCredentials",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.RevokeCredentials(ctx, a, 999999)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/admin/users/" + missing + "/credentials"},
+		page: &request{method: "POST", path: "/admin/users/" + missing + "/tokens/revoke", form: none},
+	},
+	{
+		name: "revoke someone's token", kind: administer, method: "RevokePersonToken",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.RevokePersonToken(ctx, a, 999999, 999999)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/admin/users/" + missing + "/tokens/" + missing},
+		page: &request{method: "POST", path: "/admin/users/" + missing + "/tokens/" + missing + "/revoke", form: none},
+	},
+	{
+		name: "sign someone's machine out", kind: administer, method: "ClosePersonSignIn",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.ClosePersonSignIn(ctx, a, 999999, 999999)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/admin/users/" + missing + "/sign-ins/" + missing},
+		page: &request{method: "POST", path: "/admin/users/" + missing + "/cli/" + missing + "/close", form: none},
+	},
+}
+
+// Rule: who may do what depends on how they signed in, and on nothing
+// else. A browser session and a CLI sign-in are the person. An access
+// token reads and calls, and manages when its maker let it. Nothing that
+// comes through the agent endpoint does more than read and call, whoever
+// it is from. Only an administrator administers, and never with a token.
+//
+// And the rule that makes the first one worth stating: the answer is the
+// same through every door. What the core refuses, REST and the pages
+// refuse; what it allows, they allow.
+func TestEveryDoorGivesTheSameAnswer(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	pat := w.env.User(t, "pat", false)
+	ada := w.env.User(t, "ada", true)
+	patCLI, _ := w.env.CLISignIn(t, pat.ID, "laptop")
+	adaCLI, _ := w.env.CLISignIn(t, ada.ID, "desktop")
+	plain, _, err := w.core.CreateToken(ctx, w.program(t, "", adaCLI).actor, core.NewToken{Name: "reader"})
+	require.NoError(t, err)
+	managing, _, err := w.core.CreateToken(ctx, w.program(t, "", adaCLI).actor, core.NewToken{Name: "manager", Manage: true})
+	require.NoError(t, err)
+
+	adaBrowser := w.browser(t, "an administrator's browser", "ada")
+	adaProgram := w.program(t, "an administrator's CLI sign-in", adaCLI)
+	adaManaging := w.program(t, "an administrator's token that may manage", managing)
+
+	// The rule, written out: one line for each way of asking, one column
+	// for each kind of thing asked.
+	type line struct {
+		who asker
+		//          read     manage   widen    account  administer
+		may [5]string
+	}
+	table := []line{
+		{asker{name: "nobody"}, [5]string{nobody, nobody, nobody, nobody, nobody}},
+		{w.browser(t, "a person's browser", "pat"), [5]string{yes, yes, yes, yes, refused}},
+		{adaBrowser, [5]string{yes, yes, yes, yes, yes}},
+		{w.program(t, "a person's CLI sign-in", patCLI), [5]string{yes, yes, yes, yes, refused}},
+		{adaProgram, [5]string{yes, yes, yes, yes, yes}},
+		{w.program(t, "an administrator's token", plain), [5]string{yes, refused, refused, refused, refused}},
+		{adaManaging, [5]string{yes, yes, yes, refused, refused}},
+		{throughRack(adaBrowser), [5]string{yes, refused, refused, refused, refused}},
+		{throughRack(adaProgram), [5]string{yes, refused, refused, refused, refused}},
+		{throughRack(adaManaging), [5]string{yes, refused, refused, refused, refused}},
+	}
+
+	for _, l := range table {
+		for _, wf := range workflows {
+			want := l.may[wf.kind]
+			what := l.who.name + " asks to " + wf.name + " (" + kinds[wf.kind] + ")"
+
+			require.Equal(t, want, coreAnswer(wf.core(ctx, w.core, l.who.actor)), "the core: %s", what)
+			if l.who.rack {
+				continue
+			}
+			if wf.rest != nil {
+				got := w.send(ctx, t, l.who, wf.rest.method, wf.rest.path, wf.rest.json, nil)
+				require.Equal(t, want, httpAnswer(t, got), "REST: %s: %d %s", what, got.code, got.body)
+				if got.code >= 400 {
+					require.Contains(t, got.body, `"error":"`, "REST says what went wrong in JSON: %s", what)
+				}
+			}
+			// A page is made for a browser, so only a browser, or nobody,
+			// asks one. TestEveryRouteOutsideTheAPIRefusesAToken is the
+			// rule for a program that tries.
+			if wf.page != nil && l.who.credential == "" {
+				got := w.send(ctx, t, l.who, wf.page.method, wf.page.path, "", wf.page.form)
+				require.Equal(t, want, httpAnswer(t, got), "the pages: %s: %d", what, got.code)
+			}
+		}
+	}
+
+	// Nothing above changed anything: every request was about something
+	// that is not there.
+	people, _, err := w.core.People(ctx, adaBrowser.actor, core.PersonFilter{})
+	require.NoError(t, err)
+	require.Len(t, people, 2)
+	view, err := w.core.Account(ctx, adaBrowser.actor)
+	require.NoError(t, err)
+	require.Len(t, view.Tokens, 2)
+	ns, err := w.core.Namespace(ctx, adaBrowser.actor, core.Own)
+	require.NoError(t, err)
+	require.Empty(t, ns.Connections)
+}
+
+// coreAnswer reads the core's error as one of the three answers. Any other
+// error means the asker got past "may they?" and the workflow then found
+// nothing to do, which is what every workflow in the table is set up for.
+func coreAnswer(err error) string {
+	switch {
+	case errors.Is(err, core.ErrNotSignedIn):
+		return nobody
+	case errors.Is(err, core.ErrRefused):
+		return refused
+	}
+	return yes
+}
+
+// httpAnswer reads a response as one of the three answers. Being sent to
+// the sign-in page is a page's way of saying "not signed in".
+func httpAnswer(t *testing.T, a answer) string {
+	t.Helper()
+	require.Less(t, a.code, 500, "the server failed: %s", a.body)
+	switch {
+	case a.code == http.StatusUnauthorized:
+		return nobody
+	case a.code == http.StatusSeeOther && strings.HasPrefix(a.location, core.LoginPath):
+		return nobody
+	case a.code == http.StatusForbidden:
+		return refused
+	}
+	return yes
+}
+
+// Rule: there is no workflow the table above leaves out. A method added to
+// the core that takes an actor is either in the table, with what it takes
+// to be allowed, or listed here with the reason it has a rule of its own.
+func TestEveryWorkflowIsInTheTable(t *testing.T) {
+	apart := map[string]string{ //nolint:gosec // names of methods and why, no credential
+		"SignIn":               "takes the session being replaced, and anyone may sign in",
+		"SignOut":              "ends the asker's own session, whoever they are",
+		"FinishProviderSignIn": "takes the session being replaced, and anyone may sign in",
+		"EndCredential":        "a credential may always end itself: TestLoginWhoamiLogout",
+		"AttachRelay":          "only a CLI sign-in runs a relay: TestRelayEndpointRefuses",
+	}
+	covered := map[string]bool{}
+	for _, wf := range workflows {
+		covered[wf.method] = true
+	}
+	actor := reflect.TypeFor[core.Actor]()
+	service := reflect.TypeFor[*core.Service]()
+	var takesAnActor []string
+	for m := range service.Methods() {
+		takes := false
+		for i := range m.Type.NumIn() {
+			takes = takes || m.Type.In(i) == actor
+		}
+		if !takes {
+			continue
+		}
+		takesAnActor = append(takesAnActor, m.Name)
+		if _, ok := apart[m.Name]; ok {
+			require.False(t, covered[m.Name], "%s is in the table and listed as apart from it", m.Name)
+			continue
+		}
+		require.True(t, covered[m.Name], "core.Service.%s takes an actor and is not in the table of workflows", m.Name)
+	}
+	for name := range apart {
+		require.True(t, slices.Contains(takesAnActor, name), "%s is listed as apart and is not a workflow", name)
+	}
+	for name := range covered {
+		require.True(t, slices.Contains(takesAnActor, name), "the table names %s, which is not a workflow", name)
+	}
+}

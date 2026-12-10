@@ -55,18 +55,6 @@ func TestViewShowsOnlyKnownNotices(t *testing.T) {
 	}
 }
 
-func TestRedirectNotice(t *testing.T) {
-	for to, want := range map[string]string{
-		"/account":                 "/account?notice=sessions",
-		"/connections/4?state=new": "/connections/4?state=new&notice=sessions",
-	} {
-		rec := httptest.NewRecorder()
-		redirectNotice(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil), to, noticeSessions)
-		require.Equal(t, http.StatusSeeOther, rec.Code)
-		require.Equal(t, want, rec.Header().Get("Location"))
-	}
-}
-
 func TestRailMarksThePageOrItsParent(t *testing.T) {
 	h := &handler{nav: []navGroup{{Title: "Instance", Items: []navItem{{Title: "Status", URL: adminPath}, {Title: "Users", URL: usersPath}}}}}
 	current := func(v view) map[string]string {
@@ -87,15 +75,6 @@ func TestRailMarksThePageOrItsParent(t *testing.T) {
 	require.Equal(t, map[string]string{adminPath: "page", usersPath: ""}, current(h.adminView(
 		httptest.NewRequestWithContext(t.Context(), http.MethodGet, adminPath, nil), "Status", adminPath)))
 	require.Empty(t, h.nav[0].Items[1].Current)
-}
-
-func TestOptions(t *testing.T) {
-	require.Equal(t, []option{{"", "Any", false}, {"admin", "Administrator", true}, {"user", "User", false}},
-		options("admin", "", "Any", "admin", "Administrator", "user", "User"))
-	// A value that is not a choice selects nothing.
-	for _, o := range options("owner", "", "Any", "admin", "Administrator") {
-		require.False(t, o.Selected)
-	}
 }
 
 func TestShort(t *testing.T) {

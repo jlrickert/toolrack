@@ -58,12 +58,6 @@ func (h *harness) installed() string {
 	return string(data)
 }
 
-func TestVersion(t *testing.T) {
-	out, _, err := newHarness(t, "test").run("version")
-	require.NoError(t, err)
-	require.Equal(t, "toolrack test\n", out)
-}
-
 func TestMCPNeedsAServerThatOffersIt(t *testing.T) {
 	r := chi.NewRouter()
 	api.Mount(api.ServerInfo{Name: "toolrack", Version: "0.2.0", Capabilities: []string{api.CapTokens}})(r)

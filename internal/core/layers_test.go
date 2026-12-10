@@ -44,3 +44,35 @@ func TestNoAdapterReachesAnEngine(t *testing.T) {
 		require.NotZero(t, checked, "no Go files found in internal/%s", adapter)
 	}
 }
+
+// Rule: the core is a library a program other than toolrackd can build. It
+// knows nothing of HTTP, reads no environment and no file, and depends on
+// nothing that hosts or serves it: only on its engines.
+func TestTheCoreCanBeEmbedded(t *testing.T) {
+	const module = "github.com/jlrickert/toolrack/"
+	allowed := []string{module + "internal/auth", module + "internal/gateway"}
+	refused := []string{"net/http", "os", "flag", "io/fs", "html/template"}
+	entries, err := os.ReadDir(".")
+	require.NoError(t, err)
+	checked := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), e.Name(), nil, parser.ImportsOnly)
+		require.NoError(t, err)
+		checked++
+		for _, imp := range file.Imports {
+			path, err := strconv.Unquote(imp.Path.Value)
+			require.NoError(t, err)
+			for _, r := range refused {
+				require.Falsef(t, path == r || strings.HasPrefix(path, r+"/"),
+					"internal/core/%s imports %s: the core knows no HTTP, environment or file", e.Name(), path)
+			}
+			if strings.HasPrefix(path, module) {
+				require.Containsf(t, allowed, path, "internal/core/%s imports %s: the core depends only on its engines", e.Name(), path)
+			}
+		}
+	}
+	require.NotZero(t, checked)
+}
