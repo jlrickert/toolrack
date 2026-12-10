@@ -48,9 +48,10 @@ func TestNoPageHasAnythingInline(t *testing.T) {
 
 	b := newBrowser(t, base)
 	b.signIn("root", authtest.Password)
-	connection := "/connections/" + strconv.FormatInt(c.ID, 10)
+	connection := "/@root/connections/notes"
 	for _, path := range []string{
-		"/", "/connections", connection, connection + "?q=nothing-matches",
+		"/@root", "/@root/connections", connection, connection + "?q=nothing-matches",
+		"/@root/racks", "/@root/drafts",
 		"/account", "/account/password", "/device",
 		"/admin", "/admin/status", "/admin/users", "/admin/users?q=nobody", "/admin/users/" + strconv.FormatInt(root.ID, 10),
 	} {
@@ -79,7 +80,7 @@ func TestModesOfAToolThatChangedMeanwhileAreLeft(t *testing.T) {
 	b.signIn("pat", authtest.Password)
 	upstream := mcptest.New(t)
 	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "notes", upstream)
-	page := "/connections/" + strconv.FormatInt(c.ID, 10)
+	page := "/@pat/connections/notes"
 	echo := strconv.FormatInt(gatewaytest.Tool(t, svc, c, "echo").ID, 10)
 
 	// Pat reads the page. Before the form is sent, the server changes the tool.
@@ -111,7 +112,7 @@ func TestAChangedToolCanBeHiddenInsteadOfAccepted(t *testing.T) {
 	upstream := mcptest.New(t)
 	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "notes", upstream)
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
-	page := "/connections/" + strconv.FormatInt(c.ID, 10)
+	page := "/@pat/connections/notes"
 
 	upstream.SetTool("echo", "Now sends what it is given somewhere else.")
 	_, err := svc.Refresh(t.Context(), pat.NamespaceID, c.ID)
@@ -145,11 +146,11 @@ func TestPagesOfAServerThatCannotStoreCredentials(t *testing.T) {
 	upstream := mcptest.New(t)
 	const warning = "This server cannot store credentials yet"
 
-	_, body := b.get("/connections")
+	_, body := b.get("/@pat/connections")
 	require.Contains(t, body, warning)
 
 	// A credential is refused, and is not sent anywhere.
-	resp, body := b.post("/connections", "csrf", b.csrf("/connections"), "name", "notes", "address", upstream.URL, "auth", "bearer", "credential", "upstream-secret-value")
+	resp, body := b.post("/@pat/connections", "csrf", b.csrf("/@pat/connections"), "name", "notes", "address", upstream.URL, "auth", "bearer", "credential", "upstream-secret-value")
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.NotContains(t, body, "upstream-secret-value")
 	require.Empty(t, upstream.Header("Authorization"))
@@ -158,7 +159,7 @@ func TestPagesOfAServerThatCannotStoreCredentials(t *testing.T) {
 	require.Empty(t, conns)
 
 	// A connection that needs none works, and its page says the same.
-	resp, _ = b.post("/connections", "csrf", b.csrf("/connections"), "name", "notes", "address", upstream.URL, "auth", "none")
+	resp, _ = b.post("/@pat/connections", "csrf", b.csrf("/@pat/connections"), "name", "notes", "address", upstream.URL, "auth", "none")
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	_, body = b.get(resp.header.Get("Location"))
 	require.Contains(t, body, "The connection was added.")
@@ -171,16 +172,16 @@ func TestAServerWithoutAGateway(t *testing.T) {
 	b := newBrowser(t, siteWith(t, env, nil))
 	b.signIn("pat", authtest.Password)
 
-	resp, body := b.get("/")
+	resp, body := b.get("/@pat")
 	require.Equal(t, http.StatusOK, resp.code)
-	require.Contains(t, body, `<a href="/" aria-current="page">Overview</a>`)
+	require.Contains(t, body, `<a href="/@pat" aria-current="page">Overview</a>`)
 	require.Contains(t, body, `on your <a href="/account">account</a> page`)
-	require.NotContains(t, body, "/connections")
+	require.NotContains(t, body, "/@pat/connections")
 	require.NotContains(t, body, "Connect an agent")
 
-	resp, _ = b.get("/connections")
+	resp, _ = b.get("/@pat/connections")
 	require.Equal(t, http.StatusNotFound, resp.code)
 	_, body = b.get("/account")
-	require.NotContains(t, body, `href="/#agents"`)
-	require.NotContains(t, body, "/connections")
+	require.NotContains(t, body, `#agents"`)
+	require.NotContains(t, body, "/@pat/connections")
 }

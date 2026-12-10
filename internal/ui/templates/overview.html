@@ -2,7 +2,7 @@
 <header class="page-head">
   <h1>Overview</h1>
   {{- if .Data.HasTools}}
-  <a class="button" href="/connections#new-connection">New connection</a>
+  <a class="button" href="{{.Data.ConnectionsURL}}#new-connection">New connection</a>
   {{- end}}
 </header>
 {{- template "flashes" .}}
@@ -26,7 +26,7 @@
     {{- template "connections" (dict "Rows" .Data.Connections)}}
     <p class="hint">Direct is how many of a connection's tools your agents can call now.</p>
     {{- else}}
-    <p class="empty">No connections yet. <a href="/connections#new-connection">Add an MCP server</a>, then choose which of its tools your agents may call.</p>
+    <p class="empty">No connections yet. <a href="{{.Data.ConnectionsURL}}#new-connection">Add an MCP server</a>, then choose which of its tools your agents may call.</p>
     {{- end}}
   </div>
 </section>

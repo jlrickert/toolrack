@@ -212,10 +212,10 @@ func requireNothingInline(t *testing.T, path, body string) {
 
 // Where a person's pages are.
 
-func connectionsURL(auth.User) string { return "/connections" }
+func connectionsURL(u auth.User) string { return "/@" + u.Username + "/connections" }
 
-func connectionURL(_ auth.User, c gateway.Connection) string {
-	return "/connections/" + strconv.FormatInt(c.ID, 10)
+func connectionURL(u auth.User, c gateway.Connection) string {
+	return connectionsURL(u) + "/" + c.Name
 }
 
 func userURL(u auth.User) string { return "/admin/users/" + strconv.FormatInt(u.ID, 10) }

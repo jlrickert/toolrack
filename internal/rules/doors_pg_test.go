@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -75,7 +76,16 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~"},
-		page: &request{method: "GET", path: "/connections"},
+		page: &request{method: "GET", path: "/@{me}/connections"},
+	},
+	{
+		name: "open a namespace", kind: read, method: "Open",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Open(ctx, a, core.Own)
+			return err
+		},
+		// REST has no request for it alone: seeing a namespace opens it.
+		page: &request{method: "GET", path: "/@{me}/racks"},
 	},
 	{
 		name: "see a connection", kind: read, method: "Connection",
@@ -84,7 +94,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/connections/absent"},
-		page: &request{method: "GET", path: "/connections/" + missing},
+		page: &request{method: "GET", path: "/@{me}/connections/absent"},
 	},
 	{
 		name: "list the calls", kind: read, method: "Calls",
@@ -115,7 +125,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{}`},
-		page: &request{method: "POST", path: "/connections", form: none},
+		page: &request{method: "POST", path: "/@{me}/connections", form: none},
 	},
 	{
 		name: "add a relay's server", kind: manage, method: "AddRelayConnection",
@@ -124,7 +134,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{"name":"absent","relay":"absent","server":"absent"}`},
-		page: &request{method: "POST", path: "/connections/relay", form: form("name", "absent", "relay", "absent", "server", "absent")},
+		page: &request{method: "POST", path: "/@{me}/connections", form: form("name", "absent", "relay", "absent", "server", "absent")},
 	},
 	{
 		name: "disconnect a relay", kind: manage, method: "DisconnectRelay",
@@ -132,7 +142,7 @@ var workflows = []workflow{
 			return c.DisconnectRelay(ctx, a, "absent")
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/account/relays/absent"},
-		page: &request{method: "POST", path: "/connections/relay/disconnect", form: form("relay", "absent")},
+		page: &request{method: "POST", path: "/account/relays/disconnect", form: form("relay", "absent")},
 	},
 	{
 		name: "list a connection's tools again", kind: manage, method: "RefreshConnection",
@@ -141,7 +151,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/refresh"},
-		page: &request{method: "POST", path: "/connections/" + missing + "/refresh", form: none},
+		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/refresh", form: none},
 	},
 	{
 		name: "set a connection's credential", kind: manage, method: "SetCredential",
@@ -149,7 +159,7 @@ var workflows = []workflow{
 			return c.SetCredential(ctx, a, core.Own, core.ByName("absent"), core.Credential{})
 		},
 		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/connections/absent/credential", json: `{"kind":"none"}`},
-		page: &request{method: "POST", path: "/connections/" + missing + "/credential", form: form("auth", "none")},
+		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/credential", form: form("auth", "none")},
 	},
 	{
 		name: "decide which tools are offered", kind: manage, method: "ChangeTools",
@@ -158,7 +168,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/tools", json: `{}`},
-		page: &request{method: "POST", path: "/connections/" + missing + "/modes", form: none},
+		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/modes", form: none},
 	},
 	{
 		name: "remove a connection", kind: manage, method: "RemoveConnection",
@@ -166,7 +176,7 @@ var workflows = []workflow{
 			return c.RemoveConnection(ctx, a, core.Own, core.ByName("absent"))
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/connections/absent"},
-		page: &request{method: "POST", path: "/connections/" + missing + "/remove", form: none},
+		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/remove", form: none},
 	},
 	{
 		name: "make an access token", kind: widen, method: "CreateToken",
@@ -385,7 +395,9 @@ func TestEveryDoorGivesTheSameAnswer(t *testing.T) {
 			// asks one. TestEveryRouteOutsideTheAPIRefusesAToken is the
 			// rule for a program that tries.
 			if wf.page != nil && l.who.credential == "" {
-				got := w.send(ctx, t, l.who, wf.page.method, wf.page.path, "", wf.page.form)
+				// A namespace's pages are under its name: the asker's own.
+				path := strings.ReplaceAll(wf.page.path, "{me}", cmp.Or(l.who.actor.Person.Username, "nobody"))
+				got := w.send(ctx, t, l.who, wf.page.method, path, "", wf.page.form)
 				require.Equal(t, want, httpAnswer(t, got), "the pages: %s: %d", what, got.code)
 			}
 		}

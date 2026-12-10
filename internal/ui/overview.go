@@ -6,15 +6,17 @@ import (
 	"strings"
 
 	"github.com/jlrickert/toolrack/internal/api"
-	"github.com/jlrickert/toolrack/internal/core"
 )
 
-// The page at /: what toolrack is for someone who is not signed in, and
-// for someone who is, what waits for them and how to connect an agent.
+// The page at /, which says what toolrack is to someone who is not signed
+// in, and a namespace's first page: what waits for its owner and how to
+// connect an agent.
 
+// serveHome shows the landing page, or sends someone who is signed in to
+// their own namespace.
 func (h *handler) serveHome(w http.ResponseWriter, r *http.Request) {
 	if signedIn(r) && h.core != nil {
-		h.serveOverview(w, r)
+		seeOther(w, r, namespaceURL(actor(r).Person.Username))
 		return
 	}
 	show(h, w, h.t.home, h.view(r, "Home"), none{})
@@ -27,24 +29,28 @@ type attention struct {
 
 type overviewData struct {
 	// HasTools is false when the server has no gateway.
-	HasTools    bool
-	Connections []connectionRow
-	Needs       []attention
+	HasTools bool
+	// ConnectionsURL is where the namespace's connections are.
+	ConnectionsURL string
+	Connections    []connectionRow
+	Needs          []attention
 	// AgentAddress is where an agent reaches this person's tools.
 	AgentAddress string
 }
 
-// serveOverview shows a signed-in person what waits for them, their
+// serveOverview shows a namespace: what waits for its owner, its
 // connections, and how to connect an agent.
 func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
 	data := overviewData{HasTools: h.hasTools()}
+	var name string
 	if data.HasTools {
-		ns, err := h.core.Namespace(r.Context(), actor(r), core.Own)
+		ns, err := h.core.Namespace(r.Context(), actor(r), namespaceIn(r))
 		if !h.answer(w, r, "reading the namespace failed", err) {
 			return
 		}
+		name = ns.Namespace.Name
 		for _, c := range ns.Connections {
-			row := connectionRowOf(c)
+			row := connectionRowOf(name, c)
 			data.Connections = append(data.Connections, row)
 			switch {
 			case c.Changed == 1:
@@ -57,8 +63,15 @@ func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		data.AgentAddress = agentAddress(h.opts.BaseURL, r)
+	} else {
+		ns, err := h.core.Open(r.Context(), actor(r), namespaceIn(r))
+		if !h.answer(w, r, "opening a namespace failed", err) {
+			return
+		}
+		name = ns.Name
 	}
-	show(h, w, h.t.overview, h.userView(r, "Overview", "/"), data)
+	data.ConnectionsURL = connectionsURL(name)
+	show(h, w, h.t.overview, h.userView(r, "Overview", name, namespaceURL(name)), data)
 }
 
 // agentAddress is the address an agent reaches this server's tools at:

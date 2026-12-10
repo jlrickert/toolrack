@@ -16,6 +16,8 @@ import (
 // their agents may call. Everything a connection's server says (a tool's
 // name, title, description, and schema) is shown as text and nothing more.
 
+// connectionsPath is where a namespace's connections are, below the
+// namespace's own address.
 const connectionsPath = "/connections"
 
 const (
@@ -25,29 +27,32 @@ const (
 	descriptionShown = 240
 )
 
-// mountConnections registers the pages on a router that already requires a
-// browser session.
+// mountConnections registers the pages of a namespace's connections on a
+// router that already requires a browser session. A connection is addressed
+// by its name, which cannot change, as the API addresses it.
 func (h *handler) mountConnections(r chi.Router) {
-	r.Get(connectionsPath, h.serveConnections)
-	r.Post(connectionsPath, h.postConnection)
-	r.Post(relayAddPath, h.postRelayConnection)
+	list, one := namespacePattern+connectionsPath, namespacePattern+connectionsPath+"/{connection}"
+	r.Get(list, h.serveConnections)
+	r.Post(list, h.postConnection)
+	r.Get(one, h.serveConnection)
+	r.Post(one+"/refresh", h.postConnectionRefresh)
+	r.Post(one+"/credential", h.postConnectionCredential)
+	r.Post(one+"/remove", h.postConnectionRemove)
+	r.Post(one+"/modes", h.postConnectionModes)
+	r.Post(one+"/tools/{tool}/accept", h.postToolAccept)
+	// A relay is its person's, whichever namespace they are looking at.
 	r.Post(relayDisconnectPath, h.postRelayDisconnect)
-	r.Get(connectionsPath+"/{id}", h.serveConnection)
-	r.Post(connectionsPath+"/{id}/refresh", h.postConnectionRefresh)
-	r.Post(connectionsPath+"/{id}/credential", h.postConnectionCredential)
-	r.Post(connectionsPath+"/{id}/remove", h.postConnectionRemove)
-	r.Post(connectionsPath+"/{id}/modes", h.postConnectionModes)
-	r.Post(connectionsPath+"/{id}/tools/{tool}/accept", h.postToolAccept)
 }
 
-// Where an offered server is added, and where a relay is disconnected.
-const (
-	relayAddPath        = connectionsPath + "/relay"
-	relayDisconnectPath = relayAddPath + "/disconnect"
-)
+// relayDisconnectPath is where a person disconnects one of their relays.
+const relayDisconnectPath = accountPath + "/relays/disconnect"
 
-func connectionURL(id int64) string {
-	return connectionsPath + "/" + strconv.FormatInt(id, 10)
+// connectionsURL is the address of a namespace's connections.
+func connectionsURL(namespace string) string { return namespaceURL(namespace) + connectionsPath }
+
+// connectionURL is the address of one connection.
+func connectionURL(namespace, name string) string {
+	return connectionsURL(namespace) + "/" + url.PathEscape(name)
 }
 
 // connectionRow is a connection as the pages show it.
@@ -68,10 +73,10 @@ type connectionRow struct {
 
 // connectionRowOf describes a connection and whether it can be used right
 // now, which only a relay connection can fail.
-func connectionRowOf(state core.ConnectionState) connectionRow {
+func connectionRowOf(namespace string, state core.ConnectionState) connectionRow {
 	c, online := state.Connection, state.Online
 	row := connectionRow{
-		Connection: c, URL: connectionURL(c.ID), State: "not listed yet", Listed: "never", Credential: "none",
+		Connection: c, URL: connectionURL(namespace, c.Name), State: "not listed yet", Listed: "never", Credential: "none",
 		Relayed:    c.Kind == core.KindRelay,
 		RemoveText: "Its tools disappear from your agents at once, and its credential is deleted. This cannot be undone.",
 	}
@@ -140,34 +145,40 @@ type offerRow struct {
 }
 
 type connectionsData struct {
-	Connections []connectionRow
-	Relays      []relayRow
-	Form        connectionForm
+	// URL is the page's own address, which its forms post to, and
+	// DisconnectURL where a relay is disconnected.
+	URL, DisconnectURL string
+	Connections        []connectionRow
+	Relays             []relayRow
+	Form               connectionForm
 	// CanStore is false when the server has no key to seal a credential.
 	CanStore bool
 }
 
-func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, form connectionForm, problem string) {
-	ns, err := h.core.Namespace(r.Context(), actor(r), core.Own)
+// renderConnections shows a namespace's connections. The namespace is the
+// one the core answers with: a name the person may not open is not found.
+func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, namespace string, form connectionForm, problem string) {
+	ns, err := h.core.Namespace(r.Context(), actor(r), namespace)
 	if !h.answer(w, r, "reading the namespace failed", err) {
 		return
 	}
-	data := connectionsData{Form: form, CanStore: ns.CanStoreCredentials}
+	name := ns.Namespace.Name
+	data := connectionsData{URL: connectionsURL(name), DisconnectURL: relayDisconnectPath, Form: form, CanStore: ns.CanStoreCredentials}
 	for _, c := range ns.Connections {
-		data.Connections = append(data.Connections, connectionRowOf(c))
+		data.Connections = append(data.Connections, connectionRowOf(name, c))
 	}
 	for _, info := range ns.Relays {
 		row := relayRow{Name: info.Name, Since: info.Since.UTC().Format(timeLayout)}
 		for _, o := range info.Offers {
 			offer := offerRow{Relay: info.Name, Server: o.Server, ConnectionName: o.ConnectionName, FieldID: "add-" + info.Name + "-" + o.Server}
 			if o.ConnectionID != 0 {
-				offer.ConnectionURL = connectionURL(o.ConnectionID)
+				offer.ConnectionURL = connectionURL(name, o.ConnectionName)
 			}
 			row.Offers = append(row.Offers, offer)
 		}
 		data.Relays = append(data.Relays, row)
 	}
-	v := h.userView(r, "Connections", connectionsPath)
+	v := h.userView(r, "Connections", name, data.URL)
 	v.Error = problem
 	show(h, w, h.t.connections, v, data)
 }
@@ -177,11 +188,21 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, form
 const authHint = "How toolrack signs in to the server. Leave the two fields below empty for none."
 
 func (h *handler) serveConnections(w http.ResponseWriter, r *http.Request) {
-	h.renderConnections(w, r, connectionForm{Auth: credentialField("", authHint)}, "")
+	h.renderConnections(w, r, namespaceIn(r), connectionForm{Auth: credentialField("", authHint)}, "")
 }
 
+// postConnection adds a connection: to a server at an address, or, when the
+// form names a relay, to a server one of the person's relays offers. A
+// relay offers, and only its person adds.
 func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	namespace := namespaceIn(r)
+	if relay := r.PostFormValue("relay"); relay != "" {
+		added, err := h.core.AddRelayConnection(r.Context(), actor(r), namespace,
+			strings.TrimSpace(r.PostFormValue("name")), relay, r.PostFormValue("server"))
+		h.added(w, r, namespace, added, err, connectionForm{Auth: credentialField("", authHint)})
+		return
+	}
 	credential := credentialOf(r)
 	form := connectionForm{
 		Name:    strings.TrimSpace(r.PostFormValue("name")),
@@ -189,50 +210,43 @@ func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 		Header:  credential.Header,
 		Auth:    credentialField(credential.Kind, authHint),
 	}
-	added, err := h.core.AddConnection(r.Context(), actor(r), core.Own, core.NewConnection{
+	added, err := h.core.AddConnection(r.Context(), actor(r), namespace, core.NewConnection{
 		Name: form.Name, Address: form.Address, Credential: credential,
 	})
-	h.added(w, r, added, err, form)
-}
-
-// postRelayConnection adds a connection to a server one of the person's
-// relays offers: a relay offers, and only its person adds.
-func (h *handler) postRelayConnection(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	added, err := h.core.AddRelayConnection(r.Context(), actor(r), core.Own,
-		strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("relay"), r.PostFormValue("server"))
-	h.added(w, r, added, err, connectionForm{Auth: credentialField("", authHint)})
+	h.added(w, r, namespace, added, err, form)
 }
 
 func (h *handler) postRelayDisconnect(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	name := r.PostFormValue("relay")
+	// Back to the person's own connections, where their relays are listed.
+	own := actor(r).Person.Username
 	h.settle(w, r, h.core.DisconnectRelay(r.Context(), actor(r), name), change{
 		what:  "relay disconnected",
 		attrs: []any{"relay", name},
 		again: func(problem string) {
-			h.renderConnections(w, r, connectionForm{Auth: credentialField("", authHint)}, problem)
+			h.renderConnections(w, r, own, connectionForm{Auth: credentialField("", authHint)}, problem)
 		},
-		to: connectionsPath, notice: noticeRelayDisconnected,
+		to: connectionsURL(own), notice: noticeRelayDisconnected,
 	})
 }
 
 // added answers a posted new connection: on to its page with its tools
 // listed, or the connections page again with what was wrong.
-func (h *handler) added(w http.ResponseWriter, r *http.Request, added core.Added, err error, form connectionForm) {
+func (h *handler) added(w http.ResponseWriter, r *http.Request, namespace string, added core.Added, err error, form connectionForm) {
 	c := added.Connection
 	answer := change{
 		what:  "connection added",
-		attrs: []any{"connection", c.ID},
-		again: func(problem string) { h.renderConnections(w, r, form, problem) },
-		to:    connectionURL(c.ID), notice: noticeConnectionAdded,
+		attrs: []any{"namespace", namespace, "connection", c.Name},
+		again: func(problem string) { h.renderConnections(w, r, namespace, form, problem) },
+		to:    connectionURL(namespace, c.Name), notice: noticeConnectionAdded,
 	}
 	if err == nil && added.ListErr != nil {
 		// The connection stays, and its page says what went wrong.
 		err = added.ListErr
 		answer.what = "listing a new connection's tools"
 		answer.again = func(problem string) {
-			h.renderConnection(w, r, c.ID, "The connection was added, but its tools could not be listed. "+problem)
+			h.renderConnection(w, r, namespace, c.Name, "The connection was added, but its tools could not be listed. "+problem)
 		}
 	}
 	h.settle(w, r, err, answer)
@@ -304,8 +318,9 @@ const toolsPart = "tools"
 var toolStates = []string{core.StateDirect, core.StateHidden, core.StateChanged, core.StateMissing}
 
 // renderConnection shows one connection. A connection that is not in the
-// person's namespace does not exist for them.
-func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id int64, problem string) {
+// namespace, or in a namespace the person may not open, does not exist for
+// them.
+func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, namespace, name, problem string) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	query, state := strings.TrimSpace(q.Get("q")), ""
@@ -318,7 +333,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 	var view core.ConnectionView
 	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
 		var err error
-		view, err = h.core.Connection(ctx, actor(r), core.Own, core.ByID(id), core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+		view, err = h.core.Connection(ctx, actor(r), namespace, core.ByName(name), core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
 		return view.Tools, view.Total, err
 	})
 	if !h.answer(w, r, "reading a connection failed", err) {
@@ -326,7 +341,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 	}
 	c := view.Connection.Connection
 
-	row := connectionRowOf(view.Connection)
+	row := connectionRowOf(namespace, view.Connection)
 	filter := url.Values{"q": {query}, "state": {state}}
 	data := connectionData{
 		C: row,
@@ -354,69 +369,64 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 				definitionText(t.Title, t.Description, t.Schema))},
 		})
 	}
-	v := h.userView(r, c.Name, connectionsPath)
-	v.Crumb, v.Error = &crumb{Title: "Connections", URL: connectionsPath}, problem
+	v := h.userView(r, c.Name, namespace, connectionsURL(namespace))
+	v.Crumb, v.Error = &crumb{Title: "Connections", URL: connectionsURL(namespace)}, problem
 	// Shown too as the answer to adding it, from the list's address.
 	v.address = row.URL
 	show(h, w, h.t.connection, v, data)
 }
 
 func (h *handler) serveConnection(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	h.renderConnection(w, r, id, "")
+	h.renderConnection(w, r, namespaceIn(r), connectionIn(r), "")
 }
+
+// connectionIn is the connection's name in the request's address.
+func connectionIn(r *http.Request) string { return chi.URLParam(r, "connection") }
 
 // changeConnection runs one change to the connection in the address and
 // answers: on with a notice, the connection's page again with what was
-// wrong, or 404 for a connection that is not in the person's namespace.
-func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what, to string, n notice, apply func(id int64) error) {
+// wrong, or 404 for a connection the person cannot see. An empty to is the
+// connection's own page.
+func (h *handler) changeConnection(w http.ResponseWriter, r *http.Request, what, to string, n notice, apply func(namespace string, c core.ConnectionRef) error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	id, ok := pathID(r, "id")
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
+	namespace, name := namespaceIn(r), connectionIn(r)
 	if to == "" {
-		to = connectionURL(id)
+		to = connectionURL(namespace, name)
 	}
-	h.settle(w, r, apply(id), change{
+	h.settle(w, r, apply(namespace, core.ByName(name)), change{
 		what:  what,
-		attrs: []any{"connection", id},
-		again: func(problem string) { h.renderConnection(w, r, id, problem) },
+		attrs: []any{"namespace", namespace, "connection", name},
+		again: func(problem string) { h.renderConnection(w, r, namespace, name, problem) },
 		to:    to, notice: n,
 	})
 }
 
 func (h *handler) postConnectionRefresh(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "connection refreshed", "", noticeRefreshed, func(id int64) error {
-		_, err := h.core.RefreshConnection(r.Context(), actor(r), core.Own, core.ByID(id))
+	h.changeConnection(w, r, "connection refreshed", "", noticeRefreshed, func(namespace string, c core.ConnectionRef) error {
+		_, err := h.core.RefreshConnection(r.Context(), actor(r), namespace, c)
 		return err
 	})
 }
 
 func (h *handler) postConnectionCredential(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "connection credential replaced", "", noticeCredentialSaved, func(id int64) error {
-		return h.core.SetCredential(r.Context(), actor(r), core.Own, core.ByID(id), credentialOf(r))
+	h.changeConnection(w, r, "connection credential replaced", "", noticeCredentialSaved, func(namespace string, c core.ConnectionRef) error {
+		return h.core.SetCredential(r.Context(), actor(r), namespace, c, credentialOf(r))
 	})
 }
 
 func (h *handler) postConnectionRemove(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "connection removed", connectionsPath, noticeConnectionRemoved, func(id int64) error {
-		return h.core.RemoveConnection(r.Context(), actor(r), core.Own, core.ByID(id))
+	h.changeConnection(w, r, "connection removed", connectionsURL(namespaceIn(r)), noticeConnectionRemoved, func(namespace string, c core.ConnectionRef) error {
+		return h.core.RemoveConnection(r.Context(), actor(r), namespace, c)
 	})
 }
 
 func (h *handler) postToolAccept(w http.ResponseWriter, r *http.Request) {
-	h.changeConnection(w, r, "tool definition accepted", "", noticeToolAccepted, func(id int64) error {
+	h.changeConnection(w, r, "tool definition accepted", "", noticeToolAccepted, func(namespace string, c core.ConnectionRef) error {
 		toolID, ok := pathID(r, "tool")
 		if !ok {
 			return core.ErrNotFound
 		}
-		_, err := h.core.ChangeTools(r.Context(), actor(r), core.Own, core.ByID(id), core.ToolChanges{
+		_, err := h.core.ChangeTools(r.Context(), actor(r), namespace, c, core.ToolChanges{
 			Accept: []core.Seen{{ToolID: toolID, Hash: r.PostFormValue("hash")}},
 		})
 		return err
@@ -445,17 +455,17 @@ func modeChanges(form url.Values) []core.ModeChange {
 // page of the list the person was on.
 func (h *handler) postConnectionModes(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	id, ok := pathID(r, "id")
-	if !ok || r.ParseForm() != nil {
+	namespace, name := namespaceIn(r), connectionIn(r)
+	if r.ParseForm() != nil {
 		http.NotFound(w, r)
 		return
 	}
-	done, err := h.core.ChangeTools(r.Context(), actor(r), core.Own, core.ByID(id), core.ToolChanges{Modes: modeChanges(r.PostForm)})
+	done, err := h.core.ChangeTools(r.Context(), actor(r), namespace, core.ByName(name), core.ToolChanges{Modes: modeChanges(r.PostForm)})
 	c := change{
 		what:  "tool modes saved",
-		attrs: []any{"connection", id, "changed", done.Changed, "stale", done.Stale},
-		again: func(problem string) { h.renderConnection(w, r, id, problem) },
-		to:    connectionURL(id), notice: noticeModesSaved,
+		attrs: []any{"namespace", namespace, "connection", name, "changed", done.Changed, "stale", done.Stale},
+		again: func(problem string) { h.renderConnection(w, r, namespace, name, problem) },
+		to:    connectionURL(namespace, name), notice: noticeModesSaved,
 	}
 	if next := r.PostForm.Get("return"); strings.HasPrefix(next, c.to+"?") {
 		c.to = core.SafeNext(next)

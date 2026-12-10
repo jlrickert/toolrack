@@ -33,7 +33,7 @@ func railPages(t *testing.T) (*browser, []string) {
 	b := newBrowser(t, siteWith(t, env, svc))
 	b.signIn("root", authtest.Password)
 	return b, []string{
-		"/", connectionsURL(root), connectionURL(root, c), connectionURL(root, c) + "?q=echo",
+		"/@root", "/@root/racks", connectionsURL(root), connectionURL(root, c), connectionURL(root, c) + "?q=echo",
 		"/account", "/admin", "/admin/users", "/admin/users?q=root", userURL(root),
 	}
 }
@@ -88,7 +88,7 @@ func TestAPageWithoutTheRailIsLoadedWhole(t *testing.T) {
 // sent the list alone.
 func TestAFilterIsSentOnlyItsList(t *testing.T) {
 	b, pages := railPages(t)
-	for target, path := range map[string]string{"tools": pages[3], "accounts": pages[7]} {
+	for target, path := range map[string]string{"tools": pages[4], "accounts": pages[8]} {
 		_, whole := b.get(path)
 		require.Contains(t, whole, `hx-target="#`+target+`" hx-swap="outerHTML"`, path)
 
@@ -105,7 +105,7 @@ func TestAFilterIsSentOnlyItsList(t *testing.T) {
 // again, saying why, as the part that goes in the main region.
 func TestARefusedFormAnswersHTMXWithThePageAgain(t *testing.T) {
 	b, pages := railPages(t)
-	connections := pages[1]
+	connections := pages[2]
 	resp, part := b.htmx("main").post(connections, "csrf", b.csrf(connections), "name", "Not A Name", "address", "https://mcp.example.com/mcp", "auth", "none")
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.True(t, strings.HasPrefix(part, "<title>"), "%.80s", part)

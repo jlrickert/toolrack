@@ -1,0 +1,17 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    <h1>{{.Title}}</h1>
+    <p class="planned">Planned. This page is not built yet.</p>
+  </div>
+</header>
+<section class="unit">
+  <div class="unit-label"><h2>What it will hold</h2></div>
+  <div class="unit-body">
+    <p>{{.Data.Will}}</p>
+    {{- with .Data.Now}}
+    <p class="hint">{{.}}</p>
+    {{- end}}
+  </div>
+</section>
+{{end}}
