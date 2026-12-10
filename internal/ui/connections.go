@@ -297,6 +297,10 @@ type connectionData struct {
 	Return string
 }
 
+// toolsPart is the id of the list of tools, which a filter or a pager
+// replaces alone.
+const toolsPart = "tools"
+
 var toolStates = []string{core.StateDirect, core.StateHidden, core.StateChanged, core.StateMissing}
 
 // renderConnection shows one connection. A connection that is not in the
@@ -327,7 +331,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 	data := connectionData{
 		C: row,
 		Filter: filterForm{
-			Action: row.URL, Label: "Name or description", Query: query, Filtered: query != "" || state != "",
+			Action: row.URL, Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
 			Select: selectField{Name: "state", Label: "Show", Options: options(state,
 				"", "All", core.StateDirect, "Direct", core.StateHidden, "Hidden",
 				core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
@@ -337,6 +341,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 		Auth:     credentialField(c.AuthKind, ""),
 		Return:   pageURL(row.URL, filter, page),
 	}
+	data.Pager.Target = toolsPart
 	for _, t := range tools {
 		data.Tools = append(data.Tools, toolRowOf(t))
 	}
@@ -351,6 +356,8 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, id in
 	}
 	v := h.userView(r, c.Name, connectionsPath)
 	v.Crumb, v.Error = &crumb{Title: "Connections", URL: connectionsPath}, problem
+	// Shown too as the answer to adding it, from the list's address.
+	v.address = row.URL
 	show(h, w, h.t.connection, v, data)
 }
 

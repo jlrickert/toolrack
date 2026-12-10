@@ -72,6 +72,10 @@ type userForm struct {
 	Admin                 bool
 }
 
+// accountsPart is the id of the list of accounts, which a filter or a pager
+// replaces alone.
+const accountsPart = "accounts"
+
 type usersData struct {
 	Users  []userRow
 	Filter filterForm
@@ -96,7 +100,7 @@ func (h *handler) renderUsers(w http.ResponseWriter, r *http.Request, form userF
 	}
 	data := usersData{
 		Filter: filterForm{
-			Action: usersPath, Label: "Username or name", Query: query, Filtered: query != "" || role != "",
+			Action: usersPath, Label: "Username or name", Query: query, Filtered: query != "" || role != "", Target: accountsPart,
 			Select: selectField{Name: "role", Label: "Role", Options: options(role,
 				"", "Any", core.RoleAdmin, "Administrator", core.RoleUser, "User")},
 		},
@@ -104,6 +108,7 @@ func (h *handler) renderUsers(w http.ResponseWriter, r *http.Request, form userF
 		Form:   form,
 		MinLen: core.MinPasswordLen,
 	}
+	data.Pager.Target = accountsPart
 	for _, u := range users {
 		data.Users = append(data.Users, userRowOf(u))
 	}

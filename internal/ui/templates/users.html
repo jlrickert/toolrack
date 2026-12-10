@@ -4,7 +4,30 @@
   <a class="button" href="#new-user">New user</a>
 </header>
 {{- template "flashes" .}}
-<section class="unit">
+{{template "part-accounts" .}}
+
+<section class="unit" id="new-user">
+  <div class="unit-label"><h2>New user</h2></div>
+  <div class="unit-body">
+    <form method="post" action="/admin/users" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{- template "field" (dict "Name" "username" "Label" "Username" "Value" .Data.Form.Username "Autocomplete" "off" "Capitalize" "none" "Required" true)}}
+      {{- template "field" (dict "Name" "display_name" "Label" "Name (optional)" "Value" .Data.Form.DisplayName "Autocomplete" "off" "Prose" true)}}
+      {{- template "field" (dict "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "new-password" "MinLength" .Data.MinLen "Required" true "Hint" (print "At least " .Data.MinLen " characters. The user chooses their own at first sign-in."))}}
+      <div class="field check">
+        <input type="checkbox" id="f-admin" name="admin" value="1"{{if .Data.Form.Admin}} checked{{end}}>
+        <label for="f-admin">Administrator</label>
+      </div>
+      <button type="submit" class="button">Create user</button>
+    </form>
+  </div>
+</section>
+{{end}}
+
+{{/* part-accounts: the list alone, for a filter or a pager that changes
+     nothing else on the page. */}}
+{{define "part-accounts"}}
+<section class="unit" id="accounts">
   <div class="unit-label"><h2>Accounts</h2><span class="count">{{.Data.Pager.Total}}</span></div>
   <div class="unit-body">
     {{- template "filters" .Data.Filter}}
@@ -33,23 +56,6 @@
     {{- else}}
     <p class="empty">No accounts yet. Create one below.</p>
     {{- end}}
-  </div>
-</section>
-
-<section class="unit" id="new-user">
-  <div class="unit-label"><h2>New user</h2></div>
-  <div class="unit-body">
-    <form method="post" action="/admin/users" class="stack">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{- template "field" (dict "Name" "username" "Label" "Username" "Value" .Data.Form.Username "Autocomplete" "off" "Capitalize" "none" "Required" true)}}
-      {{- template "field" (dict "Name" "display_name" "Label" "Name (optional)" "Value" .Data.Form.DisplayName "Autocomplete" "off" "Prose" true)}}
-      {{- template "field" (dict "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "new-password" "MinLength" .Data.MinLen "Required" true "Hint" (print "At least " .Data.MinLen " characters. The user chooses their own at first sign-in."))}}
-      <div class="field check">
-        <input type="checkbox" id="f-admin" name="admin" value="1"{{if .Data.Form.Admin}} checked{{end}}>
-        <label for="f-admin">Administrator</label>
-      </div>
-      <button type="submit" class="button">Create user</button>
-    </form>
   </div>
 </section>
 {{end}}

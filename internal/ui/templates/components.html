@@ -61,10 +61,11 @@
 
 {{/* filters: the form above a list that narrows it. Action (the list's
      address), Label (of the text field), Query, Select (a select's
-     arguments), Filtered. */}}
+     arguments), Filtered; optional Target, the id of the list, which htmx
+     then replaces alone. */}}
 {{define "filters"}}
 <search>
-  <form method="get" action="{{.Action}}" class="filters">
+  <form method="get" action="{{.Action}}" class="filters"{{if .Target}} hx-target="#{{.Target}}" hx-swap="outerHTML"{{end}}>
     {{- template "field" (dict "Name" "q" "Label" .Label "Type" "search" "Value" .Query "Autocomplete" "off")}}
     {{- template "select" .Select}}
     <button type="submit" class="button quiet">Apply</button>
@@ -102,10 +103,11 @@
 {{end}}
 
 {{/* pager: From, To, Total, and the addresses Prev and Next, each empty at
-     that end. Shows nothing when everything fits on one page. */}}
+     that end; optional Target, the id of the list, which htmx then
+     replaces alone. Shows nothing when everything fits on one page. */}}
 {{define "pager"}}
 {{- if or .Prev .Next}}
-<nav class="pager" aria-label="Pages">
+<nav class="pager" aria-label="Pages"{{if .Target}} hx-target="#{{.Target}}" hx-swap="outerHTML show:top"{{end}}>
   {{- if .Prev}}
   <a href="{{.Prev}}" rel="prev">Previous</a>
   {{- else}}

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -73,6 +74,16 @@ type browser struct {
 	t    *testing.T
 	base string
 	c    *http.Client
+	// headers are sent with every request, in pairs of name and value.
+	headers []string
+}
+
+// htmx returns the same browser asking as htmx does once a page is loaded:
+// for what goes in the region with the id target.
+func (b *browser) htmx(target string) *browser {
+	as := *b
+	as.headers = []string{"HX-Request", "true", "HX-Target", target}
+	return &as
 }
 
 // newGateway returns a gateway for a test's environment: one that may reach
@@ -135,6 +146,9 @@ type answer struct {
 
 func (b *browser) do(req *http.Request) (answer, string) {
 	b.t.Helper()
+	for i := 0; i+1 < len(b.headers); i += 2 {
+		req.Header.Set(b.headers[i], b.headers[i+1])
+	}
 	resp, err := b.c.Do(req)
 	require.NoError(b.t, err)
 	defer func() { _ = resp.Body.Close() }()
@@ -195,3 +209,13 @@ func requireNothingInline(t *testing.T, path, body string) {
 		require.True(t, strings.HasPrefix(part, ` src="/static/`), "%s has an inline script", path)
 	}
 }
+
+// Where a person's pages are.
+
+func connectionsURL(auth.User) string { return "/connections" }
+
+func connectionURL(_ auth.User, c gateway.Connection) string {
+	return "/connections/" + strconv.FormatInt(c.ID, 10)
+}
+
+func userURL(u auth.User) string { return "/admin/users/" + strconv.FormatInt(u.ID, 10) }

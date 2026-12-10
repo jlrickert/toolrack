@@ -13,6 +13,9 @@ type pager struct {
 	From, To, Total int
 	// Prev and Next are empty on the first and the last page.
 	Prev, Next string
+	// Target is the id of the list. htmx replaces it alone, with the
+	// page's part of that name.
+	Target string
 }
 
 // pageNumber reads a page number from a query value. Anything that is not a
