@@ -71,8 +71,9 @@ type agentEndpoint struct {
 // caller is who a request is from and what they are offered, read once
 // when the request arrives.
 type caller struct {
-	userID, tokenID int64
-	offered         []gateway.Tool
+	userID  int64
+	by      gateway.Caller
+	offered []gateway.Tool
 }
 
 type callerKey struct{}
@@ -81,7 +82,10 @@ func (e *agentEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFrom(r.Context())
 	c := caller{userID: user.ID}
 	if tok, ok := auth.TokenFrom(r.Context()); ok {
-		c.tokenID = tok.ID
+		c.by.TokenID = tok.ID
+	}
+	if signIn, ok := auth.CLISessionFrom(r.Context()); ok {
+		c.by.CLISessionID = signIn.ID
 	}
 	var err error
 	if c.offered, err = e.gateway.OfferedTools(r.Context(), user.ID); err != nil {
@@ -118,7 +122,7 @@ func (e *agentEndpoint) serverFor(r *http.Request) *mcp.Server {
 // call runs one tool for the caller. An error it returns is shown to the
 // agent, so it says nothing of the cause.
 func (e *agentEndpoint) call(ctx context.Context, c caller, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	res, err := e.gateway.Call(ctx, c.userID, c.tokenID, req.Params.Name, req.Params.Arguments)
+	res, err := e.gateway.Call(ctx, c.userID, c.by, req.Params.Name, req.Params.Arguments)
 	switch {
 	case errors.Is(err, gateway.ErrNoSuchTool):
 		return nil, fmt.Errorf("unknown tool %q", req.Params.Name)

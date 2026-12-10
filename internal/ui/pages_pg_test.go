@@ -34,7 +34,7 @@ func TestNoPageHasAnythingInline(t *testing.T) {
 	upstream.SetTool("echo", `<script>alert(1)</script> <b onclick="x()">now</b>`)
 	_, err := svc.Refresh(t.Context(), root.ID, c.ID)
 	require.NoError(t, err)
-	_, _, err = env.Auth.CreateToken(t.Context(), root.ID, "laptop", "personal", 0)
+	_, _, err = env.Auth.CreateToken(t.Context(), root.ID, "laptop", 0)
 	require.NoError(t, err)
 	start, err := env.Auth.StartDevice(t.Context(), "laptop", "192.0.2.1")
 	require.NoError(t, err)
@@ -51,13 +51,18 @@ func TestNoPageHasAnythingInline(t *testing.T) {
 	connection := "/connections/" + strconv.FormatInt(c.ID, 10)
 	for _, path := range []string{
 		"/", "/connections", connection, connection + "?q=nothing-matches",
-		"/account", "/account/password", "/device", "/device?user_code=" + start.UserCode,
+		"/account", "/account/password", "/device",
 		"/admin", "/admin/status", "/admin/users", "/admin/users?q=nobody", "/admin/users/" + strconv.FormatInt(root.ID, 10),
 	} {
 		resp, body := b.get(path)
 		require.Equal(t, http.StatusOK, resp.code, path)
 		requireNothingInline(t, path, body)
 	}
+	// The approval of a CLI sign-in is reached by posting its code.
+	resp, approval := b.post("/device/check", "csrf", b.csrf("/device"), "user_code", start.UserCode)
+	require.Equal(t, http.StatusOK, resp.code)
+	require.Contains(t, approval, "Approve")
+	requireNothingInline(t, "/device/check", approval)
 	_, body := b.get(connection)
 	require.Contains(t, body, `class="diff"`, "the page under test shows a change")
 

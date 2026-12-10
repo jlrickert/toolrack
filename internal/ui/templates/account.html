@@ -42,9 +42,21 @@
     </div>
     {{- if .Data.Others}}
     <div class="actions">
-      {{- template "confirm" (dict "ID" "close-others" "Open" "Sign out the others" "Title" "Sign out your other browsers?" "Text" "Every browser except this one is signed out now. Access tokens keep working." "Action" "/account/sessions/close-others" "CSRF" .CSRF "Submit" "Sign out the others")}}
+      {{- template "confirm" (dict "ID" "close-others" "Open" "Sign out the others" "Title" "Sign out your other browsers?" "Text" "Every browser except this one is signed out now. The command line and access tokens keep working." "Action" "/account/sessions/close-others" "CSRF" .CSRF "Submit" "Sign out the others")}}
     </div>
     {{- end}}
+  </div>
+</section>
+
+<section class="unit" id="cli">
+  <div class="unit-label"><h2>Command line</h2><span class="count">{{len .Data.CLI}}</span></div>
+  <div class="unit-body">
+    {{- if .Data.CLI}}
+    {{- template "cli-sessions" (dict "Rows" .Data.CLI "CSRF" .CSRF)}}
+    {{- else}}
+    <p class="empty">The command line is not signed in anywhere. Run <code>toolrack login</code> on a machine to sign it in.</p>
+    {{- end}}
+    <p class="hint">A machine is signed in by <code>toolrack login</code> and stays signed in while it is used: a sign-in ends after 14 days without use. It acts as you and cannot administer toolrack.{{if .Data.HasTools}} It is what <code>toolrack relay</code> runs with.{{end}}</p>
   </div>
 </section>
 
@@ -54,7 +66,7 @@
     {{- if .Data.Tokens}}
     {{- template "tokens" (dict "Rows" .Data.Tokens "CSRF" .CSRF)}}
     {{- else}}
-    <p class="empty">No access tokens. Create one below, or run <code>toolrack login</code> to make one for the CLI.</p>
+    <p class="empty">No access tokens. Create one below for a script or an agent.</p>
     {{- end}}
     <form method="post" action="/account/tokens" class="row">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -62,7 +74,7 @@
       {{- template "select" .Data.Lifetime}}
       <button type="submit" class="button quiet">Create token</button>
     </form>
-    <p class="hint">A token acts as you from a script or an agent: set it as <code>TOOLRACK_TOKEN</code>. It cannot administer toolrack, change your password, or make more tokens. <code>toolrack login</code> makes one for the CLI by itself.</p>
+    <p class="hint">A token acts as you from a script or an agent: set it as <code>TOOLRACK_TOKEN</code>. It cannot administer toolrack, change your password, or make more tokens.</p>
     {{- if .Data.HasTools}}
     <p class="hint">The <a href="/#agents">overview</a> shows how to connect an agent with a token.</p>
     {{- end}}

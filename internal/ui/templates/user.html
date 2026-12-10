@@ -49,8 +49,20 @@
   <div class="unit-body">
     <p>Give the user a temporary password. They choose their own at the next sign-in.</p>
     <div class="actions">
-      {{- template "confirm" (dict "ID" "reset-password" "Open" "Reset password" "Title" (print "Reset the password of " .Username "?") "Text" "This signs the user out everywhere and revokes their access tokens." "Action" (print .URL "/password") "CSRF" $.CSRF "Submit" "Reset password" "Danger" true "Field" (dict "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "new-password" "MinLength" $.Data.MinLen "Required" true "Autofocus" true "Hint" (print "At least " $.Data.MinLen " characters.")))}}
+      {{- template "confirm" (dict "ID" "reset-password" "Open" "Reset password" "Title" (print "Reset the password of " .Username "?") "Text" "This signs the user out everywhere, the command line included, and revokes their access tokens." "Action" (print .URL "/password") "CSRF" $.CSRF "Submit" "Reset password" "Danger" true "Field" (dict "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "new-password" "MinLength" $.Data.MinLen "Required" true "Autofocus" true "Hint" (print "At least " $.Data.MinLen " characters.")))}}
     </div>
+  </div>
+</section>
+
+<section class="unit" id="cli">
+  <div class="unit-label"><h2>Command line</h2><span class="count">{{len $.Data.CLI}}</span></div>
+  <div class="unit-body">
+    {{- if $.Data.CLI}}
+    {{- template "cli-sessions" (dict "Rows" $.Data.CLI "CSRF" $.CSRF)}}
+    {{- else}}
+    <p class="empty">The user's command line is not signed in anywhere.</p>
+    {{- end}}
+    <p class="hint">A machine the user signed in with <code>toolrack login</code>. Sign out one that may be in the wrong hands; the user can sign in again.</p>
   </div>
 </section>
 
@@ -59,11 +71,13 @@
   <div class="unit-body">
     {{- if $.Data.Tokens}}
     {{- template "tokens" (dict "Rows" $.Data.Tokens "CSRF" $.CSRF)}}
-    <div class="actions">
-      {{- template "confirm" (dict "ID" "revoke-all" "Class" "button quiet danger" "Open" "Revoke all" "Title" (print "Revoke every token of " .Username "?") "Text" "Every script and agent acting as this user stops working at once. This cannot be undone." "Action" (print .URL "/tokens/revoke") "CSRF" $.CSRF "Submit" "Revoke all tokens" "Danger" true)}}
-    </div>
     {{- else}}
     <p class="empty">No access tokens. The user makes them on their account page.</p>
+    {{- end}}
+    {{- if or $.Data.Tokens $.Data.CLI}}
+    <div class="actions">
+      {{- template "confirm" (dict "ID" "revoke-all" "Class" "button quiet danger" "Open" "Revoke all, and sign out the command line" "Title" (print "End every token and command-line sign-in of " .Username "?") "Text" "Every script, agent, and command line acting as this user stops working at once. Their browsers stay signed in. This cannot be undone." "Action" (print .URL "/tokens/revoke") "CSRF" $.CSRF "Submit" "Revoke all" "Danger" true)}}
+    </div>
     {{- end}}
     <p class="hint">A token acts as this user from a script or an agent. Revoke one that may be in the wrong hands; the user can make another on their account page.</p>
   </div>

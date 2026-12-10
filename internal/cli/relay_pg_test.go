@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/api"
-	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/cli"
 	"github.com/jlrickert/toolrack/internal/gateway"
@@ -55,7 +54,7 @@ func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 		Mounts: []func(chi.Router){
 			api.Mount(api.ServerInfo{Name: "toolrack", Version: "9.9.9", Capabilities: api.Core}),
 			api.MountGateway(api.GatewayOptions{Gateway: gw, Version: "9.9.9"}),
-			api.MountRelay(api.RelayOptions{Gateway: gw, Tokens: env.Auth}),
+			api.MountRelay(api.RelayOptions{Gateway: gw, SignIns: env.Auth}),
 		},
 		LongLived: []string{api.RelayPath},
 	}))
@@ -63,9 +62,8 @@ func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 
 	ctx := t.Context()
 	pat := env.User(t, "pat", false)
-	signIn, _, err := env.Auth.CreateToken(ctx, pat.ID, "laptop", auth.KindCLI, time.Hour)
-	require.NoError(t, err)
-	agentToken, _, err := env.Auth.CreateToken(ctx, pat.ID, "agent", auth.KindPersonal, time.Hour)
+	signIn, _ := env.CLISignIn(t, pat.ID, "laptop")
+	agentToken, _, err := env.Auth.CreateToken(ctx, pat.ID, "agent", time.Hour)
 	require.NoError(t, err)
 
 	exe, err := os.Executable()
@@ -91,7 +89,7 @@ func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 	require.ErrorContains(t, err, "toolrack login")
 	require.NoError(t, h.rt.Set(cli.EnvToken, agentToken))
 	_, _, err = h.run("relay")
-	require.ErrorContains(t, err, "not with another kind of token")
+	require.ErrorContains(t, err, "not with an access token")
 
 	// Signed in as the CLI is: it runs until it is stopped.
 	require.NoError(t, h.rt.Set(cli.EnvToken, signIn))

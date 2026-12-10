@@ -280,7 +280,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 			})
 			account := api.MountAccount(api.AccountOptions{Auth: accounts, BaseURL: cfg.BaseURL, Logger: log})
 			agents := api.MountGateway(api.GatewayOptions{Gateway: tools, Version: version, Logger: log})
-			relays := api.MountRelay(api.RelayOptions{Gateway: tools, Tokens: accounts, Logger: log})
+			relays := api.MountRelay(api.RelayOptions{Gateway: tools, SignIns: accounts, Logger: log})
 			mounts = append([]func(chi.Router){describe, account, agents, relays, ui.Mount(ui.Options{
 				Version:      version,
 				Extensions:   names,

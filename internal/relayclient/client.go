@@ -18,10 +18,10 @@ import (
 
 // Options is what a relay runs with.
 type Options struct {
-	// Server is the toolrack server's address, and Token the access token
-	// of the person the relay acts for.
-	Server, Token string
-	UserAgent     string
+	// Server is the toolrack server's address, and Credential the CLI
+	// sign-in of the person the relay acts for.
+	Server, Credential string
+	UserAgent          string
 	// Version is the relay's version, which it tells local servers.
 	Version string
 	// Name is the relay's name. It overrides the file's.
@@ -229,7 +229,7 @@ func (r *Relay) connect(ctx context.Context) (served bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	header := http.Header{"Authorization": {"Bearer " + r.opts.Token}}
+	header := http.Header{"Authorization": {"Bearer " + r.opts.Credential}}
 	if r.opts.UserAgent != "" {
 		header.Set("User-Agent", r.opts.UserAgent)
 	}
@@ -245,7 +245,7 @@ func (r *Relay) connect(ctx context.Context) (served bool, err error) {
 			case http.StatusUnauthorized:
 				return false, &Refused{"the server does not accept this sign-in. Run `toolrack login`"}
 			case http.StatusForbidden:
-				return false, &Refused{"the server accepts a relay only with the sign-in `toolrack login` makes, not with another kind of token"}
+				return false, &Refused{"the server accepts a relay only with the sign-in `toolrack login` makes, not with an access token"}
 			case http.StatusNotFound:
 				return false, &Refused{"the server does not accept relays"}
 			}

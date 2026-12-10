@@ -17,8 +17,8 @@ import (
 )
 
 // DefaultServer is the server the CLI talks to when none is configured:
-// toolrackd's default listen address.
-const DefaultServer = "http://127.0.0.1:8080"
+// the hosted toolrack service.
+const DefaultServer = "https://toolrack.foldwise.ai"
 
 // maxAnswerBytes bounds a JSON answer other than MCP's. A real one is far
 // smaller.
@@ -38,9 +38,13 @@ type Client struct {
 	HTTP *http.Client
 	// UserAgent is sent with each request when set.
 	UserAgent string
-	// Token is the access token sent with requests that act as a user. It
-	// is never sent when reading the server's description.
-	Token string
+	// Credential is the secret sent with requests that act as a user: an
+	// access token or the CLI's sign-in. It is never sent when reading the
+	// server's description.
+	Credential string
+	// Unreachable, when set, is added to the error for a server that
+	// cannot be reached: what the person can do about it.
+	Unreachable string
 }
 
 // ErrNotSignedIn means the server refused a request for lack of a valid
@@ -79,7 +83,7 @@ func (c *Client) send(ctx context.Context, rq request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rq.auth && c.Token == "" {
+	if rq.auth && c.Credential == "" {
 		return nil, ErrNotSignedIn
 	}
 	req, err := http.NewRequestWithContext(ctx, rq.method, endpoint, rq.body)
@@ -97,7 +101,7 @@ func (c *Client) send(ctx context.Context, rq request) (*http.Response, error) {
 		req.Header.Set("User-Agent", c.UserAgent)
 	}
 	if rq.auth {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
+		req.Header.Set("Authorization", "Bearer "+c.Credential)
 	}
 	client := c.HTTP
 	if client == nil {
@@ -105,6 +109,9 @@ func (c *Client) send(ctx context.Context, rq request) (*http.Response, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if c.Unreachable != "" {
+			return nil, fmt.Errorf("reach the server at %s: %w. %s", c.Server, err, c.Unreachable)
+		}
 		return nil, fmt.Errorf("reach the server at %s: %w", c.Server, err)
 	}
 	if rq.auth && resp.StatusCode == http.StatusUnauthorized {
@@ -145,9 +152,10 @@ func (c *Client) Whoami(ctx context.Context) (Whoami, error) {
 	return who, err
 }
 
-// RevokeToken ends the access token this client presents.
-func (c *Client) RevokeToken(ctx context.Context) error {
-	_, err := c.call(ctx, http.MethodDelete, TokenPath, nil, true, nil, http.StatusNoContent)
+// SignOut ends the credential this client presents, on the server: it
+// revokes an access token, and signs a CLI sign-in out.
+func (c *Client) SignOut(ctx context.Context) error {
+	_, err := c.call(ctx, http.MethodDelete, CredentialPath, nil, true, nil, http.StatusNoContent)
 	return err
 }
 

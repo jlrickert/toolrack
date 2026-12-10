@@ -9,6 +9,9 @@ golangci-lint = "2.15"
 # .env is loaded after these lines.
 [[env]]
 TOOLRACK_LISTEN = "127.0.0.1:{{ env.TOOLRACK_PORT | default(value='8080') }}"
+# The toolrack command talks to the development server, not the hosted
+# service it uses when nothing names a server.
+TOOLRACK_SERVER = "http://127.0.0.1:{{ env.TOOLRACK_PORT | default(value='8080') }}"
 TOOLRACK_DATABASE_URL = "postgres://toolrack:toolrack@127.0.0.1:{{ env.TOOLRACK_DB_PORT | default(value='56432') }}/toolrack?sslmode=disable"
 # The first administrator of a new development database. The password is
 # temporary: toolrackd makes you choose your own at the first sign-in.

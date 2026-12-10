@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
 	"github.com/jlrickert/toolrack/internal/relay"
@@ -53,12 +52,11 @@ func TestRelayPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, list)
 
-	// A post without the session's token, and one with an access token,
+	// A post without the session's token, and one with the CLI's sign-in,
 	// change nothing: adding is a signed-in person's to do.
 	resp, _ = b.post("/connections/relay", "name", "files", "relay", "laptop", "server", "files")
 	require.Equal(t, http.StatusForbidden, resp.code)
-	token, _, err := env.Auth.CreateToken(t.Context(), pat.ID, "cli", auth.KindCLI, 0)
-	require.NoError(t, err)
+	token, _ := env.CLISignIn(t, pat.ID, "laptop")
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/connections/relay", nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer "+token)

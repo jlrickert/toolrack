@@ -66,8 +66,10 @@ CREATE TABLE toolrack.tools (
 CREATE TABLE toolrack.calls (
     id            bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id       bigint      NOT NULL REFERENCES toolrack.users (id) ON DELETE CASCADE,
-    -- NULL when the call came from a browser session, or the token is gone.
+    -- The access token or the CLI sign-in the caller presented. At most one
+    -- is set, and neither once that credential is gone.
     token_id      bigint      REFERENCES toolrack.tokens (id) ON DELETE SET NULL,
+    cli_session_id bigint     REFERENCES toolrack.cli_sessions (id) ON DELETE SET NULL,
     connection_id bigint      REFERENCES toolrack.connections (id) ON DELETE SET NULL,
     tool          text        NOT NULL,
     args_hash     text        NOT NULL,

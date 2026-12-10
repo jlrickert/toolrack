@@ -67,18 +67,21 @@ without connecting.`,
 		Annotations: map[string]string{quietAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			c := a.client()
+			c, _, err := a.client()
+			if err != nil {
+				return err
+			}
 			if err := c.Require(ctx, api.CapRelay); err != nil {
 				return err
 			}
-			if c.Token == "" {
+			if c.Credential == "" {
 				return fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
 			}
 			opts, err := a.relayOptions(cmd, f)
 			if err != nil {
 				return err
 			}
-			opts.Server, opts.Token = c.Server, c.Token
+			opts.Server, opts.Credential = c.Server, c.Credential
 			err = relayclient.New(opts).Run(ctx)
 			if errors.Is(err, relayclient.ErrStopped) {
 				// Its owner's doing, said and done.

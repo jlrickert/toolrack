@@ -16,6 +16,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// VendorDir is the directory, under each of the user's configuration, state
+// and cache directories, that holds what toolrack keeps there.
+const VendorDir = "foldwise"
+
 // Run builds a runtime, hands it to newRoot, and executes the resulting
 // command. It returns the process exit code.
 func Run(name string, newRoot func(rt *toolkit.Runtime) *cobra.Command) int {
