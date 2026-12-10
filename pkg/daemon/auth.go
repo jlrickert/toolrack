@@ -46,11 +46,10 @@ func UserFrom(ctx context.Context) (User, bool) {
 // already.
 //
 // An access token, and the CLI's sign-in like it, works only under /api/. A
-// request that presents one to any
-// other address is refused before it reaches a route, so an extension puts a
-// route there when, and only when, a script or an agent may call it. What
-// only a person may do stays outside /api/, or sits behind RequireSession or
-// RequireAdmin.
+// request that presents one to any other address is refused before it
+// reaches a route, so an extension puts a route there when a program may
+// call it. A page stays outside /api/, behind RequireSession or
+// RequireAdmin: a page is made for a browser.
 type Auth struct{}
 
 // RequireUser lets a request through only when someone is signed in: with a
@@ -59,9 +58,11 @@ type Auth struct{}
 func (*Auth) RequireUser(next http.Handler) http.Handler { return httpauth.RequireUser(next) }
 
 // RequireSession lets a request through only for a person signed in with a
-// browser. An access token is refused.
+// browser: what a page sits behind. An access token and the CLI's sign-in
+// are refused.
 func (*Auth) RequireSession(next http.Handler) http.Handler { return httpauth.RequireSession(next) }
 
 // RequireAdmin lets a request through only for an administrator signed in
-// with a browser. An access token never administers, whoever owns it.
+// with a browser: what a page under /admin sits behind. An access token and
+// the CLI's sign-in are refused.
 func (*Auth) RequireAdmin(next http.Handler) http.Handler { return httpauth.RequireAdmin(next) }

@@ -53,7 +53,7 @@ For an agent that starts MCP servers as programs and talks to them over standard
 
 An agent can list and call your direct tools.
 
-An agent cannot add a connection, run a relay, read or replace a credential, change a tool's mode, or accept a changed tool. Those need you, signed in with a browser. An access token, and the command line's sign-in like it, is refused on every one of those pages, whoever it belongs to.
+An agent cannot add a connection, run a relay, read or replace a credential, change a tool's mode, or accept a changed tool. What it asks through the MCP endpoint lists and calls tools and nothing else, whatever its access token may do. Those changes are yours to make: in a browser, or from a program through the [REST API](api.md) with your command line's sign-in or a token you made to manage. Give an agent a token that reads and calls, which is what a token is unless you choose otherwise.
 
 Changes take effect on the agent's next request. A tool you hide is gone from the next list, and a call to it is refused. Revoke the access token, or sign out the machine an agent's `toolrack mcp` runs on, and the agent is refused at once.
 

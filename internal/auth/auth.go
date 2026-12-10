@@ -1,31 +1,28 @@
-// Package auth holds toolrack's user accounts and how a request proves whose
-// it is: who a person is, how they sign in, and what a request is allowed to
-// do.
+// Package auth holds toolrack's user accounts and their credentials: who a
+// person is and how they sign in. It is an engine of the core library
+// (internal/core), which is the only package that calls it and the one that
+// says what each way of signing in may do.
 //
 // The files: auth.go holds accounts and browser sessions, password.go
-// passwords, token.go access tokens, clisession.go the sign-in the CLI holds,
-// device.go how the CLI starts one and a person approves it, oidc.go sign-in through an OpenID Connect provider,
-// limiter.go the count of failed sign-ins, and http.go the middleware that
-// says who a request is from and the guards routes put in front of
-// themselves (RequireUser, RequireSession, RequireAdmin).
+// passwords, token.go access tokens, clisession.go the sign-in the CLI
+// holds, device.go how the CLI starts one and a person approves it, oidc.go
+// sign-in through an OpenID Connect provider, and limiter.go the count of
+// failed sign-ins.
 //
 // # Rules this package keeps
 //
 //   - A secret a client presents (a session cookie, an access token, a CLI
 //     sign-in's secret, a device code) is a long random value, and only its SHA-256 is stored.
 //     Reading the database does not let anyone act as a user.
-//   - An access token works only under /api/ (TokenPathPrefix), and never
-//     passes RequireSession or RequireAdmin. The same holds for a CLI
-//     sign-in: a program holds it, so it is held to every rule a token is.
-//     A person makes an access token and hands it to a script or an agent;
+//   - A person makes an access token and hands it to a script or an agent;
 //     `toolrack login` makes a CLI sign-in, which ends when it goes unused.
+//     They are two things in two tables. A token records whether its maker
+//     let it manage; what that means is the core's to say.
 //   - A person from a provider is the issuer and subject it names, never a
 //     username or an email address.
 //   - A password is stored only as an Argon2id hash.
 //   - A failed sign-in says the same thing whether the username exists or
 //     not, and takes about as long.
-//   - A request that changes state and is authenticated by a session cookie
-//     must carry the session's CSRF token.
 //   - There is always at least one enabled administrator.
 package auth
 

@@ -144,13 +144,13 @@ A machine stays signed in while you use it. Each use, a connected [relay](relay.
 
 Your account page lists the machines under **Command line**, with when each was last used and when it ends if left unused. **Sign out** beside one ends it at once: the `toolrack` command there stops working, and so does a relay or an agent it runs. Do that for a machine you no longer have.
 
-A sign-in acts as you where an [access token](#access-tokens) would, with the same limits: it works only on the HTTP API and cannot administer. It is not an access token. Its secret starts with `trc_`, it is made only by `toolrack login`, and it is the one thing that can run a relay. You can be signed in on 25 machines.
+A sign-in acts as you. Through the [REST API](api.md) it may do everything you may do in a browser, administering included if you are an administrator, which is why you approve each one yourself. It works only on the HTTP API, the addresses under `/api/`. It is not an access token: its secret starts with `trc_`, it is made only by `toolrack login`, and it is the one thing that can run a relay. You can be signed in on 25 machines.
 
 ## Access tokens
 
 An access token lets a script or an agent act as you. It looks like `trk_` followed by 64 characters.
 
-You make one on your account page, give it a name, and choose when it expires: in 30 days, 90 days, a year, or never. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
+You make one on your account page, give it a name, choose when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
 
 Give a token to a program through the environment:
 
@@ -168,7 +168,11 @@ Authorization: Bearer trk_...
 
 **A token works only on the HTTP API**, the addresses under `/api/`. Anywhere else a request that presents one is refused with status 403, whatever the page is.
 
-**A token cannot administer.** Whoever its owner is, a token cannot reach the pages under `/admin`, change a password, create or revoke other tokens, or approve a CLI sign-in. Those need a person signed in with a browser. The one thing a token can end is itself.
+**A token reads and calls, unless you let it manage.** A token sees what you have connected and calls the tools you offer. One made with **May manage** can also add, change and remove connections, choose which tools are offered, and make more tokens, through the [REST API](api.md). Give that to a script you trust with your connections, and not to an agent.
+
+**No token touches your account or administers.** Whoever its owner is, a token cannot change a password, revoke other tokens, sign a machine out, approve a CLI sign-in, or do anything under `/admin`. Those need you: signed in with a browser, or on a machine signed in with `toolrack login`. The one thing a token can end is itself.
+
+**What an agent asks never manages.** An agent reaches toolrack through the MCP endpoint, which lists and calls tools and nothing else, whatever the agent's token may do elsewhere.
 
 Your account page lists your tokens with when each was last used, and revokes any of them. A token also stops working when it expires or when its owner is disabled. Changing your own password does not revoke your tokens or sign your command line out; do that yourself if one may have leaked.
 
