@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
+
+	"github.com/jlrickert/toolrack/internal/boot"
 )
 
 // EnvNoCheck turns the update notice off when set to anything.
@@ -93,5 +95,5 @@ func (c *Checker) statePath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(cache, "toolrack", "update-check.json"), nil
+	return filepath.Join(cache, boot.VendorDir, "toolrack", "update-check.json"), nil
 }

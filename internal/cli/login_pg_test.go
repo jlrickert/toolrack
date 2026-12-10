@@ -134,10 +134,10 @@ func TestLoginWhoamiLogout(t *testing.T) {
 
 	// The sign-in is saved where only the user can read it, and its secret
 	// is never printed.
-	info, err := h.rt.Stat("/home/tester/.local/state/toolrack/credentials.json", false)
+	info, err := h.rt.Stat("/home/tester/.local/state/foldwise/toolrack/credentials.json", false)
 	require.NoError(t, err)
 	require.Equal(t, "-rw-------", info.Mode().Perm().String())
-	saved, err := h.rt.ReadFile("/home/tester/.local/state/toolrack/credentials.json")
+	saved, err := h.rt.ReadFile("/home/tester/.local/state/foldwise/toolrack/credentials.json")
 	require.NoError(t, err)
 	token := regexp.MustCompile(`trc_[0-9a-f]{64}`).FindString(string(saved))
 	require.NotEmpty(t, token)
@@ -213,7 +213,7 @@ func TestLoginDenied(t *testing.T) {
 	require.NoError(t, h.rt.Set(cli.EnvServer, url))
 	_, _, err := login(t, h, svc, user, false)
 	require.ErrorContains(t, err, "denied")
-	_, err = h.rt.Stat("/home/tester/.local/state/toolrack/credentials.json", false)
+	_, err = h.rt.Stat("/home/tester/.local/state/foldwise/toolrack/credentials.json", false)
 	require.Error(t, err, "nothing is saved")
 }
 
@@ -260,7 +260,7 @@ func atTerminal(h *harness) *browser {
 	return b
 }
 
-const credentialsFile = "/home/tester/.local/state/toolrack/credentials.json"
+const credentialsFile = "/home/tester/.local/state/foldwise/toolrack/credentials.json"
 
 func TestLoginAtATerminalOpensTheBrowserOnEnter(t *testing.T) {
 	svc, user, url := accountServer(t)

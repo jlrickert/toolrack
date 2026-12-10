@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
+
+	"github.com/jlrickert/toolrack/internal/boot"
 )
 
 // EnvToken names an access token that overrides the saved sign-in. It is
@@ -33,7 +35,7 @@ func (a *app) credentialsPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(state, "toolrack", "credentials.json"), nil
+	return filepath.Join(state, boot.VendorDir, "toolrack", "credentials.json"), nil
 }
 
 func (a *app) loadCredentials() (credentials, error) {

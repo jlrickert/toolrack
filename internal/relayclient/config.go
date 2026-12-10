@@ -28,7 +28,7 @@ import (
 
 // ConfigFile is the name of the relay's file in the CLI's configuration
 // directory.
-const ConfigFile = "relay.yaml"
+const ConfigFile = "toolrack-relay.yaml"
 
 const (
 	// defaultConcurrent is how many calls one server runs at once unless

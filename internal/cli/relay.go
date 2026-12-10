@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jlrickert/toolrack/internal/api"
+	"github.com/jlrickert/toolrack/internal/boot"
 	"github.com/jlrickert/toolrack/internal/relay"
 	"github.com/jlrickert/toolrack/internal/relayclient"
 )
@@ -42,7 +43,7 @@ is lost. The toolrack server can ask it only for the tools of a server in
 the file, or for one of those tools to be called. What a server is, the
 command, its directory, its environment, never leaves this machine.
 
-The file is relay.yaml in toolrack's configuration directory:
+The file is toolrack-relay.yaml under foldwise in your configuration directory:
 
   name: laptop              # optional; the default is this machine's name
   servers:
@@ -126,7 +127,7 @@ for it, and stops it again. Nothing is sent to a toolrack server.`,
 		},
 	}
 	for _, c := range []*cobra.Command{cmd, check} {
-		c.Flags().StringVar(&f.config, "config", "", "the relay's file (default: relay.yaml in toolrack's configuration directory)")
+		c.Flags().StringVar(&f.config, "config", "", "the relay's file (default: toolrack-relay.yaml under foldwise in your configuration directory)")
 		c.Flags().StringVar(&f.name, "name", "", "this relay's name (default: the file's, or this machine's name)")
 		c.Flags().BoolVar(&f.verbose, "verbose", false, "also log what the servers write to standard error")
 	}
@@ -141,7 +142,7 @@ func (a *app) relayConfigPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "toolrack", relayclient.ConfigFile), nil
+	return filepath.Join(dir, boot.VendorDir, relayclient.ConfigFile), nil
 }
 
 // relayOptions reads the relay's file and settles the relay's name.
