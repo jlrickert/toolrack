@@ -284,12 +284,13 @@ func newWarning(key, text string) notice {
 var (
 	noticeUserCreated   = newNotice("created", "The user was created.")
 	noticeUserUpdated   = newNotice("updated", "The change was saved.")
-	noticePasswordReset = newNotice("password-reset", "The password was reset. The user was signed out everywhere, and their access tokens were revoked.")
-	noticeTokensRevoked = newNotice("tokens-revoked", "The user's access tokens were revoked.")
+	noticePasswordReset = newNotice("password-reset", "The password was reset. The user was signed out everywhere, the command line included, and their access tokens were revoked.")
+	noticeTokensRevoked = newNotice("tokens-revoked", "The user's access tokens were revoked, and their command line was signed out.")
 	noticePassword      = newNotice("password", "Your password was changed. Your other browsers were signed out.")
 	noticeSessions      = newNotice("sessions", "Your other browsers were signed out.")
 	noticeTokenRevoked  = newNotice("token-revoked", "The access token was revoked.")
 	noticeCLIApproved   = newNotice("cli-approved", "The CLI is signed in. You can close this page.")
+	noticeCLIClosed     = newNotice("cli-closed", "The machine was signed out. Anything using its sign-in, a relay included, stops.")
 	noticeCLIDenied     = newNotice("cli-denied", "The sign-in was denied. The CLI was not signed in.")
 
 	noticeConnectionAdded   = newNotice("connection-added", "The connection was added. Its tools are hidden until you turn them on.")

@@ -40,6 +40,7 @@ type identity struct {
 	user    User
 	session *Session
 	token   *Token
+	cli     *CLISession
 }
 
 // WithUser returns a context that carries user as the signed-in user, with
@@ -73,6 +74,24 @@ func TokenFrom(ctx context.Context) (Token, bool) {
 		return Token{}, false
 	}
 	return *id.token, true
+}
+
+// CLISessionFrom returns the CLI sign-in behind a request, when it was
+// authenticated by one.
+func CLISessionFrom(ctx context.Context) (CLISession, bool) {
+	id, ok := ctx.Value(ctxKey{}).(identity)
+	if !ok || id.cli == nil {
+		return CLISession{}, false
+	}
+	return *id.cli, true
+}
+
+// ByCredential reports whether a request was authenticated by something a
+// program holds, an access token or a CLI sign-in, and not by a browser
+// session.
+func ByCredential(ctx context.Context) bool {
+	id, ok := ctx.Value(ctxKey{}).(identity)
+	return ok && (id.token != nil || id.cli != nil)
 }
 
 // CSRFToken returns the token a page must send back with a request that
@@ -179,7 +198,8 @@ func bearer(r *http.Request) string {
 
 // Middleware authenticates each request. It runs for every route:
 //
-//   - An access token in the Authorization header is refused outside
+//   - An access token or a CLI sign-in's secret (told apart by prefix) in
+//     the Authorization header is refused outside
 //     TokenPathPrefix, valid or not. Inside, it puts its owner in the
 //     request's context. A token that is not valid is refused outright; the
 //     request does not fall back to a cookie or to being anonymous.
@@ -197,7 +217,17 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				http.Error(w, tokenRefused, http.StatusForbidden)
 				return
 			}
-			tok, user, err := s.authenticateToken(r.Context(), plain)
+			var who identity
+			var err error
+			if strings.HasPrefix(plain, CLISecretPrefix) {
+				var c CLISession
+				c, who.user, err = s.authenticateCLISession(r.Context(), plain)
+				who.cli = &c
+			} else {
+				var tok Token
+				tok, who.user, err = s.authenticateToken(r.Context(), plain)
+				who.token = &tok
+			}
 			if errors.Is(err, ErrInvalidToken) {
 				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 				http.Error(w, string(ErrInvalidToken), http.StatusUnauthorized)
@@ -209,7 +239,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			// No CSRF check: a browser never attaches this header by itself.
-			ctx := context.WithValue(r.Context(), ctxKey{}, identity{user: user, token: &tok})
+			ctx := context.WithValue(r.Context(), ctxKey{}, who)
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
@@ -333,12 +363,12 @@ func toLogin(w http.ResponseWriter, r *http.Request) {
 // unauthorized answers a program that is not signed in.
 func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", "Bearer")
-	http.Error(w, "Sign in first: this needs an access token or a browser session.", http.StatusUnauthorized)
+	http.Error(w, "Sign in first: this needs an access token, the CLI's sign-in, or a browser session.", http.StatusUnauthorized)
 }
 
 // tokenRefused is what a request authenticated by an access token is told
 // where only a browser session will do.
-const tokenRefused = "An access token cannot be used here. Sign in with a browser."
+const tokenRefused = "An access token or the CLI's sign-in cannot be used here. Sign in with a browser."
 
 // RequireUser lets a request through only when someone is signed in: by a
 // browser session, or under TokenPathPrefix by an access token. A browser
@@ -373,7 +403,7 @@ func RequireUserNoRedirect(next http.Handler) http.Handler {
 // must not be reachable with a credential a script or an agent holds.
 func RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := TokenFrom(r.Context()); ok {
+		if ByCredential(r.Context()) {
 			http.Error(w, tokenRefused, http.StatusForbidden)
 			return
 		}
@@ -391,7 +421,7 @@ func RequireSession(next http.Handler) http.Handler {
 // who is not an administrator is refused.
 func RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := TokenFrom(r.Context()); ok {
+		if ByCredential(r.Context()) {
 			http.Error(w, tokenRefused, http.StatusForbidden)
 			return
 		}

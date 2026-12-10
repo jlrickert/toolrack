@@ -110,8 +110,9 @@ func newUserCode() (string, error) {
 	return string(b), nil
 }
 
-// cleanClientName keeps what is printable from a client's name for itself.
-func cleanClientName(name string) string {
+// cleanShown keeps what is printable of a text the approver will be shown:
+// the name a client gave for itself, or the address it called from.
+func cleanShown(name string) string {
 	var b strings.Builder
 	for _, r := range strings.TrimSpace(name) {
 		if r >= 0x20 && r != 0x7f && b.Len() < maxClientName {
@@ -142,9 +143,9 @@ func (s *Service) StartDevice(ctx context.Context, clientName, remoteAddr string
 	if _, err := s.pool.Exec(ctx, `DELETE FROM toolrack.device_codes WHERE expires_at < $1`, now); err != nil {
 		return DeviceStart{}, err
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO toolrack.device_codes (device_hash, user_code_hash, client_name, created_at, expires_at)
-		SELECT $1, $2, $3, $4, $5 WHERE (SELECT count(*) FROM toolrack.device_codes) < $6`,
-		digest(device), digest(user), cleanClientName(clientName), now, now.Add(deviceLifetime), maxPendingDevices)
+	tag, err := s.pool.Exec(ctx, `INSERT INTO toolrack.device_codes (device_hash, user_code_hash, client_name, remote_addr, created_at, expires_at)
+		SELECT $1, $2, $3, $4, $5, $6 WHERE (SELECT count(*) FROM toolrack.device_codes) < $7`,
+		digest(device), digest(user), cleanShown(clientName), cleanShown(remoteAddr), now, now.Add(deviceLifetime), maxPendingDevices)
 	if err != nil {
 		return DeviceStart{}, err
 	}
@@ -159,6 +160,11 @@ func (s *Service) StartDevice(ctx context.Context, clientName, remoteAddr string
 type PendingDevice struct {
 	UserCode   string
 	ClientName string
+	// Age is how long ago the sign-in was started, and RemoteAddr the
+	// network address it was started from. They are toolrack's own
+	// observations, unlike ClientName, which the requester chose.
+	Age        time.Duration
+	RemoteAddr string
 }
 
 // LookupDevice finds a sign-in waiting for approval by its user code. A
@@ -170,9 +176,13 @@ func (s *Service) LookupDevice(ctx context.Context, userID int64, userCode strin
 		return PendingDevice{}, ErrThrottled
 	}
 	code := NormalizeUserCode(userCode)
-	var name string
-	err := s.pool.QueryRow(ctx, `SELECT client_name FROM toolrack.device_codes
-		WHERE user_code_hash = $1 AND status = 'pending' AND expires_at > $2`, digest(code), s.clock.Now()).Scan(&name)
+	var (
+		name, remote string
+		started      time.Time
+	)
+	now := s.clock.Now()
+	err := s.pool.QueryRow(ctx, `SELECT client_name, remote_addr, created_at FROM toolrack.device_codes
+		WHERE user_code_hash = $1 AND status = 'pending' AND expires_at > $2`, digest(code), now).Scan(&name, &remote, &started)
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.limiter.fail(key)
 		return PendingDevice{}, ErrUnknownUserCode
@@ -180,7 +190,7 @@ func (s *Service) LookupDevice(ctx context.Context, userID int64, userCode strin
 	if err != nil {
 		return PendingDevice{}, err
 	}
-	return PendingDevice{UserCode: FormatUserCode(code), ClientName: name}, nil
+	return PendingDevice{UserCode: FormatUserCode(code), ClientName: name, Age: now.Sub(started), RemoteAddr: remote}, nil
 }
 
 // DecideDevice records a signed-in person's answer to a CLI sign-in.
@@ -203,14 +213,14 @@ func (s *Service) DecideDevice(ctx context.Context, userID int64, userCode strin
 }
 
 // PollDevice is the CLI asking whether its sign-in was approved. Approved,
-// it returns a new access token, once: the device code is used up. Any
-// other state is a DeviceError.
-func (s *Service) PollDevice(ctx context.Context, deviceCode string) (string, Token, error) {
+// it signs the CLI in and returns the secret, once: the device code is used
+// up. Any other state is a DeviceError.
+func (s *Service) PollDevice(ctx context.Context, deviceCode string) (string, CLISession, error) {
 	now := s.clock.Now()
 	hash := digest(deviceCode)
 	var (
-		plain string
-		tok   Token
+		plain  string
+		signIn CLISession
 		// answer is the DeviceError to return. It is kept apart from the
 		// transaction's own error, because the row changes made on the way
 		// to an answer (the poll time, removing a used code) must commit.
@@ -260,22 +270,24 @@ func (s *Service) PollDevice(ctx context.Context, deviceCode string) (string, To
 			answer = ErrAccessDenied
 			return nil
 		}
-		name := "toolrack CLI"
-		if clientName != "" {
-			name += " on " + clientName
+		// The sign-in is listed by its machine. A CLI that named none is
+		// still told from the others by when it signed in.
+		name := clientName
+		if name == "" {
+			name = "unnamed machine"
 		}
-		plain, tok, err = s.createToken(ctx, tx, *userID, name, KindCLI, 0)
-		if errors.Is(err, ErrTooManyTokens) {
+		plain, signIn, err = s.openCLISession(ctx, tx, *userID, name)
+		if errors.Is(err, ErrTooManyCLISessions) {
 			answer = ErrAccessDenied
 			return nil
 		}
 		return err
 	})
 	if err != nil {
-		return "", Token{}, err
+		return "", CLISession{}, err
 	}
 	if answer != nil {
-		return "", Token{}, answer
+		return "", CLISession{}, answer
 	}
-	return plain, tok, nil
+	return plain, signIn, nil
 }

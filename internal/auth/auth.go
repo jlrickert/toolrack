@@ -3,19 +3,22 @@
 // do.
 //
 // The files: auth.go holds accounts and browser sessions, password.go
-// passwords, token.go access tokens, device.go the sign-in a CLI starts and a
-// person approves, oidc.go sign-in through an OpenID Connect provider,
+// passwords, token.go access tokens, clisession.go the sign-in the CLI holds,
+// device.go how the CLI starts one and a person approves it, oidc.go sign-in through an OpenID Connect provider,
 // limiter.go the count of failed sign-ins, and http.go the middleware that
 // says who a request is from and the guards routes put in front of
 // themselves (RequireUser, RequireSession, RequireAdmin).
 //
 // # Rules this package keeps
 //
-//   - A secret a client presents (a session cookie, an access token, a
-//     device code) is a long random value, and only its SHA-256 is stored.
+//   - A secret a client presents (a session cookie, an access token, a CLI
+//     sign-in's secret, a device code) is a long random value, and only its SHA-256 is stored.
 //     Reading the database does not let anyone act as a user.
 //   - An access token works only under /api/ (TokenPathPrefix), and never
-//     passes RequireSession or RequireAdmin.
+//     passes RequireSession or RequireAdmin. The same holds for a CLI
+//     sign-in: a program holds it, so it is held to every rule a token is.
+//     A person makes an access token and hands it to a script or an agent;
+//     `toolrack login` makes a CLI sign-in, which ends when it goes unused.
 //   - A person from a provider is the issuer and subject it names, never a
 //     username or an email address.
 //   - A password is stored only as an Argon2id hash.
@@ -513,6 +516,9 @@ func (s *Service) SetPassword(ctx context.Context, id int64, password string, mu
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM toolrack.sessions WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, closeCLISessions, id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, revokeTokens, id, s.clock.Now())

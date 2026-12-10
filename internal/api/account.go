@@ -16,14 +16,18 @@ import (
 const (
 	// WhoamiPath says who a request's credential belongs to.
 	WhoamiPath = "/api/v1/whoami"
-	// TokenPath is the access token a request presents. DELETE revokes it.
-	TokenPath = "/api/v1/token" //nolint:gosec // an address, not a credential
+	// CredentialPath is the credential a request presents: an access token
+	// or the CLI's sign-in. DELETE ends it.
+	CredentialPath = "/api/v1/credential" //nolint:gosec // an address, not a credential
 	// DeviceAuthorizationPath starts a CLI sign-in, and DeviceTokenPath is
 	// where the CLI polls for its outcome. Both follow RFC 8628.
 	DeviceAuthorizationPath = "/oauth/device_authorization"
 	DeviceTokenPath         = "/oauth/token" //nolint:gosec // an address, not a credential
 	// DevicePath is the page where a person approves a CLI sign-in.
 	DevicePath = "/device"
+	// DeviceCheckPath is where that page posts the code a person typed.
+	// The code is never part of an address.
+	DeviceCheckPath = DevicePath + "/check"
 
 	// DeviceGrantType is the grant_type the CLI polls with.
 	DeviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
@@ -34,7 +38,7 @@ const (
 	// CapDeviceLogin: `toolrack login` can sign in through the browser.
 	CapDeviceLogin = "device-login"
 	// CapTokens: requests can carry an access token, and WhoamiPath and
-	// TokenPath exist.
+	// CredentialPath exist.
 	CapTokens = "tokens"
 	// CapOIDCLogin: people can sign in through an OpenID Connect provider.
 	// A server lists it only when that is configured.
@@ -51,14 +55,23 @@ type Whoami struct {
 	// Admin reports whether the user is an administrator. An access token
 	// cannot administer even when its owner can.
 	Admin bool `json:"admin"`
-	// Token describes the access token the request presented. It is absent
-	// for a browser session.
-	Token *WhoamiToken `json:"token,omitempty"`
+	// Credential describes the credential the request presented: an access
+	// token or the CLI's sign-in. It is absent for a browser session.
+	Credential *WhoamiCredential `json:"credential,omitempty"`
 }
 
-// WhoamiToken describes an access token without revealing it.
-type WhoamiToken struct {
-	Name   string `json:"name"`
+// What a WhoamiCredential's Kind says the credential is.
+const (
+	// KindCLI is the sign-in `toolrack login` makes.
+	KindCLI = "cli"
+	// KindPersonal is an access token a person made on their account page.
+	KindPersonal = "personal"
+)
+
+// WhoamiCredential describes a credential without revealing it.
+type WhoamiCredential struct {
+	Name string `json:"name"`
+	// Kind is KindCLI or KindPersonal.
 	Kind   string `json:"kind"`
 	Prefix string `json:"prefix"`
 }
@@ -66,12 +79,15 @@ type WhoamiToken struct {
 // DeviceAuthorization is the answer to starting a CLI sign-in (RFC 8628,
 // section 3.2).
 type DeviceAuthorization struct {
-	DeviceCode              string `json:"device_code"`
-	UserCode                string `json:"user_code"`
-	VerificationURI         string `json:"verification_uri"`
-	VerificationURIComplete string `json:"verification_uri_complete"`
-	ExpiresIn               int    `json:"expires_in"`
-	Interval                int    `json:"interval"`
+	DeviceCode string `json:"device_code"`
+	UserCode   string `json:"user_code"`
+	// VerificationURI is the page where the person types the user code.
+	// There is no address with the code in it (RFC 8628's optional
+	// verification_uri_complete): an address is logged, kept in a
+	// browser's history, and can be sent to someone else.
+	VerificationURI string `json:"verification_uri"`
+	ExpiresIn       int    `json:"expires_in"`
+	Interval        int    `json:"interval"`
 }
 
 // DeviceToken is the answer to a poll: a token, or an error code.
@@ -113,20 +129,28 @@ func MountAccount(opts AccountOptions) func(chi.Router) {
 			user, _ := auth.UserFrom(req.Context())
 			who := Whoami{Username: user.Username, Name: user.Name(), Admin: user.Admin()}
 			if tok, ok := auth.TokenFrom(req.Context()); ok {
-				who.Token = &WhoamiToken{Name: tok.Name, Kind: tok.Kind, Prefix: tok.Prefix}
+				who.Credential = &WhoamiCredential{Name: tok.Name, Kind: KindPersonal, Prefix: tok.Prefix}
+			}
+			if c, ok := auth.CLISessionFrom(req.Context()); ok {
+				who.Credential = &WhoamiCredential{Name: c.Name, Kind: KindCLI, Prefix: c.Prefix}
 			}
 			writeJSON(w, http.StatusOK, who)
 		})
 
-		// Revokes the token the request presents: what `toolrack logout`
-		// calls. A token can end itself and nothing else.
-		r.With(auth.RequireUser).Delete(TokenPath, func(w http.ResponseWriter, req *http.Request) {
-			tok, ok := auth.TokenFrom(req.Context())
-			if !ok {
-				http.Error(w, "This revokes the access token a request presents, and this request has none.", http.StatusBadRequest)
+		// Ends the credential the request presents, an access token or
+		// the CLI's sign-in: what `toolrack logout` calls. A credential
+		// can end itself and nothing else.
+		r.With(auth.RequireUser).Delete(CredentialPath, func(w http.ResponseWriter, req *http.Request) {
+			var err error
+			if tok, ok := auth.TokenFrom(req.Context()); ok {
+				err = opts.Auth.RevokeToken(req.Context(), tok.UserID, tok.ID)
+			} else if c, ok := auth.CLISessionFrom(req.Context()); ok {
+				err = opts.Auth.CloseCLISession(req.Context(), c.UserID, c.ID)
+			} else {
+				http.Error(w, "This ends the access token or the CLI sign-in a request presents, and this request has neither.", http.StatusBadRequest)
 				return
 			}
-			if err := opts.Auth.RevokeToken(req.Context(), tok.UserID, tok.ID); err != nil && !errors.Is(err, auth.ErrNotFound) {
+			if err != nil && !errors.Is(err, auth.ErrNotFound) {
 				log.Error("revoke token", "error", err)
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return
@@ -152,14 +176,12 @@ func MountAccount(opts AccountOptions) func(chi.Router) {
 				// the CLI itself used.
 				base = "http://" + req.Host
 			}
-			page := strings.TrimRight(base, "/") + DevicePath
 			writeJSON(w, http.StatusOK, DeviceAuthorization{
-				DeviceCode:              start.DeviceCode,
-				UserCode:                start.UserCode,
-				VerificationURI:         page,
-				VerificationURIComplete: page + "?user_code=" + start.UserCode,
-				ExpiresIn:               int(start.ExpiresIn.Seconds()),
-				Interval:                int(start.Interval.Seconds()),
+				DeviceCode:      start.DeviceCode,
+				UserCode:        start.UserCode,
+				VerificationURI: strings.TrimRight(base, "/") + DevicePath,
+				ExpiresIn:       int(start.ExpiresIn.Seconds()),
+				Interval:        int(start.Interval.Seconds()),
 			})
 		})
 

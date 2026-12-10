@@ -80,7 +80,7 @@ func rpcResult(w http.ResponseWriter, id json.RawMessage, result string) {
 func answers(t *testing.T, s *stub, input string) map[string]map[string]any {
 	t.Helper()
 	var out bytes.Buffer
-	c := &api.Client{Server: s.URL, Token: "trk_test"}
+	c := &api.Client{Server: s.URL, Credential: "trk_test"}
 	require.NoError(t, bridge(t.Context(), c, strings.NewReader(input), &out))
 	got := map[string]map[string]any{}
 	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {

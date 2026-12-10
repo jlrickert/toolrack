@@ -228,7 +228,7 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	// An extension's own route can ask who is signed in.
 	code, body = get("/fake/mine")
 	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, "root admin=true", body)
+	require.Equal(t, "root admin=true by-credential=false", body, "a browser session is not a credential a program holds")
 
 	require.Error(t, ext.env.Admin.AddPage(daemon.AdminPage{Path: "late", Title: "Late", Body: nil}),
 		"pages cannot be added once serve is running")

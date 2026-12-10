@@ -176,7 +176,7 @@ func relayServer(t *testing.T, pingEvery time.Duration) relayFixture {
 	ts := httptest.NewServer(server.New(server.Options{
 		Middleware: []func(http.Handler) http.Handler{env.Auth.Middleware},
 		Mounts: []func(chi.Router){
-			api.MountRelay(api.RelayOptions{Gateway: svc, Tokens: env.Auth, PingEvery: pingEvery}),
+			api.MountRelay(api.RelayOptions{Gateway: svc, SignIns: env.Auth, PingEvery: pingEvery}),
 		},
 		LongLived: []string{api.RelayPath},
 	}))
@@ -184,18 +184,17 @@ func relayServer(t *testing.T, pingEvery time.Duration) relayFixture {
 	return relayFixture{env: env, svc: svc, url: ts.URL}
 }
 
-func (f relayFixture) token(t *testing.T, userID int64, kind string) (string, auth.Token) {
+// signIn signs a machine's CLI in as a user and returns its secret.
+func (f relayFixture) signIn(t *testing.T, userID int64) (string, auth.CLISession) {
 	t.Helper()
-	plain, tok, err := f.env.Auth.CreateToken(t.Context(), userID, "t", kind, time.Hour)
-	require.NoError(t, err)
-	return plain, tok
+	return f.env.CLISignIn(t, userID, "machine")
 }
 
 func TestRelayEndpointServesARelay(t *testing.T) {
 	fx := relayServer(t, 0)
 	pat := fx.env.User(t, "pat", false)
 	ctx := t.Context()
-	token, _ := fx.token(t, pat.ID, auth.KindCLI)
+	token, _ := fx.signIn(t, pat.ID)
 
 	laptop := connectRelay(t, fx.url, token, "laptop", "files")
 	var relays []gateway.RelayInfo
@@ -215,7 +214,7 @@ func TestRelayEndpointServesARelay(t *testing.T) {
 	gatewaytest.SetMode(t, fx.svc, c, gateway.ModeDirect, "echo")
 
 	call := func() (string, bool) {
-		res, err := fx.svc.Call(ctx, pat.ID, 0, "files__echo", json.RawMessage(`{"a":1}`))
+		res, err := fx.svc.Call(ctx, pat.ID, gateway.Caller{}, "files__echo", json.RawMessage(`{"a":1}`))
 		require.NoError(t, err)
 		require.Len(t, res.Content, 1)
 		return gatewaytest.Text(t, res), res.IsError
@@ -265,8 +264,9 @@ func TestRelayEndpointServesARelay(t *testing.T) {
 func TestRelayEndpointRefuses(t *testing.T) {
 	fx := relayServer(t, 0)
 	pat := fx.env.User(t, "pat", false)
-	cli, _ := fx.token(t, pat.ID, auth.KindCLI)
-	personal, _ := fx.token(t, pat.ID, auth.KindPersonal)
+	cli, _ := fx.signIn(t, pat.ID)
+	personal, _, err := fx.env.Auth.CreateToken(t.Context(), pat.ID, "agent", time.Hour)
+	require.NoError(t, err)
 
 	status := func(token string, header http.Header) int {
 		conn, code, err := dialRelay(t, fx.url, token, header)
@@ -326,10 +326,10 @@ func TestRelayEndpointRefuses(t *testing.T) {
 	require.Equal(t, relay.CodeBadMessage, closedWith(t, first))
 }
 
-func TestRelayIsDroppedWhenItsTokenIsRevoked(t *testing.T) {
+func TestRelayIsDroppedWhenItsSignInEnds(t *testing.T) {
 	fx := relayServer(t, 50*time.Millisecond)
 	pat := fx.env.User(t, "pat", false)
-	token, tok := fx.token(t, pat.ID, auth.KindCLI)
+	token, signIn := fx.signIn(t, pat.ID)
 
 	laptop := connectRelay(t, fx.url, token, "laptop")
 	// It is pinged, and stays while it answers.
@@ -338,11 +338,25 @@ func TestRelayIsDroppedWhenItsTokenIsRevoked(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, relays, 1)
 
-	require.NoError(t, fx.env.Auth.RevokeToken(t.Context(), pat.ID, tok.ID))
+	// A connected relay is its sign-in in use: weeks pass, and the sign-in
+	// that would have ended unused is still there.
+	for range 3 {
+		fx.env.Clock.Advance(10 * 24 * time.Hour)
+		at := fx.env.Clock.Now()
+		require.Eventually(t, func() bool {
+			signIns, err := fx.env.Auth.CLISessions(t.Context(), pat.ID)
+			return err == nil && len(signIns) == 1 && !signIns[0].LastUsed.Before(at)
+		}, 5*time.Second, 10*time.Millisecond)
+	}
+	relays, err = fx.svc.Relays(t.Context(), pat.ID)
+	require.NoError(t, err)
+	require.Len(t, relays, 1)
+
+	require.NoError(t, fx.env.Auth.CloseCLISession(t.Context(), pat.ID, signIn.ID))
 	require.Equal(t, relay.CodeRevoked, closedWith(t, laptop))
 
 	// A person ends another one from the page, and it hears that too.
-	token, _ = fx.token(t, pat.ID, auth.KindCLI)
+	token, _ = fx.signIn(t, pat.ID)
 	desk := connectRelay(t, fx.url, token, "desk")
 	require.Eventually(t, func() bool {
 		return fx.svc.DisconnectRelay(pat.ID, "desk") == nil

@@ -31,17 +31,19 @@ const CapRelay = "relay"
 // at a time. One more is answered as overloaded without being sent.
 const maxRelayRequests = 64
 
-// TokenChecker says whether a token still works.
-type TokenChecker interface {
-	TokenLive(ctx context.Context, tokenID int64) (bool, error)
+// SignInChecker says whether a CLI sign-in still works. Asking counts as a
+// use of it, so a relay that stays connected stays signed in.
+type SignInChecker interface {
+	TouchCLISession(ctx context.Context, id int64) (bool, error)
 }
 
 // RelayOptions configures the relay endpoint.
 type RelayOptions struct {
 	Gateway *gateway.Service
-	// Tokens is asked on every ping whether the relay's token still works.
-	Tokens TokenChecker
-	Logger *slog.Logger
+	// SignIns is asked on every ping whether the relay's sign-in still
+	// works.
+	SignIns SignInChecker
+	Logger  *slog.Logger
 	// PingEvery is how often a relay is pinged. Zero means relay.PingEvery.
 	PingEvery time.Duration
 }
@@ -54,7 +56,7 @@ type RelayOptions struct {
 // offers servers and answers for them. It adds no connection and changes no
 // mode: a signed-in person does that.
 func MountRelay(opts RelayOptions) func(chi.Router) {
-	e := &relayEndpoint{gateway: opts.Gateway, tokens: opts.Tokens, log: opts.Logger, pingEvery: opts.PingEvery}
+	e := &relayEndpoint{gateway: opts.Gateway, signIns: opts.SignIns, log: opts.Logger, pingEvery: opts.PingEvery}
 	if e.log == nil {
 		e.log = slog.New(slog.DiscardHandler)
 	}
@@ -68,16 +70,16 @@ func MountRelay(opts RelayOptions) func(chi.Router) {
 
 type relayEndpoint struct {
 	gateway   *gateway.Service
-	tokens    TokenChecker
+	signIns   SignInChecker
 	log       *slog.Logger
 	pingEvery time.Duration
 }
 
 func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFrom(r.Context())
-	tok, ok := auth.TokenFrom(r.Context())
-	if !ok || tok.Kind != auth.KindCLI {
-		http.Error(w, "A relay signs in with `toolrack login`. Another kind of token, or a browser, cannot run one.", http.StatusForbidden)
+	signIn, ok := auth.CLISessionFrom(r.Context())
+	if !ok {
+		http.Error(w, "A relay signs in with `toolrack login`. An access token, or a browser, cannot run one.", http.StatusForbidden)
 		return
 	}
 	// A request from a page on another site is refused here: the origin, if
@@ -124,13 +126,13 @@ func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("a relay connected")
 	defer s.log.Info("a relay disconnected")
 
-	go e.heartbeat(s, tok.ID)
+	go e.heartbeat(s, signIn.ID)
 	s.read(handle)
 }
 
-// heartbeat pings the relay, and ends it when its token stops working or
+// heartbeat pings the relay, and ends it when its sign-in stops working or
 // it has been silent too long.
-func (e *relayEndpoint) heartbeat(s *relaySession, tokenID int64) {
+func (e *relayEndpoint) heartbeat(s *relaySession, signInID int64) {
 	tick := time.NewTicker(e.pingEvery)
 	defer tick.Stop()
 	for {
@@ -140,13 +142,13 @@ func (e *relayEndpoint) heartbeat(s *relaySession, tokenID int64) {
 		case <-tick.C:
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, relay.WriteWithin)
-		live, err := e.tokens.TokenLive(ctx, tokenID)
+		live, err := e.signIns.TouchCLISession(ctx, signInID)
 		cancel()
 		switch {
 		case err != nil:
 			// The database, not the relay. It is asked again next time.
 			if s.ctx.Err() == nil {
-				s.log.Warn("checking a relay's token failed", "error", err)
+				s.log.Warn("checking a relay's sign-in failed", "error", err)
 			}
 		case !live:
 			s.Close(relay.CodeRevoked)

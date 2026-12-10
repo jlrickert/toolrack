@@ -21,7 +21,7 @@ func TestClientMCP(t *testing.T) {
 		answer(w)
 	}))
 	t.Cleanup(srv.Close)
-	c := &api.Client{Server: srv.URL + "/", Token: "trk_test", UserAgent: "toolrack/test"}
+	c := &api.Client{Server: srv.URL + "/", Credential: "trk_test", UserAgent: "toolrack/test"}
 	ctx := t.Context()
 
 	status, body, err := c.MCP(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ping"}`), "")
@@ -64,6 +64,6 @@ func TestClientMCP(t *testing.T) {
 	require.ErrorIs(t, err, api.ErrNotSignedIn)
 	require.Nil(t, got)
 
-	_, _, err = (&api.Client{Server: "mcp.example.com", Token: "trk_test"}).MCP(ctx, []byte(`{}`), "")
+	_, _, err = (&api.Client{Server: "mcp.example.com", Credential: "trk_test"}).MCP(ctx, []byte(`{}`), "")
 	require.ErrorContains(t, err, "not an http or https URL")
 }

@@ -46,3 +46,17 @@ func (e *Env) User(t *testing.T, username string, admin bool) auth.User {
 	require.NoError(t, err)
 	return u
 }
+
+// CLISignIn signs a machine's CLI in as a user, the way `toolrack login`
+// does: it starts a sign-in, approves it as that user, and collects the
+// secret.
+func (e *Env) CLISignIn(t *testing.T, userID int64, machine string) (string, auth.CLISession) {
+	t.Helper()
+	ctx := t.Context()
+	start, err := e.Auth.StartDevice(ctx, machine, "192.0.2.10")
+	require.NoError(t, err)
+	require.NoError(t, e.Auth.DecideDevice(ctx, userID, start.UserCode, true))
+	secret, signIn, err := e.Auth.PollDevice(ctx, start.DeviceCode)
+	require.NoError(t, err)
+	return secret, signIn
+}

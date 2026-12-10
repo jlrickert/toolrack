@@ -24,7 +24,10 @@ works with any toolrack server; a command that needs a capability the server
 does not list says so instead of failing in some other way.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c := a.client()
+			c, source, err := a.client()
+			if err != nil {
+				return err
+			}
 			info, err := c.Info(cmd.Context())
 			if err != nil {
 				return err
@@ -42,7 +45,7 @@ does not list says so instead of failing in some other way.`,
 				return strings.Join(names, ", ")
 			}
 			_, err = fmt.Fprintf(out, "server:       %s\nversion:      %s\nextensions:   %s\ncapabilities: %s\n",
-				c.Server, info.Version, list(info.Extensions), list(info.Capabilities))
+				c.Server+" ("+source+")", info.Version, list(info.Extensions), list(info.Capabilities))
 			return err
 		},
 	}

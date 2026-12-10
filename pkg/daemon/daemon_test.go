@@ -76,7 +76,7 @@ func (e *fakeExt) Routes(r chi.Router) {
 // mine answers with who is signed in. It sits behind RequireUser.
 func mine(w http.ResponseWriter, req *http.Request) {
 	u, _ := daemon.UserFrom(req.Context())
-	_, _ = fmt.Fprintf(w, "%s admin=%t", u.Username, u.Admin)
+	_, _ = fmt.Fprintf(w, "%s admin=%t by-credential=%t", u.Username, u.Admin, u.ByCredential)
 }
 
 func (e *fakeExt) Commands(*toolkit.Runtime) []*cobra.Command {

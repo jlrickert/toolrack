@@ -83,7 +83,8 @@ func userCmd(rt *toolkit.Runtime) *cobra.Command {
 		Short: "Give a user a temporary password, sign them out, and revoke their tokens",
 		Long: "Give a user a temporary password.\n\n" +
 			"The password is read the way `user create` reads it. The user is signed\n" +
-			"out everywhere, their access tokens are revoked, and they must choose\n" +
+			"out everywhere, the command line included, their access tokens are\n" +
+			"revoked, and they must choose\n" +
 			"their own password at the next sign-in.",
 		Args: cobra.ExactArgs(1),
 		RunE: run(func(ctx context.Context, cmd *cobra.Command, svc *auth.Service, args []string) error {
@@ -160,7 +161,7 @@ func userCmd(rt *toolkit.Runtime) *cobra.Command {
 			func(ctx context.Context, svc *auth.Service, id int64) error { return svc.SetDisabled(ctx, id, false) }),
 		toggle("grant-admin", "Make a user an administrator", "made an administrator of",
 			func(ctx context.Context, svc *auth.Service, id int64) error { return svc.SetAdmin(ctx, id, true) }),
-		toggle("revoke-tokens", "Revoke every access token of a user", "revoked the access tokens of",
+		toggle("revoke-tokens", "Revoke every access token of a user, and sign their command line out", "revoked the access tokens and ended the command-line sign-ins of",
 			func(ctx context.Context, svc *auth.Service, id int64) error {
 				_, err := svc.RevokeTokens(ctx, id)
 				return err

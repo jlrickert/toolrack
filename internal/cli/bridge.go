@@ -39,11 +39,14 @@ answer, so the agent sees the tools you turned on there. Sign in first with
 		Annotations: map[string]string{quietAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			c := a.client()
+			c, _, err := a.client()
+			if err != nil {
+				return err
+			}
 			if err := c.Require(ctx, api.CapGateway); err != nil {
 				return err
 			}
-			if c.Token == "" {
+			if c.Credential == "" {
 				return fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
 			}
 			return bridge(ctx, c, cmd.InOrStdin(), cmd.OutOrStdout())
@@ -164,7 +167,7 @@ func failure(id json.RawMessage, server string, status int, err error) []byte {
 	var text string
 	switch {
 	case errors.Is(err, api.ErrNotSignedIn):
-		text = fmt.Sprintf("toolrack is not signed in to %s, or its access token has ended. Run `toolrack login`.", server)
+		text = fmt.Sprintf("toolrack is not signed in to %s, or its sign-in has ended. Run `toolrack login`.", server)
 	case err != nil:
 		text = "toolrack: " + err.Error()
 	default:

@@ -8,7 +8,6 @@ package cli
 
 import (
 	"os"
-	"strings"
 	"time"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
@@ -48,6 +47,13 @@ type Options struct {
 	// PollInterval overrides how often `login` asks whether the sign-in was
 	// approved. Zero means what the server says.
 	PollInterval time.Duration
+	// Interactive reports whether a person is at the terminal to answer
+	// `login`. Nil means that standard input and standard error are both
+	// terminals.
+	Interactive func() bool
+	// OpenBrowser opens an address in the person's browser. Nil means
+	// asking the operating system.
+	OpenBrowser func(address string) error
 }
 
 // app is what the commands share.
@@ -82,7 +88,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 	root.SetOut(streams.Out)
 	root.SetErr(streams.Err)
 	root.PersistentFlags().StringVar(&a.server, "server", "",
-		"address of the toolrack server (overrides "+EnvServer+", default "+api.DefaultServer+")")
+		"address of the toolrack server (overrides "+EnvServer+", the config file, and the server last signed in to; default "+api.DefaultServer+")")
 
 	versionCmd := boot.VersionCmd("toolrack", version)
 	versionCmd.Annotations = map[string]string{quietAnnotation: "true"}
@@ -90,14 +96,19 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 	return root
 }
 
-// client returns a client for the configured server.
-func (a *app) client() *api.Client {
-	server := a.server
-	if server == "" {
-		server = toolkit.GetDefault(a.rt.Env(), EnvServer, api.DefaultServer)
+// client returns a client for the server resolveServer names, and where
+// that server's address came from, worded to follow the address in
+// brackets.
+func (a *app) client() (*api.Client, string, error) {
+	server, source, err := a.resolveServer()
+	if err != nil {
+		return nil, "", err
 	}
-	server = strings.TrimRight(server, "/")
-	return &api.Client{Server: server, UserAgent: a.userAgent(), Token: a.token(server)}
+	c := &api.Client{Server: server, UserAgent: a.userAgent(), Credential: a.token(server)}
+	if source == fromDefault {
+		c.Unreachable = "This is the server toolrack uses when none is named. To use another, pass --server or set " + EnvServer + "."
+	}
+	return c, source, nil
 }
 
 func (a *app) userAgent() string { return "toolrack/" + a.version }

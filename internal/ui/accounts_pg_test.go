@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
@@ -234,28 +235,102 @@ func TestAccessTokensOnTheAccountPage(t *testing.T) {
 	require.Contains(t, body, "No access tokens.")
 }
 
-// An access token works under /api/ and nowhere else. This asks every route
-// the server has, so a route added later is covered without being listed.
+func TestCommandLineSignInsOnTheAccountPage(t *testing.T) {
+	env := authtest.New(t)
+	root := env.User(t, "root", true)
+	sam := env.User(t, "sam", false)
+	base := site(t, env)
+	b := newBrowser(t, base)
+	b.signIn("root", authtest.Password)
+
+	_, body := b.get("/account")
+	require.Contains(t, body, "The command line is not signed in anywhere.")
+
+	secret, _ := env.CLISignIn(t, sam.ID, "sam's <laptop>")
+	_, desk := env.CLISignIn(t, sam.ID, "desk")
+	other := newBrowser(t, base)
+	other.signIn("sam", authtest.Password)
+	_, body = other.get("/account")
+	require.Contains(t, body, `<th scope="row" data-label="Machine">sam&#39;s &lt;laptop&gt;</th>`)
+	require.Contains(t, body, `<th scope="row" data-label="Machine">desk</th>`)
+	require.NotContains(t, body, secret)
+	require.NotContains(t, body, "trc_", "nothing of the secret is shown")
+	// It is not among the access tokens, and nothing says who made what.
+	require.Contains(t, body, "No access tokens.")
+	require.NotContains(t, body, "Made by")
+	_, body = b.get("/account")
+	require.NotContains(t, body, "desk", "nobody sees another person's machines")
+
+	// Signing one out needs the session's token, and only reaches one's own.
+	closeDesk := "/account/cli/" + strconv.FormatInt(desk.ID, 10) + "/close"
+	resp, _ := other.post(closeDesk)
+	require.Equal(t, http.StatusForbidden, resp.code)
+	resp, _ = b.post(closeDesk, "csrf", b.csrf("/account"))
+	require.Equal(t, http.StatusNotFound, resp.code)
+	resp, _ = other.post(closeDesk, "csrf", other.csrf("/account"))
+	require.Equal(t, "/account?notice=cli-closed", resp.header.Get("Location"))
+	_, body = other.get(resp.header.Get("Location"))
+	require.Contains(t, body, "The machine was signed out.")
+	require.NotContains(t, body, `data-label="Machine">desk<`)
+
+	// An administrator sees a user's machines and signs one out; the id in
+	// the address must be that user's.
+	page := "/admin/users/" + strconv.FormatInt(sam.ID, 10)
+	_, body = b.get(page)
+	require.Contains(t, body, `data-label="Machine">sam&#39;s &lt;laptop&gt;</th>`)
+	signIns, err := env.Auth.CLISessions(t.Context(), sam.ID)
+	require.NoError(t, err)
+	require.Len(t, signIns, 1)
+	id := strconv.FormatInt(signIns[0].ID, 10)
+	resp, body = b.post("/admin/users/"+strconv.FormatInt(root.ID, 10)+"/cli/"+id+"/close", "csrf", b.csrf(page))
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Contains(t, body, "not one of this user&#39;s command-line sign-ins")
+	resp, _ = b.post(page+"/cli/"+id+"/close", "csrf", b.csrf(page))
+	require.Equal(t, page+"?notice=cli-closed", resp.header.Get("Location"))
+	signIns, err = env.Auth.CLISessions(t.Context(), sam.ID)
+	require.NoError(t, err)
+	require.Empty(t, signIns)
+
+	// "Revoke all" ends both kinds.
+	env.CLISignIn(t, sam.ID, "again")
+	_, _, err = env.Auth.CreateToken(t.Context(), sam.ID, "agent", 0)
+	require.NoError(t, err)
+	resp, _ = b.post(page+"/tokens/revoke", "csrf", b.csrf(page))
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	signIns, err = env.Auth.CLISessions(t.Context(), sam.ID)
+	require.NoError(t, err)
+	require.Empty(t, signIns)
+	tokens, err := env.Auth.Tokens(t.Context(), sam.ID)
+	require.NoError(t, err)
+	require.Empty(t, tokens)
+}
+
+// An access token works under /api/ and nowhere else, and so does the CLI's
+// sign-in. This asks every route the server has with each, so a route added
+// later is covered without being listed.
 func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
 	env := authtest.New(t)
 	root := env.User(t, "root", true)
-	plain, _, err := env.Auth.CreateToken(t.Context(), root.ID, "agent", auth.KindPersonal, 0)
+	token, _, err := env.Auth.CreateToken(t.Context(), root.ID, "agent", 0)
 	require.NoError(t, err)
+	signIn, _ := env.CLISignIn(t, root.ID, "laptop")
 	h := assemble(t, env, newGateway(t, env))
 
 	fill := regexp.MustCompile(`\{[^}]+\}|\*`)
 	seen := map[string]bool{}
 	walk := func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		seen[route] = true
-		req := httptest.NewRequestWithContext(t.Context(), method, fill.ReplaceAllString(route, "1"), nil)
-		req.Header.Set("Authorization", "Bearer "+plain)
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		refused := rec.Code == http.StatusForbidden && strings.Contains(rec.Body.String(), "access token cannot be used here")
-		if strings.HasPrefix(route, auth.TokenPathPrefix) {
-			require.False(t, refused, "%s %s", method, route)
-		} else {
-			require.True(t, refused, "%s %s answered %d", method, route, rec.Code)
+		for _, plain := range []string{token, signIn} {
+			req := httptest.NewRequestWithContext(t.Context(), method, fill.ReplaceAllString(route, "1"), nil)
+			req.Header.Set("Authorization", "Bearer "+plain)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			refused := rec.Code == http.StatusForbidden && strings.Contains(rec.Body.String(), "cannot be used here")
+			if strings.HasPrefix(route, auth.TokenPathPrefix) {
+				require.False(t, refused, "%s %s", method, route)
+			} else {
+				require.True(t, refused, "%s %s answered %d", method, route, rec.Code)
+			}
 		}
 		return nil
 	}
@@ -263,7 +338,7 @@ func TestEveryRouteOutsideTheAPIRefusesAToken(t *testing.T) {
 	require.True(t, ok)
 	require.NoError(t, chi.Walk(routes, walk))
 	// The walk saw the routes that matter most, not an empty router.
-	for _, route := range []string{"/", "/healthz", "/login", "/device", "/account/tokens", "/admin/users/{id}/password", "/oauth/token", "/api/v1/whoami",
+	for _, route := range []string{"/", "/healthz", "/login", "/device", "/device/check", "/account/tokens", "/account/cli/{id}/close", "/admin/users/{id}/cli/{cli}/close", "/admin/users/{id}/password", "/oauth/token", "/api/v1/whoami",
 		"/api/v1/mcp", "/connections", "/connections/{id}/credential", "/connections/{id}/modes", "/connections/{id}/tools/{tool}/accept"} {
 		require.True(t, seen[route], route)
 	}
@@ -276,7 +351,7 @@ func TestAdministratorRevokesAUsersTokens(t *testing.T) {
 	amy := env.User(t, "amy", false)
 	ctx := t.Context()
 	mint := func(u auth.User, name string) auth.Token {
-		_, tok, err := env.Auth.CreateToken(ctx, u.ID, name, auth.KindPersonal, 0)
+		_, tok, err := env.Auth.CreateToken(ctx, u.ID, name, 0)
 		require.NoError(t, err)
 		return tok
 	}
@@ -337,23 +412,38 @@ func TestApprovingACLISignIn(t *testing.T) {
 	start, err := env.Auth.StartDevice(t.Context(), "<laptop>", "192.0.2.1")
 	require.NoError(t, err)
 
-	// Not signed in: sign in first, then come back to the code.
-	resp, _ := b.get("/device?user_code=" + start.UserCode)
-	require.Equal(t, "/login?next="+url.QueryEscape("/device?user_code="+start.UserCode), resp.header.Get("Location"))
+	// Not signed in: sign in first, then come back to the page.
+	resp, _ := b.get("/device")
+	require.Equal(t, "/login?next="+url.QueryEscape("/device"), resp.header.Get("Location"))
 	b.signIn("root", authtest.Password)
 
 	resp, body := b.get("/device")
 	require.Equal(t, http.StatusOK, resp.code)
 	require.Contains(t, body, `name="user_code"`)
-	resp, body = b.get("/device?user_code=BCDF-BCDF")
+	require.Contains(t, body, `method="post" action="/device/check"`)
+
+	// A code in the address is ignored: it is neither looked up nor shown,
+	// so a link cannot carry someone to the approval.
+	resp, body = b.get("/device?user_code=" + start.UserCode)
+	require.Equal(t, http.StatusOK, resp.code)
+	require.NotContains(t, body, start.UserCode)
+	require.NotContains(t, body, "Approve")
+
+	// The typed code is posted, with the session's token.
+	resp, _ = b.post("/device/check", "user_code", start.UserCode)
+	require.Equal(t, http.StatusForbidden, resp.code, "looking a code up needs the session's token")
+	resp, body = b.post("/device/check", "csrf", b.csrf("/device"), "user_code", "BCDF-BCDF")
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "not waiting for approval")
 
-	// The page names who asks and shows the code; opening it approves nothing.
-	resp, body = b.get("/device?user_code=" + start.UserCode)
+	// The page names who asks, when and from where, and shows the code;
+	// opening it approves nothing.
+	env.Clock.Advance(2 * time.Minute)
+	resp, body = b.post("/device/check", "csrf", b.csrf("/device"), "user_code", start.UserCode)
 	require.Equal(t, http.StatusOK, resp.code)
 	require.Contains(t, body, start.UserCode)
 	require.Contains(t, body, "&lt;laptop&gt;")
+	require.Contains(t, body, "started 2 minutes ago, from the address <code>192.0.2.1</code>")
 	_, _, err = env.Auth.PollDevice(t.Context(), start.DeviceCode)
 	require.ErrorIs(t, err, auth.ErrAuthorizationPending)
 

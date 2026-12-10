@@ -5,7 +5,8 @@
   {{- if .Data.Pending}}
   <p>A <code>toolrack</code> command{{if .Data.Pending.ClientName}} on <strong>{{.Data.Pending.ClientName}}</strong>{{end}} is asking to sign in as <strong>{{.User.Username}}</strong>.</p>
   <p class="secret">{{.Data.Pending.UserCode}}</p>
-  <p class="flash warn">Approve only if this is the code your terminal shows, and you started that command yourself. Whoever holds it will act as you. It cannot administer toolrack.</p>
+  <p>It was started {{.Data.Started}}{{if .Data.Pending.RemoteAddr}}, from the address <code>{{.Data.Pending.RemoteAddr}}</code>{{end}}.</p>
+  <p class="flash warn">Approve only if you ran <code>toolrack login</code> yourself just now, and this is the code your terminal shows. If someone sent you the code, or the time or the address is not yours, deny it: whoever started it will act as you. It cannot administer toolrack.</p>
   <form method="post" action="/device" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="user_code" value="{{.Data.Pending.UserCode}}">
@@ -14,7 +15,8 @@
   </form>
   {{- else if not .Notice}}
   <p>Enter the code <code>toolrack login</code> shows in your terminal.</p>
-  <form method="get" action="/device" class="stack">
+  <form method="post" action="{{.Data.CheckURL}}" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{- template "field" (dict "Name" "user_code" "Label" "Code" "Value" .Data.Entered "Autocomplete" "off" "Capitalize" "characters" "Required" true "Autofocus" true)}}
     <button type="submit" class="button">Continue</button>
   </form>

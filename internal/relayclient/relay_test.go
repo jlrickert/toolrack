@@ -238,7 +238,7 @@ func (h *hub) start(t *testing.T, cfg relayclient.Config, environ ...string) (st
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	r := relayclient.New(relayclient.Options{
-		Server: h.url, Token: "trk_test", UserAgent: "toolrack/test", Version: "test", Name: "laptop", Config: cfg,
+		Server: h.url, Credential: "trc_test", UserAgent: "toolrack/test", Version: "test", Name: "laptop", Config: cfg,
 		Environ: append([]string{"PATH=" + os.Getenv("PATH"), asServer + "=1"}, environ...), Home: t.TempDir(),
 		Logger: slog.New(slog.DiscardHandler),
 		Times: relayclient.Times{
@@ -283,7 +283,7 @@ func TestRelayOffersAndAnswers(t *testing.T) {
 		"PASSED_ON=yes", "TOOLRACK_TOKEN=kept-back")
 
 	h.offered("files")
-	require.Equal(t, "Bearer trk_test", h.header.Get("Authorization"))
+	require.Equal(t, "Bearer trc_test", h.header.Get("Authorization"))
 
 	// The listing is the server's tools, less the ones the file keeps back.
 	env := h.answer(h.send(relay.TypeList, relay.List{Server: "files"}, 0))
@@ -386,7 +386,7 @@ func TestRelayReconnectsAndStops(t *testing.T) {
 func TestRelayGivesUpWhenItIsNotWanted(t *testing.T) {
 	for status, want := range map[int]string{
 		http.StatusUnauthorized: "toolrack login",
-		http.StatusForbidden:    "not with another kind of token",
+		http.StatusForbidden:    "not with an access token",
 		http.StatusNotFound:     "does not accept relays",
 	} {
 		h := newHub(t)

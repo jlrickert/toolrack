@@ -31,6 +31,7 @@ func (h *handler) mountUsers(admin chi.Router) {
 	admin.Post(usersPath+"/{id}/password", h.postUserPassword)
 	admin.Post(usersPath+"/{id}/tokens/revoke", h.postUserTokens)
 	admin.Post(usersPath+"/{id}/tokens/{token}/revoke", h.postUserToken)
+	admin.Post(usersPath+"/{id}/cli/{cli}/close", h.postUserCLI)
 }
 
 func userURL(id int64) string {
@@ -150,8 +151,10 @@ type userData struct {
 	// cannot take their own access away.
 	Own    bool
 	MinLen int
-	// Tokens are the subject's live access tokens.
+	// Tokens are the subject's live access tokens, and CLI the machines
+	// their CLI is signed in on.
 	Tokens []tokenRow
+	CLI    []cliRow
 }
 
 // subject returns the user a /admin/users/{id} request is about, or answers
@@ -180,6 +183,11 @@ func (h *handler) renderUser(w http.ResponseWriter, r *http.Request, u auth.User
 		h.fail(w, "listing a user's tokens failed", err)
 		return
 	}
+	signIns, err := h.opts.Auth.CLISessions(r.Context(), u.ID)
+	if err != nil {
+		h.fail(w, "listing a user's CLI sign-ins failed", err)
+		return
+	}
 	row := userRowOf(u)
 	if u.Admin() && u.OIDCAdmin {
 		row.Role += " (from the identity provider)"
@@ -192,6 +200,7 @@ func (h *handler) renderUser(w http.ResponseWriter, r *http.Request, u auth.User
 		Own:     u.ID == currentUser(r).ID,
 		MinLen:  auth.MinPasswordLen,
 		Tokens:  tokenRows(tokens, row.URL+"/tokens"),
+		CLI:     cliRows(signIns, row.URL+"/cli"),
 	})
 }
 
@@ -253,7 +262,28 @@ func (h *handler) postUserPassword(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// postUserTokens revokes every access token of a user.
+// errNoSuchCLI answers signing out a machine that is not one the user in
+// the address is signed in on.
+const errNoSuchCLI = auth.UserError("That is not one of this user's command-line sign-ins. It may already be signed out.")
+
+// postUserCLI signs one machine of a user's CLI out.
+func (h *handler) postUserCLI(w http.ResponseWriter, r *http.Request) {
+	h.changeUser(w, r, "CLI signed out", noticeCLIClosed, func(u auth.User) error {
+		id, ok := pathID(r, "cli")
+		if !ok {
+			return errNoSuchCLI
+		}
+		// CloseCLISession takes the owner too, so the sign-in in the
+		// address must be this user's.
+		if err := h.opts.Auth.CloseCLISession(r.Context(), u.ID, id); !errors.Is(err, auth.ErrNotFound) {
+			return err
+		}
+		return errNoSuchCLI
+	})
+}
+
+// postUserTokens revokes every access token of a user, and signs their
+// command line out.
 func (h *handler) postUserTokens(w http.ResponseWriter, r *http.Request) {
 	h.changeUser(w, r, "access tokens revoked", noticeTokensRevoked, func(u auth.User) error {
 		_, err := h.opts.Auth.RevokeTokens(r.Context(), u.ID)

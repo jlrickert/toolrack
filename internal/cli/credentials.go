@@ -13,13 +13,16 @@ import (
 // how a script, or an agent running `toolrack mcp`, is given a credential.
 const EnvToken = "TOOLRACK_TOKEN" //nolint:gosec // a variable's name, not a credential
 
-// credentials is the saved sign-in for each server, keyed by address.
+// credentials is what the CLI keeps between runs: the saved sign-in for
+// each server, keyed by address, and the server last signed in to, which is
+// the one a command talks to when nothing else names one.
 type credentials struct {
+	Server  string                `json:"server,omitempty"`
 	Servers map[string]credential `json:"servers"`
 }
 
 type credential struct {
-	Token    string `json:"token"`
+	Secret   string `json:"secret"`
 	Username string `json:"username"`
 }
 
@@ -51,6 +54,12 @@ func (a *app) loadCredentials() (credentials, error) {
 	if json.Unmarshal(data, &creds) != nil || creds.Servers == nil {
 		creds = credentials{Servers: map[string]credential{}}
 	}
+	// An address is kept in one form, whatever form an older file used.
+	servers := make(map[string]credential, len(creds.Servers))
+	for address, saved := range creds.Servers {
+		servers[normalizeServer(address)] = saved
+	}
+	creds.Server, creds.Servers = normalizeServer(creds.Server), servers
 	return creds, nil
 }
 
@@ -79,5 +88,5 @@ func (a *app) token(server string) string {
 	if err != nil {
 		return ""
 	}
-	return creds.Servers[server].Token
+	return creds.Servers[server].Secret
 }

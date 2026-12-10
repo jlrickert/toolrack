@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/api"
-	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/cli"
 	"github.com/jlrickert/toolrack/internal/gateway"
@@ -37,7 +36,7 @@ func TestMCPBridgesAnAgentToTheServer(t *testing.T) {
 
 	ctx := t.Context()
 	pat := env.User(t, "pat", false)
-	token, tok, err := env.Auth.CreateToken(ctx, pat.ID, "agent", auth.KindPersonal, time.Hour)
+	token, tok, err := env.Auth.CreateToken(ctx, pat.ID, "agent", time.Hour)
 	require.NoError(t, err)
 	upstream := mcptest.New(t)
 	c := gatewaytest.Connect(t, gw, pat.ID, "test", upstream)

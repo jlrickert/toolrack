@@ -32,20 +32,44 @@
 {{- if .Relayed}}<span><code>{{.RelayServer}}</code> on the relay <code>{{.RelayName}}</code></span>{{else}}<code>{{.Address}}</code>{{end}}
 {{- end}}
 
+{{/* cli-sessions: Rows (machines the CLI is signed in on, each with the
+     address its sign-out is posted to) and CSRF. */}}
+{{define "cli-sessions"}}
+<div class="scroll" role="region" aria-label="Machines the command line is signed in on" tabindex="0">
+  <table class="data collapse">
+    <thead>
+      <tr><th scope="col">Machine</th><th scope="col">Signed in</th><th scope="col">Last used</th><th scope="col">Ends if unused</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+    </thead>
+    <tbody>
+      {{- range .Rows}}
+      <tr>
+        <th scope="row" data-label="Machine">{{.Name}}</th>
+        <td data-label="Signed in">{{.Created}}</td>
+        <td data-label="Last used">{{.LastUsed}}</td>
+        <td data-label="Ends if unused">{{.Expires}}</td>
+        <td>
+          {{- template "confirm" (dict "ID" (print "cli-close-" .ID) "Class" "link danger" "Open" "Sign out" "Title" (print "Sign out " .Name "?") "Text" "The toolrack command on that machine stops working at once, and so does a relay or an agent it runs. Signing in again takes toolrack login." "Action" .CloseURL "CSRF" $.CSRF "Submit" "Sign out" "Danger" true)}}
+        </td>
+      </tr>
+      {{- end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+
 {{/* tokens: Rows (token rows, each with the address its revocation is
      posted to) and CSRF. */}}
 {{define "tokens"}}
 <div class="scroll" role="region" aria-label="Access tokens" tabindex="0">
   <table class="data collapse">
     <thead>
-      <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Made by</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+      <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
       {{- range .Rows}}
       <tr>
         <th scope="row" data-label="Name">{{.Name}}</th>
         <td data-label="Token"><code>{{.Prefix}}…</code></td>
-        <td data-label="Made by">{{.Kind}}</td>
         <td data-label="Created">{{.Created}}</td>
         <td data-label="Last used">{{.LastUsed}}</td>
         <td data-label="Expires">{{.Expires}}</td>

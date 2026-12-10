@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/api"
-	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/gateway"
 	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
@@ -62,9 +61,9 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 
 	pat, sam := env.User(t, "pat", false), env.User(t, "sam", true)
 	ctx := t.Context()
-	patToken, patTok, err := env.Auth.CreateToken(ctx, pat.ID, "agent", auth.KindPersonal, time.Hour)
+	patToken, patTok, err := env.Auth.CreateToken(ctx, pat.ID, "agent", time.Hour)
 	require.NoError(t, err)
-	samToken, _, err := env.Auth.CreateToken(ctx, sam.ID, "agent", auth.KindPersonal, time.Hour)
+	samToken, _, err := env.Auth.CreateToken(ctx, sam.ID, "agent", time.Hour)
 	require.NoError(t, err)
 
 	upstream := mcptest.New(t)
@@ -113,12 +112,23 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	require.NotNil(t, token)
 	require.Equal(t, patTok.ID, *token)
 
+	// Through `toolrack mcp` the agent presents the CLI's sign-in, and the
+	// call is recorded against that.
+	secret, signIn := env.CLISignIn(t, pat.ID, "laptop")
+	_, err = agent(t, ts.URL, secret).CallTool(ctx, &mcp.CallToolParams{Name: "test__fail"})
+	require.NoError(t, err)
+	var byToken, byCLI *int64
+	require.NoError(t, env.Pool.QueryRow(ctx, `SELECT token_id, cli_session_id FROM toolrack.calls WHERE tool = 'fail' ORDER BY id DESC LIMIT 1`).Scan(&byToken, &byCLI))
+	require.Nil(t, byToken)
+	require.NotNil(t, byCLI)
+	require.Equal(t, signIn.ID, *byCLI)
+
 	// Another person's agent, an administrator's included, has none of it.
 	samAgent := agent(t, ts.URL, samToken)
 	require.Empty(t, toolNames(t, samAgent))
 	_, err = samAgent.CallTool(ctx, &mcp.CallToolParams{Name: "test__echo"})
 	require.Error(t, err)
-	require.Len(t, upstream.Calls(), 2)
+	require.Len(t, upstream.Calls(), 3)
 
 	// A revoked token is refused on the very next request.
 	require.NoError(t, env.Auth.RevokeToken(ctx, pat.ID, patTok.ID))
