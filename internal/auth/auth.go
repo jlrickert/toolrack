@@ -100,7 +100,10 @@ const (
 
 // User is an account.
 type User struct {
-	ID          int64
+	ID int64
+	// NamespaceID is the user's personal namespace, which owns what is
+	// theirs alone. It is made with the account.
+	NamespaceID int64
 	Username    string
 	DisplayName string
 	Email       string
@@ -270,13 +273,34 @@ func digest(secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// userColumns reads a user from toolrack.users, which the query must not
+// alias: the personal namespace is found by the table's name.
 const userColumns = `id, username, display_name, email, is_admin, oidc_admin,
-	password_hash IS NOT NULL, must_change_password, disabled_at, created_at`
+	password_hash IS NOT NULL, must_change_password, disabled_at, created_at,
+	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = users.id), 0)`
+
+// insertNamespace makes the personal namespace of a user just created, in
+// the transaction that created them. It carries their username, so a name
+// a shared namespace holds cannot become a username.
+const insertNamespace = `INSERT INTO toolrack.namespaces (name, kind, user_id) VALUES ($1, 'personal', $2)`
+
+// joinedUserColumns is userColumns for a query that joins toolrack.users
+// as u.
+const joinedUserColumns = `u.id, u.username, u.display_name, u.email, u.is_admin, u.oidc_admin,
+	u.password_hash IS NOT NULL, u.must_change_password, u.disabled_at, u.created_at,
+	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = u.id), 0)`
+
+// userDest is where a row of userColumns or joinedUserColumns is scanned.
+func userDest(u *User) []any {
+	return []any{
+		&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.IsAdmin, &u.OIDCAdmin,
+		&u.HasPassword, &u.MustChangePassword, &u.DisabledAt, &u.CreatedAt, &u.NamespaceID,
+	}
+}
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.IsAdmin, &u.OIDCAdmin,
-		&u.HasPassword, &u.MustChangePassword, &u.DisabledAt, &u.CreatedAt)
+	err := row.Scan(userDest(&u)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -325,14 +349,38 @@ func (s *Service) createUser(ctx context.Context, n NewUser, onlyIfNone bool) (U
 	if onlyIfNone {
 		query += ` WHERE NOT EXISTS (SELECT 1 FROM toolrack.users)`
 	}
-	query += ` RETURNING ` + userColumns
-	u, err := scanUser(s.pool.QueryRow(ctx, query,
-		username, strings.TrimSpace(n.DisplayName), strings.TrimSpace(n.Email), hash, n.Admin, n.MustChangePassword))
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return User{}, ErrUsernameTaken
+	query += ` RETURNING id`
+	taken := func(err error) bool {
+		var pgErr *pgconn.PgError
+		return errors.As(err, &pgErr) && pgErr.Code == "23505"
 	}
-	return u, err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var id int64
+	err = tx.QueryRow(ctx, query,
+		username, strings.TrimSpace(n.DisplayName), strings.TrimSpace(n.Email), hash, n.Admin, n.MustChangePassword).Scan(&id)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return User{}, ErrNotFound
+	case taken(err):
+		return User{}, ErrUsernameTaken
+	case err != nil:
+		return User{}, err
+	}
+	// The namespace's name is the username: one pool of names.
+	if _, err := tx.Exec(ctx, insertNamespace, username, id); taken(err) {
+		return User{}, ErrUsernameTaken
+	} else if err != nil {
+		return User{}, err
+	}
+	u, err := scanUser(tx.QueryRow(ctx, `SELECT `+userColumns+` FROM toolrack.users WHERE id = $1`, id))
+	if err != nil {
+		return User{}, err
+	}
+	return u, tx.Commit(ctx)
 }
 
 // Bootstrap creates the first administrator when no user exists yet, and
@@ -658,13 +706,10 @@ func (s *Service) session(ctx context.Context, cookie string) (Session, User, er
 	sess := Session{idHash: digest(cookie)}
 	var u User
 	err := s.pool.QueryRow(ctx, `SELECT s.user_id, s.csrf_token, s.method, s.created_at, s.last_seen_at, s.expires_at,
-			u.id, u.username, u.display_name, u.email, u.is_admin, u.oidc_admin,
-			u.password_hash IS NOT NULL, u.must_change_password, u.disabled_at, u.created_at
+			`+joinedUserColumns+`
 		FROM toolrack.sessions s JOIN toolrack.users u ON u.id = s.user_id
 		WHERE s.id_hash = $1 AND s.expires_at > $2 AND u.disabled_at IS NULL`, sess.idHash, now).
-		Scan(&sess.UserID, &sess.CSRFToken, &sess.Method, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt,
-			&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.IsAdmin, &u.OIDCAdmin,
-			&u.HasPassword, &u.MustChangePassword, &u.DisabledAt, &u.CreatedAt)
+		Scan(append([]any{&sess.UserID, &sess.CSRFToken, &sess.Method, &sess.CreatedAt, &sess.LastSeen, &sess.ExpiresAt}, userDest(&u)...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, User{}, ErrNotFound
 	}

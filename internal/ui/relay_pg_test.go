@@ -48,7 +48,7 @@ func TestRelayPages(t *testing.T) {
 	resp, _ = other.post("/connections/relay/disconnect", "csrf", theirCSRF, "relay", "laptop")
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	require.Empty(t, laptop.Closed())
-	list, err := svc.Connections(t.Context(), sam.ID)
+	list, err := svc.Connections(t.Context(), sam.NamespaceID)
 	require.NoError(t, err)
 	require.Empty(t, list)
 

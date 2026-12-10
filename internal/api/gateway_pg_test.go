@@ -67,7 +67,7 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	require.NoError(t, err)
 
 	upstream := mcptest.New(t)
-	c := gatewaytest.Connect(t, svc, pat.ID, "test", upstream)
+	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "test", upstream)
 
 	// Nobody signed in: nothing.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+api.MCPPath, strings.NewReader(`{}`))
@@ -111,6 +111,11 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	require.NoError(t, env.Pool.QueryRow(ctx, `SELECT token_id FROM toolrack.calls WHERE tool = 'echo'`).Scan(&token))
 	require.NotNil(t, token)
 	require.Equal(t, patTok.ID, *token)
+	// It belongs to the namespace of the connection, and names who made it.
+	var ns, who int64
+	require.NoError(t, env.Pool.QueryRow(ctx, `SELECT namespace_id, user_id FROM toolrack.calls WHERE tool = 'echo'`).Scan(&ns, &who))
+	require.Equal(t, pat.NamespaceID, ns)
+	require.Equal(t, pat.ID, who)
 
 	// Through `toolrack mcp` the agent presents the CLI's sign-in, and the
 	// call is recorded against that.
@@ -134,4 +139,42 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	require.NoError(t, env.Auth.RevokeToken(ctx, pat.ID, patTok.ID))
 	_, err = patAgent.ListTools(ctx, nil)
 	require.Error(t, err)
+}
+
+// A result is passed on as the server gave it, whatever kind of content it
+// holds: an image reaches the agent byte for byte, beside the text it came
+// with.
+func TestAnImageResultReachesTheAgentAsItCame(t *testing.T) {
+	env := authtest.New(t)
+	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
+
+	r := chi.NewRouter()
+	r.Use(env.Auth.Middleware)
+	api.MountGateway(api.GatewayOptions{Gateway: svc, Version: "test"})(r)
+	ts := httptest.NewServer(r)
+	t.Cleanup(ts.Close)
+
+	pat := env.User(t, "pat", false)
+	token, _, err := env.Auth.CreateToken(t.Context(), pat.ID, "agent", time.Hour)
+	require.NoError(t, err)
+
+	// Not text, and not valid UTF-8, so nothing can have read it as a string.
+	picture := make([]byte, 64<<10)
+	for i := range picture {
+		picture[i] = byte(i * 31 % 251) //nolint:gosec // the remainder fits a byte
+	}
+	upstream := mcptest.New(t)
+	upstream.SetImageTool("shot", "image/png", picture)
+	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "screen", upstream)
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "shot")
+
+	out, err := agent(t, ts.URL, token).CallTool(t.Context(), &mcp.CallToolParams{Name: "screen__shot"})
+	require.NoError(t, err)
+	require.False(t, out.IsError)
+	require.Len(t, out.Content, 2)
+	require.Equal(t, "a picture", out.Content[0].(*mcp.TextContent).Text)
+	image, ok := out.Content[1].(*mcp.ImageContent)
+	require.True(t, ok, "the second part is still an image")
+	require.Equal(t, "image/png", image.MIMEType)
+	require.Equal(t, picture, image.Data)
 }

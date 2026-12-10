@@ -24,6 +24,25 @@ func TestCreateUserRules(t *testing.T) {
 	require.True(t, u.HasPassword)
 	require.False(t, u.Admin())
 
+	// The account comes with a personal namespace that carries its name.
+	var kind, name string
+	require.NotZero(t, u.NamespaceID)
+	require.NoError(t, e.Pool.QueryRow(ctx, `SELECT kind, name FROM toolrack.namespaces WHERE id = $1 AND user_id = $2`, u.NamespaceID, u.ID).Scan(&kind, &name))
+	require.Equal(t, "personal", kind)
+	require.Equal(t, "ada", name)
+	read, err := e.Auth.UserByID(ctx, u.ID)
+	require.NoError(t, err)
+	require.Equal(t, u.NamespaceID, read.NamespaceID)
+
+	// Names are one pool: a name a shared namespace holds is taken, and the
+	// refused account leaves nothing behind.
+	_, err = e.Pool.Exec(ctx, `INSERT INTO toolrack.namespaces (name, kind) VALUES ('team', 'shared')`)
+	require.NoError(t, err)
+	_, err = e.Auth.CreateUser(ctx, auth.NewUser{Username: "team", Password: authtest.Password})
+	require.ErrorIs(t, err, auth.ErrUsernameTaken)
+	_, err = e.Auth.UserByUsername(ctx, "team")
+	require.ErrorIs(t, err, auth.ErrNotFound)
+
 	_, err = e.Auth.CreateUser(ctx, auth.NewUser{Username: "ADA", Password: authtest.Password})
 	require.ErrorIs(t, err, auth.ErrUsernameTaken)
 	_, err = e.Auth.CreateUser(ctx, auth.NewUser{Username: "has space", Password: authtest.Password})

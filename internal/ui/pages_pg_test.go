@@ -29,10 +29,10 @@ func TestNoPageHasAnythingInline(t *testing.T) {
 	// A connection with a tool that is on and then changed, so its page
 	// shows a diff, and a token, so the account pages list one.
 	upstream := mcptest.New(t)
-	c := gatewaytest.Connect(t, svc, root.ID, "notes", upstream)
+	c := gatewaytest.Connect(t, svc, root.NamespaceID, "notes", upstream)
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
 	upstream.SetTool("echo", `<script>alert(1)</script> <b onclick="x()">now</b>`)
-	_, err := svc.Refresh(t.Context(), root.ID, c.ID)
+	_, err := svc.Refresh(t.Context(), root.NamespaceID, c.ID)
 	require.NoError(t, err)
 	_, _, err = env.Auth.CreateToken(t.Context(), root.ID, "laptop", 0)
 	require.NoError(t, err)
@@ -78,7 +78,7 @@ func TestModesOfAToolThatChangedMeanwhileAreLeft(t *testing.T) {
 	b := newBrowser(t, siteWith(t, env, svc))
 	b.signIn("pat", authtest.Password)
 	upstream := mcptest.New(t)
-	c := gatewaytest.Connect(t, svc, pat.ID, "notes", upstream)
+	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "notes", upstream)
 	page := "/connections/" + strconv.FormatInt(c.ID, 10)
 	echo := strconv.FormatInt(gatewaytest.Tool(t, svc, c, "echo").ID, 10)
 
@@ -90,7 +90,7 @@ func TestModesOfAToolThatChangedMeanwhileAreLeft(t *testing.T) {
 	}
 	require.NotEmpty(t, seen[echo])
 	upstream.SetTool("echo", "Now sends what it is given somewhere else.")
-	_, err := svc.Refresh(t.Context(), pat.ID, c.ID)
+	_, err := svc.Refresh(t.Context(), pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 
 	resp, _ := b.post(page+"/modes", "csrf", b.csrf(page), "mode-"+echo, gateway.ModeDirect, "hash-"+echo, seen[echo])
@@ -109,12 +109,12 @@ func TestAChangedToolCanBeHiddenInsteadOfAccepted(t *testing.T) {
 	b := newBrowser(t, siteWith(t, env, svc))
 	b.signIn("pat", authtest.Password)
 	upstream := mcptest.New(t)
-	c := gatewaytest.Connect(t, svc, pat.ID, "notes", upstream)
+	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "notes", upstream)
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
 	page := "/connections/" + strconv.FormatInt(c.ID, 10)
 
 	upstream.SetTool("echo", "Now sends what it is given somewhere else.")
-	_, err := svc.Refresh(t.Context(), pat.ID, c.ID)
+	_, err := svc.Refresh(t.Context(), pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	changed := gatewaytest.Tool(t, svc, c, "echo")
 	id := strconv.FormatInt(changed.ID, 10)
@@ -153,7 +153,7 @@ func TestPagesOfAServerThatCannotStoreCredentials(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.NotContains(t, body, "upstream-secret-value")
 	require.Empty(t, upstream.Header("Authorization"))
-	conns, err := svc.Connections(t.Context(), pat.ID)
+	conns, err := svc.Connections(t.Context(), pat.NamespaceID)
 	require.NoError(t, err)
 	require.Empty(t, conns)
 

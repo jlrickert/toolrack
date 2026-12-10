@@ -165,13 +165,10 @@ func (s *Service) authenticateCLISession(ctx context.Context, plain string) (CLI
 		u User
 	)
 	err := s.pool.QueryRow(ctx, `SELECT c.id, c.user_id, c.name, c.prefix, c.created_at, c.last_used_at, c.expires_at,
-			u.id, u.username, u.display_name, u.email, u.is_admin, u.oidc_admin,
-			u.password_hash IS NOT NULL, u.must_change_password, u.disabled_at, u.created_at
+			`+joinedUserColumns+`
 		FROM toolrack.cli_sessions c JOIN toolrack.users u ON u.id = c.user_id
 		WHERE c.secret_hash = $1 AND c.expires_at > $2 AND u.disabled_at IS NULL`, digest(plain), now).
-		Scan(&c.ID, &c.UserID, &c.Name, &c.Prefix, &c.CreatedAt, &c.LastUsed, &c.ExpiresAt,
-			&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.IsAdmin, &u.OIDCAdmin,
-			&u.HasPassword, &u.MustChangePassword, &u.DisabledAt, &u.CreatedAt)
+		Scan(append([]any{&c.ID, &c.UserID, &c.Name, &c.Prefix, &c.CreatedAt, &c.LastUsed, &c.ExpiresAt}, userDest(&u)...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CLISession{}, User{}, ErrInvalidToken
 	}

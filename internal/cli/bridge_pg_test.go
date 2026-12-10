@@ -39,7 +39,7 @@ func TestMCPBridgesAnAgentToTheServer(t *testing.T) {
 	token, tok, err := env.Auth.CreateToken(ctx, pat.ID, "agent", time.Hour)
 	require.NoError(t, err)
 	upstream := mcptest.New(t)
-	c := gatewaytest.Connect(t, gw, pat.ID, "test", upstream)
+	c := gatewaytest.Connect(t, gw, pat.NamespaceID, "test", upstream)
 	gatewaytest.SetMode(t, gw, c, gateway.ModeDirect, "echo")
 
 	h := newHarness(t, "1.0.0")

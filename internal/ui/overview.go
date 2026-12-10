@@ -39,7 +39,7 @@ type overviewData struct {
 func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
 	data := overviewData{HasTools: h.opts.Gateway != nil}
 	if data.HasTools {
-		list, err := h.opts.Gateway.Connections(r.Context(), currentUser(r).ID)
+		list, err := h.opts.Gateway.Connections(r.Context(), currentUser(r).NamespaceID)
 		if err != nil {
 			h.fail(w, "listing connections failed", err)
 			return

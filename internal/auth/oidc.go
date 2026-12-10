@@ -356,12 +356,18 @@ func (s *Service) createOIDCUser(ctx context.Context, tx pgx.Tx, c claims) (int6
 			candidate = base[:min(len(base), 63-len(suffix))] + suffix
 		}
 		var id int64
+		// A name a namespace holds is taken too: names are one pool.
 		err := tx.QueryRow(ctx, `INSERT INTO toolrack.users (username, display_name, email)
-			VALUES ($1, $2, $3) ON CONFLICT (username) DO NOTHING RETURNING id`,
+			SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM toolrack.namespaces WHERE name = $1)
+			ON CONFLICT (username) DO NOTHING RETURNING id`,
 			candidate, strings.TrimSpace(c.Name), strings.TrimSpace(c.Email)).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
+		if err != nil {
+			return 0, err
+		}
+		_, err = tx.Exec(ctx, insertNamespace, candidate, id)
 		return id, err
 	}
 	return 0, fmt.Errorf("auth: no free username for %q after %d tries", base, maxUsernameTries)
