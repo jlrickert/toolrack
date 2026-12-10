@@ -6,7 +6,7 @@ Toolrack is early. People sign in, connect their MCP servers, including ones on 
 
 - [Installing and updating](installing.md): Homebrew, release archives, `toolrack update`, and which versions work together.
 - [Configuration](configuration.md): environment variables, the database, and health endpoints.
-- [Users and sign-in](users.md): accounts, the first administrator, passwords, `toolrack login`, access tokens, and `toolrackd user`.
+- [Users and sign-in](users.md): accounts, the first administrator, passwords, `toolrack login` and how long it lasts, access tokens, and `toolrackd user`.
 - [Single sign-on](oidc.md): signing in through an OpenID Connect provider such as Keycloak.
 - [Connections and tools](connections.md): adding an MCP server, choosing which tools agents may call, and what happens when a tool changes.
 - [The relay](relay.md): `toolrack relay`, which offers the MCP servers on your own machine.

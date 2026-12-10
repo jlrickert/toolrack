@@ -32,7 +32,7 @@ Keep the token out of files you share. Most agents can read it from an environme
 For an agent that starts MCP servers as programs and talks to them over standard input and output.
 
 1. Install the `toolrack` command: see [Installing and updating](installing.md).
-2. Sign in once: `toolrack login --server https://mcp.example.com`.
+2. Sign in once: `toolrack login --server https://mcp.example.com`. The server is remembered; see [Which server](users.md#which-server).
 3. Have the agent run `toolrack mcp`.
 
 ```json
@@ -53,9 +53,9 @@ For an agent that starts MCP servers as programs and talks to them over standard
 
 An agent can list and call your direct tools.
 
-An agent cannot add a connection, run a relay, read or replace a credential, change a tool's mode, or accept a changed tool. Those need you, signed in with a browser. An access token is refused on every one of those pages, whoever it belongs to.
+An agent cannot add a connection, run a relay, read or replace a credential, change a tool's mode, or accept a changed tool. Those need you, signed in with a browser. An access token, and the command line's sign-in like it, is refused on every one of those pages, whoever it belongs to.
 
-Changes take effect on the agent's next request. A tool you hide is gone from the next list, and a call to it is refused. Revoke the access token and the agent is refused at once.
+Changes take effect on the agent's next request. A tool you hide is gone from the next list, and a call to it is refused. Revoke the access token, or sign out the machine an agent's `toolrack mcp` runs on, and the agent is refused at once.
 
 ## When something does not work
 

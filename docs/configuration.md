@@ -28,7 +28,7 @@ The `toolrack` command-line tool reads these:
 
 | Variable                   | Default                 | Meaning                                                                       |
 | -------------------------- | ----------------------- | ----------------------------------------------------------------------------- |
-| `TOOLRACK_SERVER`          | `http://127.0.0.1:8080` | Address of the server `toolrack` talks to. `--server` overrides it.           |
+| `TOOLRACK_SERVER`          | see [Which server](users.md#which-server) | Address of the server `toolrack` talks to. `--server` overrides it. |
 | `TOOLRACK_TOKEN`           | the saved sign-in       | An access token to use in place of `toolrack login`. See [Access tokens](users.md#access-tokens). |
 | `TOOLRACK_NO_UPDATE_CHECK` | unset                   | Set to anything to stop `toolrack` from mentioning newer releases.            |
 | `TOOLRACK_RELEASES_URL`    | the releases page       | A mirror for `toolrack update`. See [Installing and updating](installing.md). |

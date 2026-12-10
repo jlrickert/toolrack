@@ -6,14 +6,14 @@
 | -------------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
 | `/`            | Anyone           | Signed in: your overview, with what needs your attention, your connections, and how to connect an agent. Not signed in: what toolrack is, and the way to sign in. |
 | `/login`       | Anyone           | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured.          |
-| `/account`     | Signed-in users  | Your username and role, the browsers you are signed in on, and your access tokens. |
+| `/account`     | Signed-in users  | Your username and role, the browsers you are signed in on, the machines whose command line is signed in, and your access tokens. |
 | `/account/password` | Signed-in users | The form that changes your password.                                                              |
 | `/connections` | Signed-in users  | Your [connections](connections.md) to MCP servers, the form that adds one, and your [relays](relay.md) with the servers they offer.                    |
 | `/connections/ID` | Its owner      | One connection: its state, its tools and each tool's mode, tools that changed, and its credential, or the relay it is served through.|
 | `/device`      | Signed-in users  | Approval of a `toolrack login` started in a terminal.                                                  |
 | `/admin`       | Administrators   | Instance status: version, start time, database readiness, migration state, totals of connections, tools, and calls, and the build's extensions. |
 | `/admin/users` | Administrators   | The user accounts, and the form that creates one.                                                      |
-| `/admin/users/ID` | Administrators | One account: its role and state, its password reset, and its access tokens.                            |
+| `/admin/users/ID` | Administrators | One account: its role and state, its password reset, its command-line sign-ins, and its access tokens. |
 | `/admin/components` | Administrators | Every part of the interface in each of its states. Only when `TOOLRACK_DEV_GALLERY=1`.            |
 
 [Users and sign-in](users.md) covers accounts, the first administrator, and passwords.
