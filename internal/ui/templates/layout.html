@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"selfRequestsOnly":true,"historyCacheSize":0,"refreshOnHistoryMiss":true,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":true}]}'>
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"selfRequestsOnly":true,"historyCacheSize":0,"refreshOnHistoryMiss":true,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":true,"error":true}]}'>
 <title>{{.Title}} - toolrack</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/static/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -66,6 +66,18 @@
 
 {{/* rail-nav: the rail's lists of pages, and which one the page is. */}}
 {{define "rail-nav"}}
+{{- with .Switch}}
+<nav aria-label="Namespaces">
+  <details class="switcher">
+    <summary><code>{{.Name}}</code></summary>
+    <ul>
+      {{- range .Items}}
+      <li><a href="{{.URL}}"{{with .Current}} aria-current="{{.}}"{{end}}><code>{{.Title}}</code></a></li>
+      {{- end}}
+    </ul>
+  </details>
+</nav>
+{{- end}}
 {{- range .Nav}}
 <nav aria-label="{{or .Title "Pages"}}">
   {{- if .Title}}
@@ -73,7 +85,7 @@
   {{- end}}
   <ul>
     {{- range .Items}}
-    <li><a href="{{.URL}}"{{with .Current}} aria-current="{{.}}"{{end}}>{{.Title}}</a></li>
+    <li><a href="{{.URL}}"{{with .Current}} aria-current="{{.}}"{{end}}>{{.Title}}{{if .Planned}} <span class="planned">planned</span>{{end}}</a></li>
     {{- end}}
   </ul>
 </nav>

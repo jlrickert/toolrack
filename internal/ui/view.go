@@ -35,6 +35,16 @@ type navItem struct {
 	// Current is the link's aria-current value: "page" on the page itself,
 	// "true" on a page below it, and empty anywhere else.
 	Current string
+	// Planned marks a page that is not built yet.
+	Planned bool
+}
+
+// switcher is the top of a person's rail: the namespace they are in, and
+// the namespaces they can go to.
+type switcher struct {
+	// Name is the namespace the page is in, as it is addressed: @name.
+	Name  string
+	Items []navItem
 }
 
 // crumb is what a page shows above its heading: where the page sits. URL is
@@ -48,6 +58,9 @@ type view struct {
 	// Nav is the rail. Empty on a page that is one narrow column: the home
 	// page, sign-in, and the pages a person passes through on the way in.
 	Nav []navGroup
+	// Switch is the namespace switcher above the rail's lists, on a
+	// person's pages.
+	Switch *switcher
 	// Foot is the rail's last list, and FootLabel what it holds: the
 	// account, and the way between using toolrack and administering it.
 	Foot      []navItem
@@ -149,16 +162,25 @@ func (h *handler) view(r *http.Request, title string) view {
 	return v
 }
 
-// userView is a view for a page where a person uses toolrack: their own
-// pages in the rail, and at its foot their account and, for an
-// administrator, the way to the pages that run the service.
-func (h *handler) userView(r *http.Request, title, active string) view {
+// userView is a view for a page where a person uses toolrack: the pages of
+// the namespace they are in in the rail, under the switcher, and at its foot
+// their account and, for an administrator, the way to the pages that run
+// the service. namespace is the one the core answered with, or the person's
+// own on a page that is in none. active is the address of the rail entry
+// the page belongs to.
+func (h *handler) userView(r *http.Request, title, namespace, active string) view {
 	v := h.view(r, title)
-	pages := navGroup{Items: []navItem{{Title: "Overview", URL: "/"}}}
-	if h.hasTools() {
-		pages.Items = append(pages.Items, navItem{Title: "Connections", URL: connectionsPath})
+	home := namespaceURL(namespace)
+	// The namespaces a person is in. The core knows of one: their own.
+	v.Switch = &switcher{Name: "@" + namespace, Items: []navItem{{Title: "@" + namespace, URL: home, Current: "true"}}}
+	for _, p := range h.pages {
+		item := navItem{Title: p.Title, URL: home + p.Path, Planned: p.Planned()}
+		if n := len(v.Nav); n > 0 && v.Nav[n-1].Title == p.Group {
+			v.Nav[n-1].Items = append(v.Nav[n-1].Items, item)
+			continue
+		}
+		v.Nav = append(v.Nav, navGroup{Title: p.Group, Items: []navItem{item}})
 	}
-	v.Nav = []navGroup{pages}
 	if h.core != nil {
 		v.Foot, v.FootLabel = append(v.Foot, navItem{Title: "Account", URL: accountPath}), "Your account"
 	}

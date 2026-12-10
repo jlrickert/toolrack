@@ -18,7 +18,7 @@ import (
 var (
 	modeSelect = regexp.MustCompile(`<select id="mode-(\d+)" name="mode-\d+">`)
 	hashField  = regexp.MustCompile(`name="hash-(\d+)" value="([0-9a-f]{64})"`)
-	acceptForm = regexp.MustCompile(`action="(/connections/\d+/tools/\d+/accept)">\s*<input type="hidden" name="csrf" value="[0-9a-f]+">\s*<input type="hidden" name="hash" value="([0-9a-f]{64})"`)
+	acceptForm = regexp.MustCompile(`action="(/@[a-z]+/connections/[a-z]+/tools/\d+/accept)">\s*<input type="hidden" name="csrf" value="[0-9a-f]+">\s*<input type="hidden" name="hash" value="([0-9a-f]{64})"`)
 )
 
 func TestConnectionsPages(t *testing.T) {
@@ -31,41 +31,41 @@ func TestConnectionsPages(t *testing.T) {
 	upstream.RequireToken("upstream-secret-value")
 
 	// Not signed in: to the sign-in page.
-	resp, _ := newBrowser(t, base).get("/connections")
+	resp, _ := newBrowser(t, base).get("/@pat/connections")
 	require.Equal(t, http.StatusSeeOther, resp.code)
 
 	b := newBrowser(t, base)
 	b.signIn("pat", authtest.Password)
-	resp, body := b.get("/connections")
+	resp, body := b.get("/@pat/connections")
 	require.Equal(t, http.StatusOK, resp.code)
 	require.Contains(t, body, "No connections yet.")
-	require.Contains(t, body, `href="/connections" aria-current="page"`)
+	require.Contains(t, body, `href="/@pat/connections" aria-current="page"`)
 	require.NotContains(t, body, "/admin", "someone who is not an administrator sees no admin pages")
-	csrf := b.csrf("/connections")
+	csrf := b.csrf("/@pat/connections")
 
 	// A post without the session's token changes nothing.
-	resp, _ = b.post("/connections", "name", "test", "address", upstream.URL, "auth", "none")
+	resp, _ = b.post("/@pat/connections", "name", "test", "address", upstream.URL, "auth", "none")
 	require.Equal(t, http.StatusForbidden, resp.code)
 
 	// What is wrong is said, and what was typed comes back, except the credential.
-	resp, body = b.post("/connections", "csrf", csrf, "name", "Not A Name", "address", upstream.URL, "auth", "bearer", "credential", upstream.Token())
+	resp, body = b.post("/@pat/connections", "csrf", csrf, "name", "Not A Name", "address", upstream.URL, "auth", "bearer", "credential", upstream.Token())
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "lower-case letters and digits")
 	require.Contains(t, body, `value="Not A Name"`)
 	require.NotContains(t, body, upstream.Token())
 
 	// Added, and its tools listed at once.
-	resp, _ = b.post("/connections", "csrf", csrf, "name", "test", "address", upstream.URL, "auth", "bearer", "credential", upstream.Token())
+	resp, _ = b.post("/@pat/connections", "csrf", csrf, "name", "test", "address", upstream.URL, "auth", "bearer", "credential", upstream.Token())
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	page := resp.header.Get("Location")
-	require.Regexp(t, `^/connections/\d+\?notice=connection-added$`, page)
+	require.Regexp(t, `^/@pat/connections/test\?notice=connection-added$`, page)
 	page = page[:len(page)-len("?notice=connection-added")]
 	require.Equal(t, "Bearer "+upstream.Token(), upstream.Header("Authorization"))
 
 	resp, body = b.get(page)
 	require.Equal(t, http.StatusOK, resp.code)
-	require.Contains(t, body, `<a href="/connections" aria-current="true">Connections</a>`, "the rail marks the page above this one")
-	require.Contains(t, body, `<p class="crumbs"><a href="/connections">Connections</a></p>`)
+	require.Contains(t, body, `<a href="/@pat/connections" aria-current="true">Connections</a>`, "the rail marks the page above this one")
+	require.Contains(t, body, `<p class="crumbs"><a href="/@pat/connections">Connections</a></p>`)
 	require.Contains(t, body, `<span class="state ok">ready</span>`)
 	require.Contains(t, body, "a bearer token")
 	require.NotContains(t, body, upstream.Token(), "a stored credential is never shown")
@@ -133,17 +133,17 @@ func TestConnectionsPages(t *testing.T) {
 
 	// The overview says how to connect an agent, and the account page
 	// points there.
-	_, body = b.get("/")
+	_, body = b.get("/@pat")
 	require.Contains(t, body, base+"/api/v1/mcp")
 	require.Contains(t, body, "toolrack mcp")
 	_, body = b.get("/account")
-	require.Contains(t, body, `href="/#agents"`)
+	require.Contains(t, body, `href="/@pat#agents"`)
 
 	// Another person, an administrator included, has no such connection.
 	other := newBrowser(t, base)
 	other.signIn("root", authtest.Password)
-	otherCSRF := other.csrf("/connections")
-	resp, body = other.get("/connections")
+	otherCSRF := other.csrf("/@root/connections")
+	resp, body = other.get("/@root/connections")
 	require.Equal(t, http.StatusOK, resp.code)
 	require.Contains(t, body, "No connections yet.")
 	resp, _ = other.get(page)
@@ -172,7 +172,7 @@ func TestConnectionsPages(t *testing.T) {
 
 	// Remove it.
 	resp, _ = b.post(page+"/remove", "csrf", csrf)
-	require.Equal(t, "/connections?notice=connection-removed", resp.header.Get("Location"))
+	require.Equal(t, "/@pat/connections?notice=connection-removed", resp.header.Get("Location"))
 	resp, _ = b.get(page)
 	require.Equal(t, http.StatusNotFound, resp.code)
 }
@@ -182,10 +182,10 @@ func TestConnectionToAnAddressThatIsNotAllowed(t *testing.T) {
 	env.User(t, "pat", false)
 	b := newBrowser(t, site(t, env))
 	b.signIn("pat", authtest.Password)
-	csrf := b.csrf("/connections")
+	csrf := b.csrf("/@pat/connections")
 
 	// A link-local address: where a cloud's metadata service lives.
-	resp, body := b.post("/connections", "csrf", csrf, "name", "meta", "address", "http://169.254.169.254/latest", "auth", "none")
+	resp, body := b.post("/@pat/connections", "csrf", csrf, "name", "meta", "address", "http://169.254.169.254/latest", "auth", "none")
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "The connection was added, but its tools could not be listed.")
 	require.Contains(t, body, "not one this server may reach")
@@ -206,27 +206,29 @@ func TestThePersonsPagesAndTheAdminPagesAreApart(t *testing.T) {
 	require.Contains(t, body, `<a class="button" href="/login">Sign in</a>`)
 	require.NotContains(t, body, `class="rail"`)
 	require.NotContains(t, body, "/admin")
-	require.NotContains(t, body, "/connections")
+	require.NotContains(t, body, "/@pat/connections")
 
 	// Someone who is not an administrator: no page of theirs leads to /admin.
 	pat := newBrowser(t, base)
 	pat.signIn("pat", authtest.Password)
-	for _, path := range []string{"/", "/connections", "/account"} {
+	for _, path := range []string{"/@pat", "/@pat/connections", "/account"} {
 		resp, body = pat.get(path)
 		require.Equal(t, http.StatusOK, resp.code, path)
 		require.NotContains(t, body, "/admin", path)
 		require.Contains(t, body, `>Overview</a>`, path)
 		require.Contains(t, body, `>Account</a>`, path)
 	}
-	_, body = pat.get("/")
-	require.Contains(t, body, `<a href="/" aria-current="page">Overview</a>`)
+	resp, _ = pat.get("/")
+	require.Equal(t, "/@pat", resp.header.Get("Location"), "signed in, the root is your own namespace")
+	_, body = pat.get("/@pat")
+	require.Contains(t, body, `<a href="/@pat" aria-current="page">Overview</a>`)
 	require.Contains(t, body, "No connections yet.")
 	require.NotContains(t, body, `id="needs-you"`)
 
 	// An administrator uses toolrack like anyone else, with one way across.
 	root := newBrowser(t, base)
 	root.signIn("root", authtest.Password)
-	for _, path := range []string{"/", "/connections", "/account"} {
+	for _, path := range []string{"/@root", "/@root/connections", "/account"} {
 		_, body = root.get(path)
 		require.Equal(t, 1, strings.Count(body, `href="/admin`), path)
 		require.Contains(t, body, `<a href="/admin">Administration</a>`, path)
@@ -239,7 +241,7 @@ func TestThePersonsPagesAndTheAdminPagesAreApart(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.code, path)
 		require.Contains(t, body, `<a href="/">Back to toolrack</a>`, path)
 		require.Contains(t, body, `href="/admin/users"`, path)
-		require.NotContains(t, body, `href="/connections"`, path)
+		require.NotContains(t, body, `href="/@pat/connections"`, path)
 		require.NotContains(t, body, `>Overview</a>`, path)
 	}
 }
@@ -255,11 +257,11 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 
 	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "notes", upstream)
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
-	page := "/connections/" + strconv.FormatInt(c.ID, 10)
+	page := "/@pat/connections/notes"
 
 	b := newBrowser(t, base)
 	b.signIn("pat", authtest.Password)
-	_, body := b.get("/")
+	_, body := b.get("/@pat")
 	require.Contains(t, body, `<a href="`+page+`"><code>notes</code></a>`)
 	require.Contains(t, body, `<span class="state ok">ready</span>`)
 	require.NotContains(t, body, `id="needs-you"`, "nothing waits")
@@ -268,7 +270,7 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 	upstream.SetTool("echo", "Now does something else.")
 	_, err := svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
-	_, body = b.get("/")
+	_, body = b.get("/@pat")
 	require.Contains(t, body, `id="needs-you"`)
 	require.Contains(t, body, `<a href="`+page+`#changed"><code>notes</code></a>`)
 	require.Contains(t, body, "The server changed a tool you turned on.")
@@ -278,13 +280,13 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 	upstream.RequireToken("now-required")
 	_, err = svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.Error(t, err)
-	_, body = b.get("/")
+	_, body = b.get("/@pat")
 	require.Contains(t, body, "could not be reached when its tools were last listed")
 
 	// Someone else's overview has none of it.
 	other := newBrowser(t, base)
 	other.signIn("sam", authtest.Password)
-	_, body = other.get("/")
+	_, body = other.get("/@sam")
 	require.NotContains(t, body, "notes")
 	require.NotContains(t, body, `id="needs-you"`)
 	require.Contains(t, body, "No connections yet.")

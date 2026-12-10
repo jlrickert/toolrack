@@ -141,8 +141,10 @@ type accountData struct {
 	Lifetime selectField
 	// NewToken is a token made by this request, shown this once.
 	NewToken string
-	// HasTools is true when the server has a gateway.
-	HasTools bool
+	// HasTools is true when the server has a gateway, and AgentsURL is then
+	// where the person's overview says how to connect an agent.
+	HasTools  bool
+	AgentsURL string
 }
 
 func (h *handler) serveAccount(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +167,7 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		Lifetime:      lifetimeField(),
 		NewToken:      newToken,
 		HasTools:      h.hasTools(),
+		AgentsURL:     namespaceURL(actor(r).Person.Username) + "#agents",
 	}
 	if user.HasPassword {
 		data.PasswordLabel = "Change password"
@@ -178,7 +181,7 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		})
 		data.Others = data.Others || !s.Current
 	}
-	v := h.userView(r, "Your account", accountPath)
+	v := h.userView(r, "Your account", actor(r).Person.Username, accountPath)
 	v.Error = problem
 	show(h, w, h.t.account, v, data)
 }

@@ -146,6 +146,13 @@ func (s *Service) authorize(a Actor, act Action, namespace string) (Namespace, e
 	return Namespace{ID: a.Person.NamespaceID, Name: a.Person.Username, Personal: true}, nil
 }
 
+// Open returns a namespace by its name, for an actor who may read it. It is
+// what a door asks when it needs to know only that the namespace is there
+// for whoever is asking, and what it is called.
+func (s *Service) Open(_ context.Context, a Actor, namespace string) (Namespace, error) {
+	return s.authorize(a, Read, namespace)
+}
+
 // allow is authorize for a workflow that is about the actor and no
 // namespace.
 func (s *Service) allow(a Actor, act Action) error {

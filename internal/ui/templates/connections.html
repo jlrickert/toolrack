@@ -35,7 +35,7 @@
               {{- if .ConnectionURL}}
               <a href="{{.ConnectionURL}}"><code>{{.ConnectionName}}</code></a>
               {{- else}}
-              <form method="post" action="/connections/relay" class="row">
+              <form method="post" action="{{$.Data.URL}}" class="row">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="relay" value="{{.Relay}}">
                 <input type="hidden" name="server" value="{{.Server}}">
@@ -53,7 +53,7 @@
     <p class="empty">This relay offers no servers. List some in its configuration file.</p>
     {{- end}}
     <div class="actions">
-      {{- template "confirm" (dict "ID" (print "disconnect-" .Name) "Class" "button quiet danger" "Open" (print "Disconnect " .Name) "Title" (print "Disconnect the relay " .Name "?") "Text" "Calls to the tools of its servers fail until it is started again on its machine. Your connections and their settings are kept." "Action" "/connections/relay/disconnect" "CSRF" $.CSRF "Name" "relay" "Value" .Name "Submit" "Disconnect relay" "Danger" true)}}
+      {{- template "confirm" (dict "ID" (print "disconnect-" .Name) "Class" "button quiet danger" "Open" (print "Disconnect " .Name) "Title" (print "Disconnect the relay " .Name "?") "Text" "Calls to the tools of its servers fail until it is started again on its machine. Your connections and their settings are kept." "Action" $.Data.DisconnectURL "CSRF" $.CSRF "Name" "relay" "Value" .Name "Submit" "Disconnect relay" "Danger" true)}}
     </div>
     {{- else}}
     <p class="empty">No relay is connected.</p>
@@ -68,7 +68,7 @@
     {{- if not .Data.CanStore}}
     {{- template "no-credentials"}}
     {{- end}}
-    <form method="post" action="/connections" class="stack">
+    <form method="post" action="{{.Data.URL}}" class="stack">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       {{- template "field" (dict "Name" "name" "Label" "Name" "Value" .Data.Form.Name "Autocomplete" "off" "Capitalize" "none" "MaxLength" 32 "Required" true "Hint" "Lower-case letters, digits, and hyphens. It starts the name of every tool, and cannot be changed later.")}}
       {{- template "field" (dict "Name" "address" "Label" "Address" "Type" "url" "Value" .Data.Form.Address "Autocomplete" "off" "Capitalize" "none" "Required" true "Hint" "The server's MCP endpoint, such as https://mcp.example.com/mcp.")}}

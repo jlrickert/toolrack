@@ -1,7 +1,8 @@
 // Package ui serves toolrackd's web interface: the page at / that says what
-// toolrack is or, signed in, shows a person their overview; the pages where a
-// person keeps their account and their connections; the pages under /admin,
-// where the service is run; and the static files under /static.
+// toolrack is; a namespace's pages under /@name, where a person keeps their
+// connections and says what their agents may call; their account; the pages
+// under /admin, where the service is run; and the static files under
+// /static.
 //
 // Pages are server-rendered html/template files, embedded in the binary;
 // there is no build step. A page is made of parts. A browser's first
@@ -17,8 +18,9 @@
 // reaches them. internal/auth decides who a request is from; this package
 // only asks it.
 //
-// The files: ui.go mounts the routes; view.go holds what every page shares;
-// each of the others holds the pages its name says.
+// The files: ui.go mounts the routes; pages.go lists a namespace's pages;
+// view.go holds what every page shares; each of the others holds the pages
+// its name says.
 package ui
 
 import (
@@ -117,6 +119,7 @@ type Options struct {
 // components.
 type templates struct {
 	home, overview, connections, connection     *template.Template
+	planned                                     *template.Template
 	login, signedOut, device, password, account *template.Template
 	status, users, user, extension, gallery     *template.Template
 }
@@ -134,6 +137,7 @@ func parseTemplates() templates {
 		overview:    parse("overview.html"),
 		connections: parse("connections.html"),
 		connection:  parse("connection.html"),
+		planned:     parse("planned.html"),
 		login:       parse("login.html"),
 		signedOut:   parse("signedout.html"),
 		device:      parse("device.html"),
@@ -159,6 +163,8 @@ type handler struct {
 	t       templates
 	// etags maps a static file's path below /static/ to its entity tag.
 	etags map[string]string
+	// pages are a namespace's pages on this server, in the rail's order.
+	pages []page
 	// nav is the rail of the admin pages. exts and caps are what the status
 	// page lists.
 	nav  []navGroup
@@ -179,6 +185,7 @@ func Mount(opts Options) func(chi.Router) {
 		h.log = slog.New(slog.DiscardHandler)
 	}
 	h.started = h.clock.Now()
+	h.pages = pagesOf(h.hasTools())
 	h.caps = slices.Sorted(slices.Values(opts.Capabilities))
 
 	h.nav = []navGroup{{Title: "Instance", Items: []navItem{{Title: "Status", URL: adminPath}}}}
@@ -227,9 +234,7 @@ func Mount(opts Options) func(chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(httpauth.RequireSession)
 			h.mountAccount(r)
-			if h.hasTools() {
-				h.mountConnections(r)
-			}
+			h.mountNamespace(r)
 		})
 	}
 }

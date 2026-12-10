@@ -254,6 +254,29 @@ form {
   gap: var(--s4);
 }
 
+/* The namespace switcher: which namespace the pages are in, and the others
+ * a person can go to. A details element, so it needs no script. */
+.switcher summary {
+  padding: var(--s1) var(--s4);
+  cursor: pointer;
+}
+
+.switcher summary:hover {
+  background: var(--surface);
+}
+
+/* Planned: a page that has its place and is not built yet. After an entry
+ * in the rail, and under the heading of the page itself. */
+.planned {
+  font-size: var(--t-small);
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+
+p.planned {
+  margin: var(--s1) 0 0;
+}
+
 .rail-end {
   margin-top: auto;
 }
@@ -986,6 +1009,14 @@ form {
 
   .rail li a[aria-current] {
     border-bottom-color: var(--ink);
+  }
+
+  .switcher summary {
+    padding: var(--s1) 0;
+  }
+
+  .rail-nav {
+    flex-basis: 100%;
   }
 
   .rail-end {

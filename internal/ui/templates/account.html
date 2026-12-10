@@ -80,7 +80,7 @@
     </form>
     <p class="hint">A token acts as you from a script or an agent: set it as <code>TOOLRACK_TOKEN</code>. It reads what you have and calls tools. One that may manage can also add, change and remove connections, choose which tools are offered, and make more tokens. No token changes your password or sign-ins or administers toolrack, and an agent's own requests never manage, whatever its token may.</p>
     {{- if .Data.HasTools}}
-    <p class="hint">The <a href="/#agents">overview</a> shows how to connect an agent with a token.</p>
+    <p class="hint">The <a href="{{.Data.AgentsURL}}">overview</a> shows how to connect an agent with a token.</p>
     {{- end}}
   </div>
 </section>

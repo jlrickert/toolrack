@@ -20,32 +20,32 @@ func TestRelayPages(t *testing.T) {
 
 	b := newBrowser(t, base)
 	b.signIn("pat", authtest.Password)
-	_, body := b.get("/connections")
+	_, body := b.get("/@pat/connections")
 	require.Contains(t, body, "No relay is connected.")
-	requireNothingInline(t, "/connections", body)
-	csrf := b.csrf("/connections")
+	requireNothingInline(t, "/@pat/connections", body)
+	csrf := b.csrf("/@pat/connections")
 
 	// A server nobody offers cannot be added by naming it.
-	resp, body := b.post("/connections/relay", "csrf", csrf, "name", "files", "relay", "laptop", "server", "files")
+	resp, body := b.post("/@pat/connections", "csrf", csrf, "name", "files", "relay", "laptop", "server", "files")
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "not connected, or no longer offers")
 
 	laptop := gatewaytest.AttachRelay(t, svc, pat.ID, "laptop", "files", "notes")
-	_, body = b.get("/connections")
+	_, body = b.get("/@pat/connections")
 	require.Contains(t, body, `<code>laptop</code> <span class="state ok">connected</span>`)
 	require.Contains(t, body, `<input type="hidden" name="server" value="notes">`)
 	require.Contains(t, body, `id="add-laptop-files" name="name" value="files"`)
-	requireNothingInline(t, "/connections", body)
+	requireNothingInline(t, "/@pat/connections", body)
 
 	// Someone else sees nothing of it, and cannot add from it or end it.
 	other := newBrowser(t, base)
 	other.signIn("sam", authtest.Password)
-	_, theirs := other.get("/connections")
+	_, theirs := other.get("/@sam/connections")
 	require.NotContains(t, theirs, "laptop")
-	theirCSRF := other.csrf("/connections")
-	resp, _ = other.post("/connections/relay", "csrf", theirCSRF, "name", "files", "relay", "laptop", "server", "files")
+	theirCSRF := other.csrf("/@sam/connections")
+	resp, _ = other.post("/@sam/connections", "csrf", theirCSRF, "name", "files", "relay", "laptop", "server", "files")
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
-	resp, _ = other.post("/connections/relay/disconnect", "csrf", theirCSRF, "relay", "laptop")
+	resp, _ = other.post("/account/relays/disconnect", "csrf", theirCSRF, "relay", "laptop")
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	require.Empty(t, laptop.Closed())
 	list, err := svc.Connections(t.Context(), sam.NamespaceID)
@@ -54,10 +54,10 @@ func TestRelayPages(t *testing.T) {
 
 	// A post without the session's token, and one with the CLI's sign-in,
 	// change nothing: adding is a signed-in person's to do.
-	resp, _ = b.post("/connections/relay", "name", "files", "relay", "laptop", "server", "files")
+	resp, _ = b.post("/@pat/connections", "name", "files", "relay", "laptop", "server", "files")
 	require.Equal(t, http.StatusForbidden, resp.code)
 	token, _ := env.CLISignIn(t, pat.ID, "laptop")
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/connections/relay", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/@pat/connections", nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer "+token)
 	res, err := http.DefaultClient.Do(req)
@@ -66,13 +66,13 @@ func TestRelayPages(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, res.StatusCode)
 
 	// A bad name is said, and nothing is added.
-	resp, body = b.post("/connections/relay", "csrf", csrf, "name", "My Files", "relay", "laptop", "server", "files")
+	resp, body = b.post("/@pat/connections", "csrf", csrf, "name", "My Files", "relay", "laptop", "server", "files")
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "lower-case letters and digits")
 
 	// Added under a name of the person's choosing, with its tools listed
 	// and hidden.
-	resp, _ = b.post("/connections/relay", "csrf", csrf, "name", "my-files", "relay", "laptop", "server", "files")
+	resp, _ = b.post("/@pat/connections", "csrf", csrf, "name", "my-files", "relay", "laptop", "server", "files")
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	_, body = b.get(resp.header.Get("Location"))
 	require.Contains(t, body, "The connection was added.")
@@ -85,7 +85,7 @@ func TestRelayPages(t *testing.T) {
 	require.NotContains(t, body, "<dt>Credential</dt>")
 	requireNothingInline(t, page, body)
 
-	_, body = b.get("/connections")
+	_, body = b.get("/@pat/connections")
 	require.Contains(t, body, `<a href="`+page+`"><code>my-files</code></a>`)
 	require.NotContains(t, body, `id="add-laptop-files"`, "an added server is not offered again")
 	require.Contains(t, body, `id="add-laptop-notes"`)
@@ -97,7 +97,7 @@ func TestRelayPages(t *testing.T) {
 
 	// Disconnected from the page: the relay is told a person did it, and
 	// the connection says where its server went.
-	resp, _ = b.post("/connections/relay/disconnect", "csrf", csrf, "relay", "laptop")
+	resp, _ = b.post("/account/relays/disconnect", "csrf", csrf, "relay", "laptop")
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	require.Equal(t, relay.CodeDisconnect, laptop.Closed())
 	_, body = b.get(resp.header.Get("Location"))
@@ -111,6 +111,6 @@ func TestRelayPages(t *testing.T) {
 	require.Contains(t, body, "Start the relay on that machine")
 
 	// The overview does not ask its owner to mend a machine that is off.
-	_, body = b.get("/")
+	_, body = b.get("/@pat")
 	require.NotContains(t, body, "could not be reached")
 }
