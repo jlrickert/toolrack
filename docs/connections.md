@@ -68,7 +68,7 @@ toolrack lists a server's tools again when the server announces a change, and wh
 
 ## What is recorded
 
-Each call an agent makes is recorded: who made it, with which access token, which tool, when, how long it took, and whether it worked. The arguments and the result are not kept. Records are removed after 30 days.
+Each call an agent makes is recorded: who made it, with which access token or command-line sign-in, which tool, when, how long it took, and whether it worked. The arguments and the result are not kept. Records are removed after 30 days.
 
 ## What toolrack passes on
 

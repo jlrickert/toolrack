@@ -85,13 +85,15 @@ A name that is already connected is not taken over: a second relay with the same
 
 **Disconnect** beside a relay under **Relays** ends its connection. The relay on your machine stops and says why; it does not connect again by itself.
 
-To keep a machine from running a relay at all, revoke the access token it signed in with, on your **Account** page. The relay is dropped within half a minute.
+To keep a machine from running a relay at all, sign it out under **Command line** on your **Account** page. The relay is dropped within half a minute.
 
 ## Who can run one
 
-A relay signs in with the access token `toolrack login` stored. A token you created for an agent is refused, so an agent that holds one cannot offer tools to itself. A relay only offers: adding what it offers is done by you, signed in with a browser.
+A relay runs with the sign-in `toolrack login` made on that machine. An access token, the kind you create for an agent, is refused, so an agent that holds one cannot offer tools to itself. A relay only offers: adding what it offers is done by you, signed in with a browser.
 
 A relay's servers are yours alone. Nobody else sees the relay, its servers, or their tools, administrators included.
+
+A connected relay keeps its machine signed in. A machine whose relay and command line both go unused for 14 days is signed out, and its relay says to run `toolrack login` again. See [Users and sign-in](users.md#how-long-a-sign-in-lasts).
 
 ## Behind a reverse proxy
 
@@ -103,7 +105,7 @@ The relay holds one WebSocket connection open to `/api/v1/relay`. A reverse prox
 | ------------------------------------------------------ | -------------------------------------------------------------------------- |
 | `not signed in`                                        | Run `toolrack login`.                                                      |
 | `does not offer "relay"`                               | The server is older than this feature. Upgrade `toolrackd`.                |
-| `not with another kind of token`                       | `TOOLRACK_TOKEN` holds a token made for an agent. Unset it and run `toolrack login`. |
+| `not with an access token`                             | `TOOLRACK_TOKEN` holds an access token. Unset it and run `toolrack login`. |
 | `a relay named "laptop" is already connected for you`  | Another relay of yours uses that name. Stop it, or pass `--name`. Right after a lost connection this is the relay's own last one, and it passes within about a minute. |
 | `could not be started` from `relay check`              | The program is not on `PATH`, or it stopped at once. Run it by hand, or pass `--verbose` to see what it wrote. |
 | A server is missing under **Relays**                   | It is not running. The relay's log says why it stopped.                    |

@@ -8,11 +8,11 @@ toolrack has user accounts. A person signs in on the web interface with a userna
 | A signed-in user     | Their overview, their connections and tools, and their account page. |
 | An administrator     | Everything under `/admin`, including the pages extensions add.  |
 
-`toolrack login` also starts without a sign-in: it asks the server for a code, and gets its token only after a signed-in person approves that code in a browser.
+`toolrack login` also starts without a sign-in: it asks the server for a code, and is signed in only after a signed-in person approves that code in a browser.
 
 People can also sign in through an OpenID Connect provider, when one is configured. See [Single sign-on](oidc.md).
 
-The `toolrack` command-line tool, scripts, and agents do not sign in with a password. They present an [access token](#access-tokens).
+The `toolrack` command-line tool, scripts, and agents do not sign in with a password. The command-line tool is [signed in from a browser](#signing-in-the-cli); scripts and agents present an [access token](#access-tokens).
 
 ## The first administrator
 
@@ -48,7 +48,7 @@ After five failed sign-ins for one username from one address within ten minutes,
 
 ## Your account
 
-`/account` shows your username and role, lets you change your password, and lists the browsers you are signed in on. From there you can sign out all the others.
+`/account` shows your username and role, lets you change your password, and lists the browsers you are signed in on. From there you can sign out all the others. It also lists the machines whose command line is signed in, and your access tokens.
 
 A session lasts 14 days from its last use, and at most 30 days in all. After that you sign in again. A session opened through [single sign-on](oidc.md) lasts at most 24 hours.
 
@@ -58,23 +58,43 @@ A session lasts 14 days from its last use, and at most 30 days in all. After tha
 toolrack login
 ```
 
-The command prints an address and a short code, then waits:
+At a terminal, the command shows an address and a short code, and waits:
 
 ```
-To sign in, open this address in your browser:
+Press Enter to open mcp.example.com in your browser, or open this address yourself:
 
-  https://mcp.example.com/device?user_code=BCDF-GHJK
+  https://mcp.example.com/device
 
-and check that it shows this code:
+Then enter this code there:
 
   BCDF-GHJK
+
+⠋ Waiting for approval (9m52s left)
 ```
 
-Open the address in a browser where you are signed in to toolrack. The page shows the code and the name of the machine that asked. If the code matches your terminal, choose **Approve**. The terminal then reports who you are signed in as. You have ten minutes; after that, run the command again.
+Press Enter, or open the address in any browser where you are signed in to toolrack, and type the code. The page then shows the code, the name of the machine that asked, how long ago the sign-in was started, and the network address it came from. If all of that is yours, choose **Approve**. The terminal then reports who you are signed in as. You have ten minutes; after that, run the command again.
 
-The browser can be on another machine, so this works over SSH. Approve only a sign-in you started yourself: whoever holds the resulting token acts as you.
+The browser can be on another machine or a phone: the command notices the approval wherever it is made, with or without Enter.
 
-`toolrack login` saves an access token for that server in `credentials.json` under `toolrack` in your state directory (`~/.local/state` on Linux and macOS unless `XDG_STATE_HOME` says otherwise). Only you can read the file. Each server address has its own entry.
+Approve only a sign-in you started yourself, just now: whoever started it is then signed in as you. If someone sends you a code to enter, or the time or the address on the page is not yours, choose **Deny**.
+
+The code is never part of an address. You type it, and the page sends it in a form, so it is not written to a proxy's log or kept in your browser's history, and nobody can send you a link that leads straight to an approval.
+
+`toolrack` opens a browser only for an address on the server you are signing in to. If the server names any other address, it is shown for you to judge and never opened.
+
+Where nobody is at a terminal (a pipe, a script, some SSH sessions), the command prints the address and the code and waits, with no prompt. `--no-browser` does the same at a terminal.
+
+### Without a browser
+
+A script or a machine with nobody to approve signs in with an [access token](#access-tokens) on standard input:
+
+```sh
+toolrack login --with-token < token-file
+```
+
+The token is checked with the server and saved in place of a sign-in; a token the server refuses saves nothing. The token is never an argument, so it stays out of your shell history. Setting `TOOLRACK_TOKEN` instead saves nothing at all. Either way an access token cannot run a [relay](relay.md).
+
+`toolrack login` saves the sign-in for that server, and that it was the last one signed in to, in `credentials.json` under `toolrack` in your state directory (`~/.local/state` on Linux and macOS unless `XDG_STATE_HOME` says otherwise). Only you can read the file. Each server address has its own entry.
 
 The approval page names the machine that asked by its hostname. To show something else there, pass `--name`:
 
@@ -85,17 +105,52 @@ toolrack login --name "build server"
 ```sh
 toolrack whoami           # who the CLI is signed in as
 toolrack whoami --json    # the same as JSON, for a script
-toolrack logout           # revoke the token on the server and forget it here
+toolrack logout           # end the sign-in on the server and forget it here
 ```
 
-`--server` or `TOOLRACK_SERVER` chooses the server, as for every command.
+### Which server
+
+Every command talks to one server. `toolrack` takes the first of these that names one:
+
+1. `--server` on the command line;
+2. the `TOOLRACK_SERVER` variable;
+3. `server:` in `toolrack.yaml` under `foldwise` in your configuration directory (`~/.config` on Linux and macOS unless `XDG_CONFIG_HOME` says otherwise);
+4. the server you last signed in to;
+5. `https://toolrack.foldwise.ai`, the hosted service.
+
+So to use a server of your own, sign in to it once, and later commands need no flag:
+
+```sh
+toolrack login --server https://mcp.example.com
+toolrack whoami
+```
+
+```text
+server:   https://mcp.example.com (remembered from the last sign-in)
+```
+
+`toolrack logout` forgets the remembered server along with the sign-in. To pin a server whatever you sign in to, write it in the file:
+
+```yaml
+# ~/.config/foldwise/toolrack.yaml
+server: https://mcp.example.com
+```
+
+An address without a scheme is taken as `https://`. A key in the file that `toolrack` does not know is an error, not ignored.
+
+### How long a sign-in lasts
+
+A machine stays signed in while you use it. Each use, a connected [relay](relay.md) included, renews the sign-in, and it ends after 14 days without any. Then you run `toolrack login` again.
+
+Your account page lists the machines under **Command line**, with when each was last used and when it ends if left unused. **Sign out** beside one ends it at once: the `toolrack` command there stops working, and so does a relay or an agent it runs. Do that for a machine you no longer have.
+
+A sign-in acts as you where an [access token](#access-tokens) would, with the same limits: it works only on the HTTP API and cannot administer. It is not an access token. Its secret starts with `trc_`, it is made only by `toolrack login`, and it is the one thing that can run a relay. You can be signed in on 25 machines.
 
 ## Access tokens
 
-An access token lets a program act as you. It looks like `trk_` followed by 64 characters.
+An access token lets a script or an agent act as you. It looks like `trk_` followed by 64 characters.
 
-- **`toolrack login`** makes one for the CLI. It does not expire; `toolrack logout` revokes it.
-- **Your account page** makes named ones for scripts and agents, expiring in 30 days, 90 days, a year, or never. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
+You make one on your account page, give it a name, and choose when it expires: in 30 days, 90 days, a year, or never. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
 
 Give a token to a program through the environment:
 
@@ -115,9 +170,9 @@ Authorization: Bearer trk_...
 
 **A token cannot administer.** Whoever its owner is, a token cannot reach the pages under `/admin`, change a password, create or revoke other tokens, or approve a CLI sign-in. Those need a person signed in with a browser. The one thing a token can end is itself.
 
-Your account page lists your tokens with when each was last used, and revokes any of them. A token also stops working when it expires or when its owner is disabled. Changing your own password does not revoke your tokens; revoke them yourself if one may have leaked.
+Your account page lists your tokens with when each was last used, and revokes any of them. A token also stops working when it expires or when its owner is disabled. Changing your own password does not revoke your tokens or sign your command line out; do that yourself if one may have leaked.
 
-An administrator sees a user's tokens on that user's page under **Users**, and can revoke one or all of them. Resetting a user's password there also revokes all of that user's tokens. From the server, `toolrackd user revoke-tokens USERNAME` does the same without a sign-in.
+An administrator sees a user's tokens and command-line sign-ins on that user's page under **Users**, and can end one or all of them. Resetting a user's password there also ends all of them. From the server, `toolrackd user revoke-tokens USERNAME` revokes every token and signs the command line out, without a sign-in.
 
 ## Managing users
 
@@ -126,8 +181,8 @@ Administrators manage accounts at `/admin/users`:
 - create a user, with a temporary password, optionally as an administrator;
 - make a user an administrator, or remove that;
 - disable a user, which signs them out everywhere and refuses their sign-in until they are enabled again;
-- reset a user's password, which also signs them out everywhere and revokes their access tokens;
-- revoke a user's access tokens, one or all.
+- reset a user's password, which also signs them out everywhere, the command line included, and revokes their access tokens;
+- revoke a user's access tokens and sign out their command line, one or all.
 
 Usernames are 1 to 63 lower-case letters, digits, dots, hyphens, or underscores, and start with a letter or digit. Capital letters are folded to lower case, so `Sam` and `sam` are the same user.
 

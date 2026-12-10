@@ -85,7 +85,7 @@ toolrack server info --server https://mcp.example.com
 ```
 
 ```text
-server:       https://mcp.example.com
+server:       https://mcp.example.com (from --server)
 version:      1.2.3
 extensions:   none
 capabilities: device-login, gateway, tokens
@@ -93,4 +93,4 @@ capabilities: device-login, gateway, tokens
 
 A capability names one thing the server lets `toolrack` do: `device-login` is `toolrack login`, `tokens` is access tokens, and `gateway` is `toolrack mcp`.
 
-`--json` prints the same as JSON. Set `TOOLRACK_SERVER` to avoid repeating `--server`; the default is `http://127.0.0.1:8080`.
+`--json` prints the same as JSON. The first line says which server was asked and why that one; [Which server](users.md#which-server) explains how `toolrack` chooses.
