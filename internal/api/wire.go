@@ -171,12 +171,14 @@ type SignInDecision struct {
 // Connection is a source of tools a namespace owns.
 type Connection struct {
 	Name string `json:"name"`
-	// Kind is "remote" for a server reached by its address, or "relay" for
-	// one a person's relay offers.
+	// Kind is "remote" for a server reached by its address, "relay" for
+	// one a person's relay offers, or "hosted" for an account on a
+	// connector service, which Connector names.
 	Kind        string `json:"kind"`
 	Address     string `json:"address,omitempty"`
 	Relay       string `json:"relay,omitempty"`
 	RelayServer string `json:"relay_server,omitempty"`
+	Connector   string `json:"connector,omitempty"`
 	// Auth is how the connection signs in to its server: "none", "bearer"
 	// or "header", and AuthHeader the header's name for the last. The
 	// credential itself is never sent.
@@ -197,7 +199,8 @@ type Connection struct {
 func connectionOf(c core.ConnectionState) Connection {
 	return Connection{
 		Name: c.Name, Kind: c.Kind, Address: c.Address, Relay: c.RelayName, RelayServer: c.RelayServer,
-		Auth: c.AuthKind, AuthHeader: c.AuthHeader, HasCredential: c.HasCredential, Online: c.Online,
+		Connector: c.Connector,
+		Auth:      c.AuthKind, AuthHeader: c.AuthHeader, HasCredential: c.HasCredential, Online: c.Online,
 		ListedAt: c.ListedAt, ListFailed: c.ListFailed, Tools: c.Tools, Direct: c.Direct, Changed: c.Changed,
 	}
 }
@@ -216,6 +219,111 @@ type RelayOffer struct {
 	Connection string `json:"connection,omitempty"`
 }
 
+// Connector is a connector service the caller may add a hosted connection
+// to. Its title, summary, warning and features are the service's own text.
+type Connector struct {
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	Summary string `json:"summary,omitempty"`
+	// Warning is what a person is to read before adding the connection.
+	Warning  string             `json:"warning,omitempty"`
+	Features []ConnectorFeature `json:"features"`
+	// Unreachable is true when the service did not answer just now.
+	Unreachable bool `json:"unreachable"`
+	// Connection names the caller's connection that uses the connector, and
+	// is empty when there is none.
+	Connection string `json:"connection,omitempty"`
+}
+
+// ConnectorFeature is a part of a connector that is allowed apart from the
+// rest: the tools it covers are offered only to a person allowed it.
+type ConnectorFeature struct {
+	Name    string   `json:"name"`
+	Title   string   `json:"title"`
+	Summary string   `json:"summary,omitempty"`
+	Tools   []string `json:"tools"`
+}
+
+// Setup is where a hosted connection's account stands and what its person
+// can do next. Every string but State is the connector service's own text.
+type Setup struct {
+	// State is "needed" when the person has something to do, "waiting",
+	// "ready" when the account works, "failed", "off" when the caller is
+	// not allowed the connector, or "unreachable" when the service did not
+	// answer.
+	State   string      `json:"state"`
+	Message string      `json:"message,omitempty"`
+	Show    []SetupItem `json:"show"`
+	// Form is what the service asks for. Its fields go back with its
+	// action.
+	Form    *SetupForm    `json:"form,omitempty"`
+	Actions []SetupAction `json:"actions"`
+	// RefreshSeconds is how soon to ask again, or zero for not at all.
+	RefreshSeconds int `json:"refresh_seconds,omitempty"`
+}
+
+// SetupItem is one thing to show: "text", a "code" to type somewhere else,
+// or an "image", which is a PNG in base64.
+type SetupItem struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label,omitempty"`
+	Text  string `json:"text,omitempty"`
+	Image []byte `json:"image,omitempty"`
+}
+
+// SetupForm is fields to fill and the action that takes them.
+type SetupForm struct {
+	Action string       `json:"action"`
+	Submit string       `json:"submit"`
+	Fields []SetupField `json:"fields"`
+}
+
+// SetupField is one field of a form. Kind is "text" or "tel".
+type SetupField struct {
+	Name     string `json:"name"`
+	Label    string `json:"label"`
+	Hint     string `json:"hint,omitempty"`
+	Kind     string `json:"kind"`
+	Required bool   `json:"required"`
+}
+
+// SetupAction is something the person can choose. Confirm, when set, is to
+// be asked first.
+type SetupAction struct {
+	Name    string `json:"name"`
+	Label   string `json:"label"`
+	Confirm string `json:"confirm,omitempty"`
+	Danger  bool   `json:"danger,omitempty"`
+}
+
+// SetupStep is one step of a setup: an action the service offered, with the
+// fields of its form.
+type SetupStep struct {
+	Action string            `json:"action"`
+	Fields map[string]string `json:"fields,omitempty"`
+}
+
+func setupOf(in core.Setup) Setup {
+	out := Setup{
+		State: in.State, Message: in.Message, RefreshSeconds: in.RefreshSeconds,
+		Show: make([]SetupItem, 0, len(in.Show)), Actions: make([]SetupAction, 0, len(in.Actions)),
+	}
+	for _, it := range in.Show {
+		out.Show = append(out.Show, SetupItem{Kind: it.Kind, Label: it.Label, Text: it.Text, Image: it.Image})
+	}
+	if f := in.Form; f != nil {
+		form := &SetupForm{Action: f.Action, Submit: f.Submit, Fields: make([]SetupField, 0, len(f.Fields))}
+		for _, field := range f.Fields {
+			form.Fields = append(form.Fields, SetupField{Name: field.Name, Label: field.Label, Hint: field.Hint, Kind: field.Kind, Required: field.Required})
+		}
+		out.Form = form
+	}
+	for _, a := range in.Actions {
+		out.Actions = append(out.Actions, SetupAction{Name: a.Name, Label: a.Label, Confirm: a.Confirm, Danger: a.Danger})
+	}
+	return out
+}
+
 // Namespace is a namespace at a glance.
 type Namespace struct {
 	Name string `json:"name"`
@@ -223,6 +331,9 @@ type Namespace struct {
 	Personal    bool         `json:"personal"`
 	Connections []Connection `json:"connections"`
 	Relays      []Relay      `json:"relays"`
+	// Connectors are the connector services the caller may add a hosted
+	// connection to.
+	Connectors []Connector `json:"connectors"`
 	// CanStoreCredentials is false when the server has no key to seal a
 	// connection's credential with.
 	CanStoreCredentials bool `json:"can_store_credentials"`
@@ -232,6 +343,17 @@ func namespaceOf(v core.NamespaceView) Namespace {
 	out := Namespace{
 		Name: v.Namespace.Name, Personal: v.Namespace.Personal, CanStoreCredentials: v.CanStoreCredentials,
 		Connections: make([]Connection, 0, len(v.Connections)), Relays: make([]Relay, 0, len(v.Relays)),
+		Connectors: make([]Connector, 0, len(v.Connectors)),
+	}
+	for _, c := range v.Connectors {
+		connector := Connector{
+			Name: c.Name, Title: c.Title, Summary: c.Summary, Warning: c.Warning, Unreachable: c.Unreachable,
+			Connection: c.ConnectionName, Features: make([]ConnectorFeature, 0, len(c.Features)),
+		}
+		for _, f := range c.Features {
+			connector.Features = append(connector.Features, ConnectorFeature{Name: f.Name, Title: f.Title, Summary: f.Summary, Tools: append([]string{}, f.Tools...)})
+		}
+		out.Connectors = append(out.Connectors, connector)
 	}
 	for _, c := range v.Connections {
 		out.Connections = append(out.Connections, connectionOf(c))
@@ -262,14 +384,15 @@ func (c *Credential) core() core.Credential {
 	return core.Credential{Kind: c.Kind, Header: c.Header, Value: c.Value}
 }
 
-// NewConnection adds a connection: to a server by its Address, or to the
-// Server one of the caller's relays offers.
+// NewConnection adds a connection: to a server by its Address, to the
+// Server one of the caller's relays offers, or to a Connector.
 type NewConnection struct {
 	Name       string      `json:"name"`
 	Address    string      `json:"address,omitempty"`
 	Credential *Credential `json:"credential,omitempty"`
 	Relay      string      `json:"relay,omitempty"`
 	Server     string      `json:"server,omitempty"`
+	Connector  string      `json:"connector,omitempty"`
 }
 
 // AddedConnection is a connection that was added. Its tools were listed at
@@ -301,6 +424,12 @@ type Tool struct {
 	Offered bool   `json:"offered"`
 	Changed bool   `json:"changed"`
 	Missing bool   `json:"missing"`
+	// Feature names the connector's feature the tool belongs to, for a
+	// hosted connection's tool that has one. Allowed is false for a tool
+	// the caller is not allowed, which no agent of theirs is offered
+	// whatever its mode.
+	Feature string `json:"feature,omitempty"`
+	Allowed bool   `json:"allowed"`
 	// Accepted is the definition last accepted, for a changed tool.
 	Accepted *ToolDefinition `json:"accepted,omitempty"`
 }
@@ -312,13 +441,18 @@ type ToolDefinition struct {
 	Schema      json.RawMessage `json:"schema,omitempty"`
 }
 
-func toolsOf(in []core.Tool) []Tool {
+// toolsOf writes tools for the wire. allowed is what their reader may do
+// with the connector they come from, and is not asked for a tool that
+// comes from none.
+func toolsOf(in []core.Tool, allowed core.Access) []Tool {
 	out := make([]Tool, 0, len(in))
 	for _, t := range in {
+		may := t.Connector == "" || allowed.Allows(t.Feature)
 		tool := Tool{
+			Feature: t.Feature, Allowed: may,
 			ID: t.ID, Name: t.Name, FullName: t.FullName, Title: t.Title, Description: t.Description,
 			Schema: t.Schema, ReadOnly: t.ReadOnly, Hash: t.Hash, Mode: t.Mode,
-			Offered: t.Offered(), Changed: t.Changed(), Missing: t.Missing(),
+			Offered: t.Offered() && may, Changed: t.Changed(), Missing: t.Missing(),
 		}
 		if t.Changed() {
 			tool.Accepted = &ToolDefinition{Title: t.AcceptedTitle, Description: t.AcceptedDescription, Schema: t.AcceptedSchema}
@@ -341,6 +475,9 @@ type ConnectionDetail struct {
 	// Rack names the rack each tool's mode, and the connection's count of
 	// direct tools, are given for.
 	Rack string `json:"rack"`
+	// Setup is where a hosted connection's account stands. Any other
+	// connection has none.
+	Setup *Setup `json:"setup,omitempty"`
 }
 
 // ToolFilter chooses which of a connection's tools to list.

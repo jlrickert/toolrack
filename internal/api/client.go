@@ -514,6 +514,19 @@ func (c *Client) RefreshConnection(ctx context.Context, namespace, connection st
 	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "connections", connection, "refresh"), nil, &out)
 }
 
+// ConnectionSetup returns where a hosted connection's account stands.
+func (c *Client) ConnectionSetup(ctx context.Context, namespace, connection string) (Setup, error) {
+	var out Setup
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "connections", connection, "setup"), nil, &out)
+}
+
+// SetUpConnection takes one step of a hosted connection's setup and
+// returns where the account stands afterwards.
+func (c *Client) SetUpConnection(ctx context.Context, namespace, connection string, step SetupStep) (Setup, error) {
+	var out Setup
+	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "connections", connection, "setup"), step, &out)
+}
+
 // ChangeTools sets modes and accepts changed definitions, in one batch.
 func (c *Client) ChangeTools(ctx context.Context, namespace, connection string, ch ToolChanges) (ToolsChanged, error) {
 	var out ToolsChanged

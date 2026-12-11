@@ -41,6 +41,10 @@ const (
 	// the calls made through them. CapRacks (gateway.go) adds a
 	// namespace's racks.
 	CapNamespaces = "namespaces"
+	// CapConnectors: a namespace lists the connector services its reader
+	// may use, a connection can be added to one, and a hosted connection
+	// has a setup below its own address.
+	CapConnectors = "connectors"
 )
 
 // maxBodyBytes bounds a request's JSON body.
@@ -90,6 +94,8 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 				r.Delete("/", h.removeConnection)
 				r.Put("/credential", h.setCredential)
 				r.Post("/refresh", h.refreshConnection)
+				r.Get("/setup", h.setup)
+				r.Post("/setup", h.setUp)
 				r.Post("/tools", h.changeTools)
 			})
 		})
@@ -385,9 +391,12 @@ func (h *rest) addConnection(w http.ResponseWriter, r *http.Request) {
 		added core.Added
 		err   error
 	)
-	if in.Relay != "" {
+	switch {
+	case in.Connector != "":
+		added, err = h.core.AddHostedConnection(r.Context(), actor(r), namespaceIn(r), in.Name, in.Connector)
+	case in.Relay != "":
 		added, err = h.core.AddRelayConnection(r.Context(), actor(r), namespaceIn(r), in.Name, in.Relay, in.Server)
-	} else {
+	default:
 		added, err = h.core.AddConnection(r.Context(), actor(r), namespaceIn(r), core.NewConnection{
 			Name: in.Name, Address: in.Address, Credential: in.Credential.core(),
 		})
@@ -428,10 +437,35 @@ func (h *rest) connection(w http.ResponseWriter, r *http.Request) {
 	if h.fail(w, r, err) {
 		return
 	}
-	h.write(w, http.StatusOK, ConnectionDetail{
-		Connection: connectionOf(v.Connection), Tools: toolsOf(v.Tools), Total: v.Total,
-		Changed: toolsOf(v.Changed), CanStoreCredentials: v.CanStoreCredentials, Rack: v.Rack.Name,
-	})
+	out := ConnectionDetail{
+		Connection: connectionOf(v.Connection), Tools: toolsOf(v.Tools, v.Allowed), Total: v.Total,
+		Changed: toolsOf(v.Changed, v.Allowed), CanStoreCredentials: v.CanStoreCredentials, Rack: v.Rack.Name,
+	}
+	if v.Setup != nil {
+		setup := setupOf(*v.Setup)
+		out.Setup = &setup
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) setup(w http.ResponseWriter, r *http.Request) {
+	got, err := h.core.ConnectionSetup(r.Context(), actor(r), namespaceIn(r), connectionIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, setupOf(got))
+}
+
+func (h *rest) setUp(w http.ResponseWriter, r *http.Request) {
+	var in SetupStep
+	if !h.read(w, r, &in) {
+		return
+	}
+	got, err := h.core.SetUpConnection(r.Context(), actor(r), namespaceIn(r), connectionIn(r), in.Action, in.Fields)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, setupOf(got))
 }
 
 func (h *rest) removeConnection(w http.ResponseWriter, r *http.Request) {

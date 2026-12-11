@@ -38,8 +38,15 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldWith(t, gateway.Options{})
+}
+
+// newWorldWith is newWorld with a gateway built as opts say.
+func newWorldWith(t *testing.T, opts gateway.Options) *world {
+	t.Helper()
 	w := &world{env: authtest.New(t)}
-	w.gw = gatewaytest.New(t, w.env, gateway.Options{Guard: gatewaytest.Loopback})
+	opts.Guard = gatewaytest.Loopback
+	w.gw = gatewaytest.New(t, w.env, opts)
 	w.core, w.guard = w.env.Doors(t, w.gw)
 	w.trace = testutil.TraceOf(t, w.env.Pool)
 

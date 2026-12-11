@@ -21,8 +21,15 @@ import (
 // restServer serves the REST API and the agent endpoint over one database.
 func restServer(t *testing.T) (*authtest.Env, string) {
 	t.Helper()
+	return restServerWith(t, gateway.Options{})
+}
+
+// restServerWith is restServer with a gateway built as opts say.
+func restServerWith(t *testing.T, opts gateway.Options) (*authtest.Env, string) {
+	t.Helper()
 	env := authtest.New(t)
-	gw := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
+	opts.Guard = gatewaytest.Loopback
+	gw := gatewaytest.New(t, env, opts)
 	lib, guard := env.Doors(t, gw)
 	r := chi.NewRouter()
 	r.Use(guard.Middleware)
@@ -244,4 +251,80 @@ func TestRESTAnswersInJSONAndReturnsNoSecret(t *testing.T) {
 	code, body = do(http.MethodGet, api.NamespacesPath+"/~/calls?after=nonsense", "", secret)
 	require.Equal(t, http.StatusUnprocessableEntity, code)
 	require.Contains(t, body, `"error":"invalid"`)
+}
+
+// Rule: a program adds a hosted connection and sets its account up over
+// REST, a step at a time, as a person does on the pages. Reading where the
+// setup stands is a read; taking a step manages.
+func TestAProgramSetsUpAHostedConnectionOverREST(t *testing.T) {
+	service := mcptest.NewConnector(t)
+	env, server := restServerWith(t, gateway.Options{Connectors: gatewaytest.Connectors(service)})
+	ctx := t.Context()
+	pat := env.User(t, "pat", false)
+	secret, _ := env.CLISignIn(t, pat.ID, "laptop")
+	cli := as(server, secret)
+
+	ns, err := cli.Namespace(ctx, "")
+	require.NoError(t, err)
+	require.Len(t, ns.Connectors, 1)
+	require.Equal(t, "test", ns.Connectors[0].Name)
+	require.NotEmpty(t, ns.Connectors[0].Warning)
+	require.Equal(t, []string{"send"}, ns.Connectors[0].Features[0].Tools)
+	require.Empty(t, ns.Connectors[0].Connection)
+
+	added, err := cli.AddConnection(ctx, "", api.NewConnection{Name: "phone", Connector: "test"})
+	require.NoError(t, err)
+	require.Equal(t, "hosted", added.Connection.Kind)
+	require.Equal(t, "test", added.Connection.Connector)
+	require.Empty(t, added.Connection.Address)
+
+	setup, err := cli.ConnectionSetup(ctx, "", "phone")
+	require.NoError(t, err)
+	require.Equal(t, "needed", setup.State)
+	require.Equal(t, "sign-in", setup.Form.Action)
+
+	// A token reads where the setup stands, and takes a step only when it
+	// was made to manage.
+	plain, err := cli.CreateToken(ctx, api.NewToken{Name: "reader"})
+	require.NoError(t, err)
+	reader := as(server, plain.Secret)
+	_, err = reader.ConnectionSetup(ctx, "", "phone")
+	require.NoError(t, err)
+	_, err = reader.SetUpConnection(ctx, "", "phone", api.SetupStep{Action: "sign-in"})
+	var problem *api.Error
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, http.StatusForbidden, problem.Status)
+
+	setup, err = cli.SetUpConnection(ctx, "", "phone", api.SetupStep{Action: "sign-in", Fields: map[string]string{"phone": "555 0100"}})
+	require.NoError(t, err)
+	require.Equal(t, "waiting", setup.State)
+	require.Equal(t, mcptest.SetupCode, setup.Show[0].Text)
+	require.True(t, strings.HasPrefix(string(setup.Show[1].Image), "\x89PNG"))
+	setup, err = cli.SetUpConnection(ctx, "", "phone", api.SetupStep{Action: "finish"})
+	require.NoError(t, err)
+	require.Equal(t, "ready", setup.State)
+
+	_, err = cli.RefreshConnection(ctx, "", "phone")
+	require.NoError(t, err)
+	detail, err := cli.Connection(ctx, "", "phone", api.ToolFilter{Query: "send"})
+	require.NoError(t, err)
+	require.Equal(t, "ready", detail.Setup.State)
+	require.Len(t, detail.Tools, 1)
+	require.Equal(t, "send", detail.Tools[0].Feature)
+	require.True(t, detail.Tools[0].Allowed)
+
+	// A credential is not this kind of connection's to have.
+	err = cli.SetCredential(ctx, "", "phone", api.Credential{Kind: "bearer", Value: "a value made for this test"})
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, http.StatusUnprocessableEntity, problem.Status)
+
+	// The setup of a connection that is not hosted is not there.
+	_, err = cli.AddConnection(ctx, "", api.NewConnection{Name: "plain", Address: mcptest.New(t).URL})
+	require.NoError(t, err)
+	_, err = cli.ConnectionSetup(ctx, "", "plain")
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, http.StatusNotFound, problem.Status)
+
+	require.NoError(t, cli.RemoveConnection(ctx, "", "phone"))
+	require.Len(t, service.Erased(), 1)
 }
