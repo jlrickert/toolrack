@@ -18,19 +18,24 @@
 <a class="skip" href="#main">Skip to the content</a>
 {{- if .Nav}}
 <div class="shell" hx-boost="true" hx-target="#main" hx-swap="innerHTML show:window:top">
-  <header class="rail">
+  <header class="topbar">
     <a class="brand" href="/"><img src="/static/favicon.svg" width="18" height="18" alt="">toolrack</a>
-    <div class="rail-nav" id="rail-nav">{{template "rail-nav" .}}</div>
-    <div class="rail-foot">
-      {{- template "who" .}}
+    <div id="switch">{{template "switch" .}}</div>
+    <div>
       {{- template "scheme"}}
-      <p class="hint">toolrackd {{.Version}}</p>
+      {{- template "who" .}}
     </div>
   </header>
+  <div class="rail">
+    <div class="rail-nav" id="rail-nav">{{template "rail-nav" .}}</div>
+    <div class="rail-foot">
+      <p class="hint">toolrackd {{.Version}}</p>
+    </div>
+  </div>
   <main id="main" tabindex="-1">{{template "content" .}}</main>
 </div>
 {{- else}}
-<header class="solo-head">
+<header class="topbar">
   <a class="brand" href="/"><img src="/static/favicon.svg" width="18" height="18" alt="">toolrack</a>
   <div>
     {{- template "scheme"}}
@@ -65,8 +70,9 @@
 </label>
 {{end}}
 
-{{/* rail-nav: the rail's lists of pages, and which one the page is. */}}
-{{define "rail-nav"}}
+{{/* switch: the namespace the pages are in, and the others a person can go
+     to. In the bar, where htmx puts it again when the page changes. */}}
+{{define "switch"}}
 {{- with .Switch}}
 <nav aria-label="Namespaces">
   <details class="switcher">
@@ -79,6 +85,10 @@
   </details>
 </nav>
 {{- end}}
+{{end}}
+
+{{/* rail-nav: the rail's lists of pages, and which one the page is. */}}
+{{define "rail-nav"}}
 {{- range .Nav}}
 <nav aria-label="{{or .Title "Pages"}}">
   {{- if .Title}}
@@ -104,8 +114,10 @@
 
 {{/* partial: what htmx is sent in place of a whole page, once a page with
      the rail is loaded: the title, the page's content for the main region,
-     and the rail's lists, which htmx puts in their place by their id. */}}
+     and the rail's lists and the bar's switcher, which htmx puts in their
+     places by their ids. */}}
 {{define "partial"}}<title>{{.Title}} - toolrack</title>
 {{template "content" .}}
 <div class="rail-nav" id="rail-nav" hx-swap-oob="true">{{template "rail-nav" .}}</div>
+<div id="switch" hx-swap-oob="true">{{template "switch" .}}</div>
 {{end}}
