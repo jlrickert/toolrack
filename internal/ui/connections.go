@@ -333,7 +333,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 	var view core.ConnectionView
 	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
 		var err error
-		view, err = h.core.Connection(ctx, actor(r), namespace, core.ByName(name), core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+		view, err = h.core.Connection(ctx, actor(r), namespace, core.ByName(name), "", core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
 		return view.Tools, view.Total, err
 	})
 	if !h.answer(w, r, "reading a connection failed", err) {

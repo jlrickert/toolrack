@@ -60,13 +60,13 @@ func TestRelayConnection(t *testing.T) {
 	listed, err := svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.Equal(t, 1, listed.Tools)
-	_, err = svc.Call(ctx, pat.NamespaceID, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{}`))
+	_, err = svc.Call(ctx, pat.NamespaceID, 0, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{}`))
 	require.ErrorIs(t, err, gateway.ErrNoSuchTool)
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
-	res, err := svc.Call(ctx, pat.NamespaceID, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{"a":1}`))
+	res, err := svc.Call(ctx, pat.NamespaceID, 0, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{"a":1}`))
 	require.NoError(t, err)
 	require.Equal(t, `files: {"a":1}`, text(t, res))
-	_, err = svc.Call(ctx, sam.NamespaceID, gateway.Caller{UserID: sam.ID}, "my-files__echo", json.RawMessage(`{}`))
+	_, err = svc.Call(ctx, sam.NamespaceID, 0, gateway.Caller{UserID: sam.ID}, "my-files__echo", json.RawMessage(`{}`))
 	require.ErrorIs(t, err, gateway.ErrNoSuchTool)
 
 	// A second relay of the same name does not take the first one's place.
@@ -79,10 +79,10 @@ func TestRelayConnection(t *testing.T) {
 	c, err = svc.Connection(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.False(t, svc.Online(c))
-	offered, err := svc.OfferedTools(ctx, pat.NamespaceID)
+	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0)
 	require.NoError(t, err)
 	require.Len(t, offered, 1)
-	res, err = svc.Call(ctx, pat.NamespaceID, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{}`))
+	res, err = svc.Call(ctx, pat.NamespaceID, 0, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{}`))
 	require.NoError(t, err)
 	require.True(t, res.IsError)
 	require.Contains(t, text(t, res), "the relay there is not connected")
@@ -105,7 +105,7 @@ func TestRelayConnection(t *testing.T) {
 		c, err := svc.Connection(ctx, pat.NamespaceID, c.ID)
 		return err == nil && c.Changed == 1
 	}, 5*time.Second, 20*time.Millisecond)
-	offered, err = svc.OfferedTools(ctx, pat.NamespaceID)
+	offered, err = svc.OfferedTools(ctx, pat.NamespaceID, 0)
 	require.NoError(t, err)
 	require.Empty(t, offered)
 

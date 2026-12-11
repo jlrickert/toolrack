@@ -215,7 +215,7 @@ func TestRelayEndpointServesARelay(t *testing.T) {
 	gatewaytest.SetMode(t, fx.svc, c, gateway.ModeDirect, "echo")
 
 	call := func() (string, bool) {
-		res, err := fx.svc.Call(ctx, pat.NamespaceID, gateway.Caller{UserID: pat.ID}, "files__echo", json.RawMessage(`{"a":1}`))
+		res, err := fx.svc.Call(ctx, pat.NamespaceID, 0, gateway.Caller{UserID: pat.ID}, "files__echo", json.RawMessage(`{"a":1}`))
 		require.NoError(t, err)
 		require.Len(t, res.Content, 1)
 		return gatewaytest.Text(t, res), res.IsError

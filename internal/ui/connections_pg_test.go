@@ -81,7 +81,7 @@ func TestConnectionsPages(t *testing.T) {
 	conns, err := svc.Connections(t.Context(), pat.NamespaceID)
 	require.NoError(t, err)
 	require.Len(t, conns, 1)
-	all, _, err := svc.Tools(t.Context(), pat.NamespaceID, conns[0].ID, gateway.ToolFilter{})
+	all, _, err := svc.Tools(t.Context(), pat.NamespaceID, conns[0].ID, 0, gateway.ToolFilter{})
 	require.NoError(t, err)
 	var form []string
 	ids := map[string]string{}

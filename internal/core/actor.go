@@ -28,10 +28,11 @@ type Actor struct {
 	Person Person
 	// Via is how they signed in. Zero means nobody is signed in.
 	Via Via
-	// Rack is true for a request made through the agent endpoint. Whoever
-	// it is from, what comes that way reads and calls and nothing more:
-	// an agent never widens what it was given.
-	Rack bool
+	// rack is the rack a request made through the agent endpoint is
+	// served, and nil for any other request. Only Serve sets it. Whoever
+	// the request is from, what comes that way reads and calls and nothing
+	// more: an agent never widens what it was given.
+	rack *Served
 	// Session, Token and CLI are the credential, by Via. The other two are
 	// nil.
 	Session *Session
@@ -46,20 +47,39 @@ func (a Actor) SignedIn() bool { return a.Via != 0 }
 // holds, an access token or the CLI's secret, and not a browser's session.
 func (a Actor) ByCredential() bool { return a.Via == ViaCLI || a.Via == ViaToken }
 
-// ThroughRack returns the actor as the agent endpoint sees it.
-func (a Actor) ThroughRack() Actor {
-	a.Rack = true
-	return a
+// Served is the one rack a request through the agent endpoint is served.
+type Served struct {
+	// Namespace is the rack's namespace.
+	Namespace Namespace
+	// Name is the rack's name in it.
+	Name string
+	// id is the rack's id, or zero for the namespace's default rack.
+	id int64
 }
+
+// Address is the rack as a person writes it: @namespace/rack.
+func (r Served) Address() string { return "@" + r.Namespace.Name + "/" + r.Name }
+
+// Rack returns the rack the actor is served, and false for an actor that
+// did not come through the agent endpoint.
+func (a Actor) Rack() (Served, bool) {
+	if a.rack == nil {
+		return Served{}, false
+	}
+	return *a.rack, true
+}
+
+// ThroughRack reports whether the actor came through the agent endpoint.
+func (a Actor) ThroughRack() bool { return a.rack != nil }
 
 // asPerson reports whether the actor has the person's own standing: a
 // browser session or a CLI sign-in, and not through a rack.
-func (a Actor) asPerson() bool { return !a.Rack && (a.Via == ViaSession || a.Via == ViaCLI) }
+func (a Actor) asPerson() bool { return a.rack == nil && (a.Via == ViaSession || a.Via == ViaCLI) }
 
 // managing reports whether the actor is an access token its maker let
 // manage, used somewhere other than the agent endpoint.
 func (a Actor) managing() bool {
-	return !a.Rack && a.Via == ViaToken && a.Token != nil && a.Token.Manage
+	return a.rack == nil && a.Via == ViaToken && a.Token != nil && a.Token.Manage
 }
 
 // Action is a kind of thing an actor asks to do. Every workflow names one.

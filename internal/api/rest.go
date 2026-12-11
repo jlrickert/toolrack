@@ -348,7 +348,7 @@ func (h *rest) addConnection(w http.ResponseWriter, r *http.Request) {
 			out.ListError = "The connection was added, but its tools could not be listed."
 		}
 	}
-	v, err := h.core.Connection(r.Context(), actor(r), namespaceIn(r), core.ByID(added.Connection.ID), core.ToolFilter{Limit: 1})
+	v, err := h.core.Connection(r.Context(), actor(r), namespaceIn(r), core.ByID(added.Connection.ID), "", core.ToolFilter{Limit: 1})
 	if h.fail(w, r, err) {
 		return
 	}
@@ -366,7 +366,7 @@ func (h *rest) connection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, err := h.core.Connection(r.Context(), actor(r), namespaceIn(r), connectionIn(r), core.ToolFilter{
+	v, err := h.core.Connection(r.Context(), actor(r), namespaceIn(r), connectionIn(r), "", core.ToolFilter{
 		Query: q.Get("q"), State: q.Get("state"), Limit: limit, Offset: offset,
 	})
 	if h.fail(w, r, err) {

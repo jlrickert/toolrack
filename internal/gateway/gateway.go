@@ -76,9 +76,10 @@ const (
 	AuthHeader = "header"
 )
 
-// The modes of a tool.
+// The modes of a tool in a rack.
 const (
-	// ModeHidden: agents do not see the tool.
+	// ModeHidden: the tool is not in the rack, and agents served the rack
+	// do not see it.
 	ModeHidden = "hidden"
 	// ModeDirect: a call runs at once.
 	ModeDirect = "direct"

@@ -258,9 +258,15 @@ const userColumns = `id, username, display_name, email, is_admin, oidc_admin,
 	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = users.id), 0)`
 
 // insertNamespace makes the personal namespace of a user just created, in
-// the transaction that created them. It carries their username, so a name
-// another namespace holds cannot become a username.
-const insertNamespace = `INSERT INTO toolrack.namespaces (name, kind, user_id) VALUES ($1, 'personal', $2)`
+// the transaction that created them, and the rack every namespace starts
+// with. The namespace carries their username, so a name another namespace
+// holds cannot become a username.
+const insertNamespace = `WITH made AS (
+		INSERT INTO toolrack.namespaces (name, kind, user_id) VALUES ($1, 'personal', $2) RETURNING id)
+	INSERT INTO toolrack.racks (namespace_id, name) SELECT id, '` + DefaultRack + `' FROM made`
+
+// DefaultRack is the name of the rack every namespace starts with.
+const DefaultRack = "default"
 
 // joinedUserColumns is userColumns for a query that joins toolrack.users
 // as u.

@@ -43,14 +43,14 @@ func TestCallsAreListedForTheirNamespaceFilteredAndPagedByPosition(t *testing.T)
 	require.NoError(t, err)
 	by := gateway.Caller{UserID: pat.ID, TokenID: token.ID}
 	for range 52 {
-		_, err = svc.Call(ctx, pat.NamespaceID, by, "notes__echo", json.RawMessage(`{"text":"what the agent sent"}`))
+		_, err = svc.Call(ctx, pat.NamespaceID, 0, by, "notes__echo", json.RawMessage(`{"text":"what the agent sent"}`))
 		require.NoError(t, err)
 	}
-	_, err = svc.Call(ctx, pat.NamespaceID, by, "notes__fail", nil)
+	_, err = svc.Call(ctx, pat.NamespaceID, 0, by, "notes__fail", nil)
 	require.NoError(t, err)
 	theirs := gatewaytest.Connect(t, svc, sam.NamespaceID, "theirs", upstream)
 	gatewaytest.SetMode(t, svc, theirs, gateway.ModeDirect, "echo")
-	_, err = svc.Call(ctx, sam.NamespaceID, gateway.Caller{UserID: sam.ID}, "theirs__echo", nil)
+	_, err = svc.Call(ctx, sam.NamespaceID, 0, gateway.Caller{UserID: sam.ID}, "theirs__echo", nil)
 	require.NoError(t, err)
 
 	// The newest fifty, and the way to the rest.

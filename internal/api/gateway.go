@@ -71,7 +71,7 @@ type agentEndpoint struct {
 // caller is who a request is from and what they are offered, read once
 // when the request arrives.
 type caller struct {
-	// who is the actor as this endpoint sees everyone: through a rack.
+	// who is the actor as this endpoint sees everyone: served one rack.
 	who     core.Actor
 	offered []core.Tool
 }
@@ -79,11 +79,23 @@ type caller struct {
 type callerKey struct{}
 
 func (e *agentEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Whoever a request here is from, it reads and calls and no more: this
-	// is the door agents use.
-	c := caller{who: actor(r).ThroughRack()}
-	var err error
-	if c.offered, err = e.core.OfferedTools(r.Context(), c.who, core.Own); err != nil {
+	// Whoever a request here is from, it is served one rack, and reads and
+	// calls and no more: this is the door agents use.
+	who, err := e.core.Serve(r.Context(), actor(r), "")
+	switch {
+	case errors.Is(err, core.ErrRefused):
+		http.Error(w, "this credential is for another rack", http.StatusForbidden)
+		return
+	case errors.Is(err, core.ErrNotFound):
+		http.Error(w, "no such rack", http.StatusNotFound)
+		return
+	case err != nil:
+		e.log.Error("choose the rack to serve", "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	c := caller{who: who}
+	if c.offered, err = e.core.OfferedTools(r.Context(), c.who); err != nil {
 		e.log.Error("list offered tools", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -117,7 +129,7 @@ func (e *agentEndpoint) serverFor(r *http.Request) *mcp.Server {
 // call runs one tool for the caller. An error it returns is shown to the
 // agent, so it says nothing of the cause.
 func (e *agentEndpoint) call(ctx context.Context, c caller, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	res, err := e.core.CallTool(ctx, c.who, core.Own, req.Params.Name, req.Params.Arguments)
+	res, err := e.core.CallTool(ctx, c.who, req.Params.Name, req.Params.Arguments)
 	switch {
 	case errors.Is(err, core.ErrNoSuchTool):
 		return nil, fmt.Errorf("unknown tool %q", req.Params.Name)
