@@ -1,10 +1,25 @@
+# Local checkouts of modules this one is built against, in place of the
+# versions pinned in go.mod: one directory each. It is empty by default.
+# `mise run image` fills it from go.work, when there is one, and passes it
+# as `--build-context work=<dir>`, which replaces this stage.
+FROM scratch AS work
+
 FROM docker.io/library/golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/toolrackd ./cmd/toolrackd \
+# The checkouts are copied in, not mounted, so the stages built from this
+# one see the same workspace.
+RUN --mount=type=bind,from=work,target=/mnt/work \
+    if ls /mnt/work/*/go.mod >/dev/null 2>&1; then \
+      echo "building against the local checkouts in the work build context"; \
+      cp -R /mnt/work /work && go work init . /work/*; \
+    else \
+      echo "building against the versions pinned in go.mod"; \
+    fi \
+ && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/toolrackd ./cmd/toolrackd \
  && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/toolrack ./cmd/toolrack
 
 # The development image: what `mise run stack` and `mise run shell` run beside

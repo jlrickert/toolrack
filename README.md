@@ -55,6 +55,8 @@ Either way, open `http://127.0.0.1:8080` for the [web interface](docs/web-interf
 
 `mise run dev` runs toolrackd on your machine with `go run`. `mise run stack` builds the container image and runs the migrations and toolrackd in containers next to PostgreSQL. Both use the same development database and the same port, so run one at a time.
 
+To try a change to the [cli-toolkit](https://github.com/jlrickert/cli-toolkit) library together with toolrack, run `mise run work ../cli-toolkit` with the path of your checkout. It adds the checkout to a `go.work`, which builds and tests on your machine follow, and `mise run image` reads the same file and builds the images against the checkout too. `go.work` is git-ignored; remove it to build the version pinned in `go.mod` again.
+
 To try the gateway, start `mise run dev` and `mise run mcptest`, then add `http://127.0.0.1:9090/mcp` under **Connections**. Its `change` tool rewrites the description of its `echo` tool, which shows what happens when a server changes a tool. `mise run dev` allows connections to this machine; a real deployment does not.
 
 To try [the relay](docs/relay.md), list the same test server in its file as a program, `command: go` with `args: [run, ./internal/gateway/mcptest/cmd/mcptest, -stdio]` and `cwd` set to this directory, then run `toolrack login` and `toolrack relay`.
