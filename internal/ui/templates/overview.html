@@ -24,7 +24,7 @@
   <div class="unit-body">
     {{- if .Data.Connections}}
     {{- template "connections" (dict "Rows" .Data.Connections)}}
-    <p class="hint">Direct is how many of a connection's tools your agents can call now.</p>
+    <p class="hint">Direct is how many of a connection's tools an agent given your <code>default</code> rack can call now.</p>
     {{- else}}
     <p class="empty">No connections yet. <a href="{{.Data.ConnectionsURL}}#new-connection">Add an MCP server</a>, then choose which of its tools your agents may call.</p>
     {{- end}}
@@ -39,7 +39,7 @@
       <dt>Over HTTP</dt><dd>Give the agent this MCP address, and an <a href="/account">access token</a> as its bearer token: <code>{{.Data.AgentAddress}}</code></dd>
       <dt>As a program</dt><dd>Run <code>toolrack login</code> once, then have the agent start <code>toolrack mcp</code>.</dd>
     </dl>
-    <p class="hint">Either way the agent acts as you, and sees only the tools you set to direct.</p>
+    <p class="hint">Either way the agent acts as you, and sees only the tools that are direct in the rack it is given: <code>default</code>, unless you give it <a href="{{.Data.RacksURL}}">another</a>.</p>
   </div>
 </section>
 {{- else}}

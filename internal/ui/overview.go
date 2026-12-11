@@ -36,6 +36,8 @@ type overviewData struct {
 	Needs          []attention
 	// AgentAddress is where an agent reaches this person's tools.
 	AgentAddress string
+	// RacksURL is where the namespace's racks are.
+	RacksURL string
 }
 
 // serveOverview shows a namespace: what waits for its owner, its
@@ -70,7 +72,7 @@ func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		name = ns.Name
 	}
-	data.ConnectionsURL = connectionsURL(name)
+	data.ConnectionsURL, data.RacksURL = connectionsURL(name), racksURL(name)
 	show(h, w, h.t.overview, h.userView(r, "Overview", name, namespaceURL(name)), data)
 }
 

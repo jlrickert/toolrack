@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -211,4 +212,40 @@ func TestToolsAreDecidedForOneRack(t *testing.T) {
 
 	_, err = decide("absent", core.ModeDirect)
 	require.ErrorIs(t, err, core.ErrNotFound)
+}
+
+// Rule: a rack is its namespace's, and so is its name. An administrator of
+// the service sees that a person has a token, and through no door which
+// rack it was made for.
+func TestAnAdministratorIsNotShownAPersonsRacks(t *testing.T) {
+	r := newRacked(t)
+	ctx := t.Context()
+	r.token(t, "for the reviewer", "review")
+	pat := r.person.actor.Person.ID
+	r.env.User(t, "root", true)
+	admin := r.browser(t, "an administrator", "root")
+
+	// The person's own account names the rack.
+	own, err := r.core.Account(ctx, r.person.actor)
+	require.NoError(t, err)
+	require.Len(t, own.Tokens, 1)
+	require.Equal(t, "review", own.Tokens[0].Rack)
+
+	seen, err := r.core.Person(ctx, admin.actor, pat)
+	require.NoError(t, err)
+	require.Len(t, seen.Tokens, 1)
+	require.Equal(t, "for the reviewer", seen.Tokens[0].Name)
+	require.Empty(t, seen.Tokens[0].Rack)
+	require.Empty(t, seen.Tokens[0].RackNamespace)
+	require.Zero(t, seen.Tokens[0].RackID)
+
+	id := strconv.FormatInt(pat, 10)
+	for _, path := range []string{"/admin/users/" + id, "/api/v1/admin/users/" + id} {
+		got := r.send(ctx, t, admin, "GET", path, "", nil)
+		require.Equal(t, 200, got.code, path)
+		require.Contains(t, got.body, "for the reviewer", path)
+		require.NotContains(t, got.body, "@pat/", path)
+		require.NotContains(t, got.body, "Rack", path)
+		require.NotContains(t, got.body, `"rack"`, path)
+	}
 }

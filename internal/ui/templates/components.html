@@ -66,11 +66,14 @@
 {{define "filters"}}
 <search>
   <form method="get" action="{{.Action}}" class="filters"{{if .Target}} hx-target="#{{.Target}}" hx-swap="outerHTML"{{end}}>
+    {{- range .Keep}}
+    <input type="hidden" name="{{.Name}}" value="{{.Value}}">
+    {{- end}}
     {{- template "field" (dict "Name" "q" "Label" .Label "Type" "search" "Value" .Query "Autocomplete" "off")}}
     {{- template "select" .Select}}
     <button type="submit" class="button quiet">Apply</button>
     {{- if .Filtered}}
-    <a href="{{.Action}}">Clear</a>
+    <a href="{{or .Clear .Action}}">Clear</a>
     {{- end}}
   </form>
 </search>

@@ -64,7 +64,7 @@
   <div class="unit-label"><h2>Access tokens</h2><span class="count">{{len .Data.Tokens}}</span></div>
   <div class="unit-body">
     {{- if .Data.Tokens}}
-    {{- template "tokens" (dict "Rows" .Data.Tokens "CSRF" .CSRF)}}
+    {{- template "tokens" (dict "Rows" .Data.Tokens "CSRF" .CSRF "Racks" true)}}
     {{- else}}
     <p class="empty">No access tokens. Create one below for a script or an agent.</p>
     {{- end}}
@@ -72,13 +72,16 @@
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       {{- template "field" (dict "Name" "name" "Label" "Name" "Autocomplete" "off" "MaxLength" 100 "Required" true "Prose" true)}}
       {{- template "select" .Data.Lifetime}}
+      {{- if .Data.Rack.Options}}
+      {{- template "select" .Data.Rack}}
+      {{- end}}
       <div class="field check">
         <input type="checkbox" id="f-manage" name="manage" value="1">
         <label for="f-manage">May manage</label>
       </div>
       <button type="submit" class="button quiet">Create token</button>
     </form>
-    <p class="hint">A token acts as you from a script or an agent: set it as <code>TOOLRACK_TOKEN</code>. It reads what you have and calls tools. One that may manage can also add, change and remove connections, choose which tools are offered, and make more tokens. No token changes your password or sign-ins or administers toolrack, and an agent's own requests never manage, whatever its token may.</p>
+    <p class="hint">A token acts as you from a script or an agent: set it as <code>TOOLRACK_TOKEN</code>. It reads what you have and calls tools. An agent that holds it is given the rack the token was made for, and no other. One that may manage can also add, change and remove connections, choose which tools are offered, and make more tokens. No token changes your password or sign-ins or administers toolrack, and an agent's own requests never manage, whatever its token may.</p>
     {{- if .Data.HasTools}}
     <p class="hint">The <a href="{{.Data.AgentsURL}}">overview</a> shows how to connect an agent with a token.</p>
     {{- end}}

@@ -21,7 +21,7 @@
       {{- end}}
       <dt>State</dt><dd><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></dd>
       <dt>Tools listed</dt><dd>{{.Listed}}</dd>
-      <dt>Tools</dt><dd>{{.Tools}}, of which agents can call {{.Direct}}</dd>
+      <dt>Tools</dt><dd>{{.Tools}}, of which agents {{if $.Data.Racks.Options}}given the rack <a href="{{$.Data.RackURL}}"><code>{{$.Data.Rack}}</code></a> {{end}}can call {{.Direct}}</dd>
     </dl>
     {{- if .Offline}}
     <p class="hint">This server is on your own machine, and the relay there is not connected. Tools already turned on are still offered to agents, and a call to one fails until the relay is running again.</p>
@@ -51,9 +51,10 @@
       </form>
       <form method="post" action="{{$.Data.C.URL}}/modes">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="rack" value="{{$.Data.Rack}}">
         <input type="hidden" name="mode-{{.ID}}" value="hidden">
         <input type="hidden" name="hash-{{.ID}}" value="{{.Hash}}">
-        <button type="submit" class="button quiet">Hide the tool</button>
+        <button type="submit" class="button quiet">{{if $.Data.Racks.Options}}Hide it in {{$.Data.Rack}}{{else}}Hide the tool{{end}}</button>
       </form>
     </div>
     {{- end}}
@@ -89,11 +90,18 @@
 <section class="unit" id="tools">
   <div class="unit-label"><h2>Tools</h2><span class="count">{{.Data.Pager.Total}}</span></div>
   <div class="unit-body">
+    {{- if .Data.Racks.Options}}
+    <form method="get" action="{{.Data.C.URL}}" class="filters">
+      {{- template "select" .Data.Racks}}
+      <button type="submit" class="button quiet">Show</button>
+    </form>
+    {{- end}}
     {{- template "filters" .Data.Filter}}
     {{- if .Data.Tools}}
     <form method="post" action="{{.Data.C.URL}}/modes">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="return" value="{{.Data.Return}}">
+      <input type="hidden" name="rack" value="{{.Data.Rack}}">
       <div class="scroll" role="region" aria-label="Tools" tabindex="0">
         <table class="data collapse">
           <thead>
@@ -124,11 +132,15 @@
     </form>
     {{- template "pager" .Data.Pager}}
     {{- else if .Data.Filter.Filtered}}
-    <p class="empty">No tool matches. <a href="{{.Data.C.URL}}">Show every tool</a>.</p>
+    <p class="empty">No tool matches. <a href="{{.Data.Here}}">Show every tool</a>.</p>
     {{- else}}
     <p class="empty">No tools yet. When the server is reachable, list its tools again.</p>
     {{- end}}
+    {{- if .Data.Racks.Options}}
+    <p class="hint">These are the modes in the rack <code>{{.Data.Rack}}</code>. <span class="mode direct">direct</span> lets an agent given that rack call the tool, and the call runs at once. A hidden tool is not shown to it. Every tool starts hidden in every rack. The description and the note that a tool only reads are the server's own claims.</p>
+    {{- else}}
     <p class="hint"><span class="mode direct">direct</span> lets your agents call the tool, and the call runs at once. A hidden tool is not shown to them. Every tool starts hidden. The description and the note that a tool only reads are the server's own claims.</p>
+    {{- end}}
   </div>
 </section>
 {{end}}
