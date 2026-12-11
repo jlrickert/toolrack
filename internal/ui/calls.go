@@ -42,6 +42,9 @@ type callRow struct {
 	// Credential says what the agent presented: an access token or a
 	// machine's CLI sign-in, by name. Empty once that is gone.
 	Credential string
+	// Rack is the rack the call came through, and RackURL its page. Both
+	// are empty once the rack has been removed.
+	Rack, RackURL string
 	// Outcome is how the call ended, in words, and OutcomeClass its state.
 	Outcome, OutcomeClass string
 	Duration              string
@@ -54,6 +57,9 @@ func callRowOf(namespace string, c core.CallRecord) callRow {
 	}
 	if c.Connection != "" {
 		row.ConnectionURL = connectionURL(namespace, c.Connection)
+	}
+	if c.Rack != "" {
+		row.Rack, row.RackURL = c.Rack, rackURL(namespace, c.Rack)
 	}
 	switch c.CredentialKind {
 	case core.CredentialToken:

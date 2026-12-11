@@ -309,6 +309,12 @@ type connectionData struct {
 	Auth selectField
 	// Return is the address of this page of the list, for the forms on it.
 	Return string
+	// Rack is the rack the modes on the page are for, and RackURL its page.
+	// Here is the connection's page for that rack.
+	Rack, RackURL, Here string
+	// Racks is the select that chooses another rack. It has no options
+	// when the namespace has one rack: there is nothing to choose.
+	Racks selectField
 }
 
 // toolsPart is the id of the list of tools, which a filter or a pager
@@ -329,11 +335,13 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 			state = s
 		}
 	}
+	// The rack the modes are for. Empty is the default.
+	asked := q.Get("rack")
 	// One call per page tried: the connection comes with its tools.
 	var view core.ConnectionView
 	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
 		var err error
-		view, err = h.core.Connection(ctx, actor(r), namespace, core.ByName(name), "", core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+		view, err = h.core.Connection(ctx, actor(r), namespace, core.ByName(name), asked, core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
 		return view.Tools, view.Total, err
 	})
 	if !h.answer(w, r, "reading a connection failed", err) {
@@ -343,10 +351,19 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 
 	row := connectionRowOf(namespace, view.Connection)
 	filter := url.Values{"q": {query}, "state": {state}}
+	rack := view.Rack.Name
+	here := connectionInRackURL(namespace, c.Name, rack)
+	var keep []kept
+	if rack != core.DefaultRack {
+		// Every address on the page keeps the rack it is for.
+		filter.Set("rack", rack)
+		keep = []kept{{Name: "rack", Value: rack}}
+	}
 	data := connectionData{
-		C: row,
+		C: row, Rack: rack, RackURL: rackURL(namespace, rack), Here: here,
 		Filter: filterForm{
-			Action: row.URL, Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
+			Action: row.URL, Clear: here, Keep: keep,
+			Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
 			Select: selectField{Name: "state", Label: "Show", Options: options(state,
 				"", "All", core.StateDirect, "Direct", core.StateHidden, "Hidden",
 				core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
@@ -357,6 +374,12 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 		Return:   pageURL(row.URL, filter, page),
 	}
 	data.Pager.Target = toolsPart
+	if len(view.Racks) > 1 {
+		data.Racks = selectField{ID: "f-rack-choice", Name: "rack", Label: "Modes for the rack"}
+		for _, r := range view.Racks {
+			data.Racks.Options = append(data.Racks.Options, option{Value: r.Name, Label: r.Name, Selected: r.Name == rack})
+		}
+	}
 	for _, t := range tools {
 		data.Tools = append(data.Tools, toolRowOf(t))
 	}
@@ -460,14 +483,17 @@ func (h *handler) postConnectionModes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	done, err := h.core.ChangeTools(r.Context(), actor(r), namespace, core.ByName(name), core.ToolChanges{Modes: modeChanges(r.PostForm)})
+	// The modes are one rack's: the one the page they were read on was for.
+	rack := r.PostForm.Get("rack")
+	done, err := h.core.ChangeTools(r.Context(), actor(r), namespace, core.ByName(name), core.ToolChanges{Rack: rack, Modes: modeChanges(r.PostForm)})
+	here := connectionURL(namespace, name)
 	c := change{
 		what:  "tool modes saved",
-		attrs: []any{"namespace", namespace, "connection", name, "changed", done.Changed, "stale", done.Stale},
+		attrs: []any{"namespace", namespace, "connection", name, "rack", rack, "changed", done.Changed, "stale", done.Stale},
 		again: func(problem string) { h.renderConnection(w, r, namespace, name, problem) },
-		to:    connectionURL(namespace, name), notice: noticeModesSaved,
+		to:    connectionInRackURL(namespace, name, rack), notice: noticeModesSaved,
 	}
-	if next := r.PostForm.Get("return"); strings.HasPrefix(next, c.to+"?") {
+	if next := r.PostForm.Get("return"); strings.HasPrefix(next, here+"?") {
 		c.to = core.SafeNext(next)
 	}
 	if done.Stale > 0 {

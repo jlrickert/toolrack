@@ -85,7 +85,7 @@ var workflows = []workflow{
 			return err
 		},
 		// REST has no request for it alone: seeing a namespace opens it.
-		page: &request{method: "GET", path: "/@{me}/racks"},
+		page: &request{method: "GET", path: "/@{me}/drafts"},
 	},
 	{
 		name: "see a connection", kind: read, method: "Connection",
@@ -126,6 +126,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks"},
+		page: &request{method: "GET", path: "/@{me}/racks"},
 	},
 	{
 		name: "see a rack", kind: read, method: "Rack",
@@ -134,6 +135,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent"},
+		page: &request{method: "GET", path: "/@{me}/racks/absent"},
 	},
 	{
 		name: "make a rack", kind: manage, method: "AddRack",
@@ -142,6 +144,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/racks", json: `{}`},
+		page: &request{method: "POST", path: "/@{me}/racks", form: none},
 	},
 	{
 		name: "remove a rack", kind: manage, method: "RemoveRack",
@@ -149,6 +152,7 @@ var workflows = []workflow{
 			return c.RemoveRack(ctx, a, core.Own, "absent")
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/racks/absent"},
+		page: &request{method: "POST", path: "/@{me}/racks/absent/remove", form: none},
 	},
 	{
 		name: "add a connection", kind: manage, method: "AddConnection",

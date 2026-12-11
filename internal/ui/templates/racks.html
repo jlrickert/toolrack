@@ -1,0 +1,42 @@
+{{define "content"}}
+<header class="page-head">
+  <h1>Racks</h1>
+  <a class="button" href="#new-rack">New rack</a>
+</header>
+{{- template "flashes" .}}
+<section class="unit">
+  <div class="unit-label"><h2>Yours</h2><span class="count">{{len .Data.Racks}}</span></div>
+  <div class="unit-body">
+    <div class="scroll" role="region" aria-label="Racks" tabindex="0">
+      <table class="data collapse">
+        <thead>
+          <tr><th scope="col">Rack</th><th scope="col">Address</th><th scope="col" class="num">Tools offered</th><th scope="col" class="num">Access tokens</th></tr>
+        </thead>
+        <tbody>
+          {{- range .Data.Racks}}
+          <tr>
+            <th scope="row" data-label="Rack"><a href="{{.URL}}"><code>{{.Name}}</code></a></th>
+            <td data-label="Address"><code>{{.Address}}</code></td>
+            <td data-label="Tools offered" class="num">{{.Tools}}</td>
+            <td data-label="Access tokens" class="num">{{.Tokens}}</td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">A rack is a named set of your tools. An agent is given one rack and sees the tools that are direct in it: a tool that is not in its rack does not exist for it. Every agent gets <code>default</code> unless you give it another.</p>
+  </div>
+</section>
+
+<section class="unit" id="new-rack">
+  <div class="unit-label"><h2>New rack</h2></div>
+  <div class="unit-body">
+    <form method="post" action="{{.Data.URL}}" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{- template "field" (dict "Name" "name" "Label" "Name" "Value" .Data.Name "Autocomplete" "off" "Capitalize" "none" "MaxLength" 32 "Required" true "Hint" "Lower-case letters, digits, and hyphens, such as review. It cannot be changed later.")}}
+      <button type="submit" class="button">Make rack</button>
+    </form>
+    <p class="hint">A new rack offers nothing. You choose its tools on each connection's page.</p>
+  </div>
+</section>
+{{end}}

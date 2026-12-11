@@ -276,6 +276,16 @@ type filterForm struct {
 	// Target is the id of the list. htmx replaces it alone, with the
 	// page's part of that name.
 	Target string
+	// Keep are values the form sends as they are, so that narrowing the
+	// list keeps what else the address chose. Clear is where "Clear" goes
+	// when that is not Action.
+	Keep  []kept
+	Clear string
+}
+
+// kept is a value a form sends on unchanged.
+type kept struct {
+	Name, Value string
 }
 
 // funcs are the functions templates may call.
@@ -412,6 +422,8 @@ var (
 	noticeRefreshed         = newNotice("refreshed", "The tools were listed again.")
 	noticeCredentialSaved   = newNotice("credential-saved", "The credential was replaced.")
 	noticeModesSaved        = newNotice("modes-saved", "The modes were saved.")
+	noticeRackAdded         = newNotice("rack-added", "The rack was made. It offers nothing until you choose its tools.")
+	noticeRackRemoved       = newNotice("rack-removed", "The rack was removed, and the access tokens made for it were revoked.")
 	noticeToolAccepted      = newNotice("tool-accepted", "The tool's new definition was accepted. Agents can call it again.")
 	noticeModesStale        = newWarning("modes-stale", "Some tools changed while you were looking and were left as they were. Read them again.")
 )

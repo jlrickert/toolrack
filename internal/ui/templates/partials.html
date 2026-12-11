@@ -58,12 +58,13 @@
 {{end}}
 
 {{/* tokens: Rows (token rows, each with the address its revocation is
-     posted to) and CSRF. */}}
+     posted to) and CSRF. Racks shows the rack each was made for: it is set
+     for the tokens' owner and for nobody else. */}}
 {{define "tokens"}}
 <div class="scroll" role="region" aria-label="Access tokens" tabindex="0">
   <table class="data collapse">
     <thead>
-      <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Access</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+      <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Access</th>{{if .Racks}}<th scope="col">Rack</th>{{end}}<th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
       {{- range .Rows}}
@@ -71,6 +72,9 @@
         <th scope="row" data-label="Name">{{.Name}}</th>
         <td data-label="Token"><code>{{.Prefix}}…</code></td>
         <td data-label="Access">{{.Access}}</td>
+        {{- if $.Racks}}
+        <td data-label="Rack"><code>{{.Rack}}</code></td>
+        {{- end}}
         <td data-label="Created">{{.Created}}</td>
         <td data-label="Last used">{{.LastUsed}}</td>
         <td data-label="Expires">{{.Expires}}</td>

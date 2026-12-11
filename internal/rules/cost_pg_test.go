@@ -127,8 +127,8 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 		// The rack, and the connections with what each offers in it.
 		{"see a rack", 2, func() error { _, err := b.core.Rack(ctx, b.person.actor, core.Own, "spare"); return err }},
 		{"list the calls", 1, func() error { _, err := b.core.Calls(ctx, b.person.actor, core.Own, core.CallFilter{}); return err }},
-		// Sessions, tokens and CLI sign-ins.
-		{"see their own account", 3, func() error { _, err := b.core.Account(ctx, b.person.actor); return err }},
+		// Sessions, tokens, CLI sign-ins, and the racks a token can be for.
+		{"see their own account", 4, func() error { _, err := b.core.Account(ctx, b.person.actor); return err }},
 
 		// Find the connection, lock the tool, set its mode. Each time it is
 		// asked the mode is turned the other way, so there is one to set.
@@ -199,9 +199,11 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 		{"/@pat/connections", 2},
 		{"/@pat/connections/test", 7},
 		{"/@pat/calls", 2},
+		{"/@pat/racks", 2},
+		{"/@pat/racks/spare", 3},
 		// A planned page reads nothing: opening the namespace is no statement.
-		{"/@pat/racks", 1},
-		{"/account", 4},
+		{"/@pat/drafts", 1},
+		{"/account", 5},
 	}
 	for _, p := range pages {
 		for _, htmx := range []bool{false, true} {

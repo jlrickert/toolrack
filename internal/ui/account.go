@@ -55,6 +55,8 @@ type tokenRow struct {
 	Name, Prefix, Created, LastUsed, Expires string
 	// Access says what the token may do.
 	Access string
+	// Rack is the rack the token was made for, as its address.
+	Rack string
 	// RevokeURL is where the form that revokes it posts.
 	RevokeURL string
 }
@@ -74,8 +76,12 @@ func tokenRows(tokens []core.Token, base string) []tokenRow {
 		if t.Manage {
 			access = "may manage"
 		}
+		var rack string
+		if t.Rack != "" {
+			rack = rackAddress(t.RackNamespace, t.Rack)
+		}
 		rows = append(rows, tokenRow{
-			ID: t.ID, Name: t.Name, Prefix: t.Prefix, Access: access,
+			ID: t.ID, Name: t.Name, Prefix: t.Prefix, Access: access, Rack: rack,
 			Created:   t.CreatedAt.UTC().Format(timeLayout),
 			LastUsed:  when(t.LastUsed),
 			Expires:   when(t.ExpiresAt),
@@ -139,6 +145,9 @@ type accountData struct {
 	CLI      []cliRow
 	Tokens   []tokenRow
 	Lifetime selectField
+	// Rack is the select of the rack a new token is for. It has no options
+	// on a server without a gateway.
+	Rack selectField
 	// NewToken is a token made by this request, shown this once.
 	NewToken string
 	// HasTools is true when the server has a gateway, and AgentsURL is then
@@ -171,6 +180,12 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		HasTools:      h.hasTools(),
 		AgentsURL:     namespaceURL(actor(r).Person.Username) + "#agents",
 	}
+	if len(account.Racks) > 0 {
+		data.Rack = selectField{Name: "rack", Label: "For the rack"}
+		for _, rack := range account.Racks {
+			data.Rack.Options = append(data.Rack.Options, option{Value: rack.Name, Label: rack.Name, Selected: rack.Name == core.DefaultRack})
+		}
+	}
 	for _, p := range h.accountExt {
 		data.More = append(data.More, navItem{Title: p.Title, URL: p.URL(), Planned: p.Planned})
 	}
@@ -200,6 +215,7 @@ func (h *handler) postToken(w http.ResponseWriter, r *http.Request) {
 	}
 	plain, _, err := h.core.CreateToken(r.Context(), actor(r), core.NewToken{
 		Name: r.PostFormValue("name"), Lifetime: lifetime, Manage: r.PostFormValue("manage") != "",
+		Rack: r.PostFormValue("rack"),
 	})
 	if text := core.UserText(err); text != "" {
 		h.renderAccount(w, r, "", text)

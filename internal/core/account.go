@@ -137,6 +137,10 @@ type AccountView struct {
 	Sessions []SessionInfo
 	SignIns  []CLISignIn
 	Tokens   []Token
+	// Racks are the racks of the person's own namespace, the default
+	// first: what a new token can be made for. Empty on a server without
+	// a gateway.
+	Racks []Rack
 }
 
 // Account returns the actor's own account.
@@ -158,6 +162,11 @@ func (s *Service) accountOf(ctx context.Context, p Person, current *Session) (Ac
 	}
 	if v.SignIns, err = s.accounts.CLISessions(ctx, p.ID); err != nil {
 		return AccountView{}, err
+	}
+	if s.gateway != nil {
+		if v.Racks, err = s.gateway.Racks(ctx, p.NamespaceID); err != nil {
+			return AccountView{}, err
+		}
 	}
 	return v, nil
 }

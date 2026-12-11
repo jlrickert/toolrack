@@ -111,5 +111,5 @@ func TestAPlannedPageSaysSoAndShowsNothingMadeUp(t *testing.T) {
 			require.NotContains(t, body, made, path)
 		}
 	}
-	require.Equal(t, 2, planned, "racks and drafts")
+	require.Equal(t, 1, planned, "drafts")
 }
