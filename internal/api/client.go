@@ -498,6 +498,36 @@ func (c *Client) RemoveRack(ctx context.Context, namespace, rack string) error {
 	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "racks", rack), nil, nil)
 }
 
+// Drafts lists a namespace's drafts.
+func (c *Client) Drafts(ctx context.Context, namespace string, f DraftFilter) (Drafts, error) {
+	var out Drafts
+	q := url.Values{"state": {f.State}, "q": {f.Query}, "limit": {strconv.Itoa(f.Limit)}, "offset": {strconv.Itoa(f.Offset)}}
+	return out, c.rest(ctx, http.MethodGet, withQuery(namespacePath(namespace, "drafts"), q), nil, &out)
+}
+
+// Draft returns one draft with its steps.
+func (c *Client) Draft(ctx context.Context, namespace string, id int64) (DraftDetail, error) {
+	var out DraftDetail
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "drafts", strconv.FormatInt(id, 10)), nil, &out)
+}
+
+// ApplyDraft starts running the steps of a draft that was read at version.
+// steps names the ones to run, by id. Read the draft again to see how far
+// they got.
+func (c *Client) ApplyDraft(ctx context.Context, namespace string, id int64, version int, steps []int64) error {
+	return c.rest(ctx, http.MethodPost, namespacePath(namespace, "drafts", strconv.FormatInt(id, 10), "apply"), ApplyDraft{Version: version, Steps: steps}, nil)
+}
+
+// NoteDraft sends an open draft back to its agent with a note.
+func (c *Client) NoteDraft(ctx context.Context, namespace string, id int64, note string) error {
+	return c.rest(ctx, http.MethodPost, namespacePath(namespace, "drafts", strconv.FormatInt(id, 10), "note"), DraftNote{Note: note}, nil)
+}
+
+// DiscardDraft throws an open draft away.
+func (c *Client) DiscardDraft(ctx context.Context, namespace string, id int64) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "drafts", strconv.FormatInt(id, 10)), nil, nil)
+}
+
 // IncludeConnection puts a connection in a rack with a starting mode, or
 // sets that mode again for one the rack already has.
 func (c *Client) IncludeConnection(ctx context.Context, namespace, rack, connection, mode string) error {

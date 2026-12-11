@@ -1,0 +1,100 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    {{- template "crumbs" .}}
+    <h1>{{.Data.Title}}</h1>
+  </div>
+</header>
+{{- template "flashes" .}}
+{{template "part-draft" .}}
+{{end}}
+
+{{/* part-draft: the draft alone. While it is being applied it asks for
+     itself again. Its title, summary, arguments and results are an agent's
+     or a server's own text. */}}
+{{define "part-draft"}}
+<div id="draft"{{if .Data.Refresh}} hx-get="{{.Data.URL}}" hx-trigger="every {{.Data.Refresh}}s" hx-target="this" hx-swap="outerHTML"{{end}}>
+<section class="unit">
+  <div class="unit-label"><h2>Draft</h2></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>State</dt><dd><span class="state{{if .Data.StateClass}} {{.Data.StateClass}}{{end}}">{{.Data.State}}</span></dd>
+      <dt>Rack</dt><dd><a href="{{.Data.RackURL}}"><code>{{.Data.Rack}}</code></a></dd>
+      <dt>Written for</dt><dd>{{.Data.By}}</dd>
+      <dt>Written</dt><dd>{{.Data.Made}}</dd>
+      <dt>Changed</dt><dd>{{.Data.Changed}}</dd>
+      {{- if .Data.Summary}}
+      <dt>The agent says</dt><dd>{{.Data.Summary}}</dd>
+      {{- end}}
+      {{- if and .Data.Note (not .Data.Open)}}
+      <dt>Your note</dt><dd>{{.Data.Note}}</dd>
+      {{- end}}
+    </dl>
+    <p class="hint">The title and what the agent says are the agent's own words. Read the steps: they are what runs.</p>
+    {{- if .Data.Refresh}}
+    <p class="hint">The steps are running. This part of the page checks again every {{.Data.Refresh}} seconds.</p>
+    {{- end}}
+  </div>
+</section>
+
+<section class="unit draft" id="steps">
+  <div class="unit-label"><h2>Steps</h2><span class="count">{{len .Data.Steps}}</span></div>
+  <div class="unit-body">
+    {{- if .Data.Steps}}
+    <ol class="steps">
+      {{- range .Data.Steps}}
+      <li class="step{{if .Mode}} {{.Mode}}{{end}}">
+        <div>
+          <h3><code>{{.Tool}}</code>{{if .Mode}} <span class="mode {{.Mode}}">{{.Mode}}</span>{{end}} <span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></h3>
+          <pre class="code">{{.Arguments}}</pre>
+          {{- if .Problem}}
+          <p class="error">{{.Problem}} It will not run.</p>
+          {{- end}}
+          {{- if .Detail}}
+          <p class="hint">{{.Detail}}</p>
+          {{- end}}
+          {{- if .Result}}
+          <p class="hint">Its server answered:</p>
+          <pre class="code">{{.Result}}</pre>
+          {{- end}}
+          {{- if .Tick}}
+          <div class="field check">
+            <input type="checkbox" id="step-{{.ID}}" name="{{$.Data.StepField}}" value="{{.ID}}" form="{{$.Data.ApplyForm}}" checked>
+            <label for="step-{{.ID}}">Run this step<span class="visually-hidden">, {{.Tool}}</span></label>
+          </div>
+          {{- end}}
+        </div>
+      </li>
+      {{- end}}
+    </ol>
+    {{- else}}
+    <p class="empty">This draft has no steps{{if .Data.Open}} yet. The agent adds them{{end}}.</p>
+    {{- end}}
+    <p class="hint">Steps run in this order, as you, against the real services. Each is checked again just before it runs, and a step that does not succeed stops the ones after it. The arguments and the answers are kept with the draft.</p>
+  </div>
+</section>
+
+{{- if .Data.Open}}
+<section class="unit" id="send-back">
+  <div class="unit-label"><h2>Send back</h2></div>
+  <div class="unit-body">
+    <form method="post" action="{{.Data.URL}}/note" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{- template "field" .Data.NoteField}}
+      <button type="submit" class="button quiet">Send back with this note</button>
+    </form>
+  </div>
+</section>
+
+<div class="decide">
+  <p>{{.Data.Choosable}} of {{len .Data.Steps}} steps can run{{if .Data.Blocked}}, {{.Data.Blocked}} cannot{{end}}.</p>
+  <div class="actions">
+    {{- template "confirm" (dict "ID" "discard" "Class" "button quiet danger" "Open" "Discard" "Title" "Discard this draft?" "Text" "Nothing in it runs, and the agent cannot change it any more. This cannot be undone." "Action" (print .Data.URL "/discard") "CSRF" .CSRF "Submit" "Discard draft" "Danger" true)}}
+    {{- if .Data.Choosable}}
+    {{- template "confirm" (dict "ID" "apply" "Class" "button" "Open" "Apply" "Title" "Apply this draft?" "Text" "The steps you left ticked run now, in order, as you, against the real services. A step that does not succeed stops the ones after it. What has run cannot be undone here." "Action" (print .Data.URL "/apply") "CSRF" .CSRF "Submit" "Apply draft" "Name" "version" "Value" .Data.Version "FormID" .Data.ApplyForm)}}
+    {{- end}}
+  </div>
+</div>
+{{- end}}
+</div>
+{{end}}

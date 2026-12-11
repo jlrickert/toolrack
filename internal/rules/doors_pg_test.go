@@ -84,8 +84,50 @@ var workflows = []workflow{
 			_, err := c.Open(ctx, a, core.Own)
 			return err
 		},
-		// REST has no request for it alone: seeing a namespace opens it.
+		// Neither REST nor a page of a person's own namespace asks for it
+		// alone: seeing a namespace opens it.
+	},
+	{
+		name: "list the drafts", kind: read, method: "Drafts",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Drafts(ctx, a, core.Own, core.DraftFilter{})
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/drafts"},
 		page: &request{method: "GET", path: "/@{me}/drafts"},
+	},
+	{
+		name: "see a draft", kind: read, method: "Draft",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Draft(ctx, a, core.Own, 1)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/drafts/1"},
+		page: &request{method: "GET", path: "/@{me}/drafts/1"},
+	},
+	{
+		name: "apply a draft", kind: manage, method: "ApplyDraft",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.ApplyDraft(ctx, a, core.Own, 1, 1, nil)
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/drafts/1/apply", json: `{"version":1}`},
+		page: &request{method: "POST", path: "/@{me}/drafts/1/apply", form: form("version", "1")},
+	},
+	{
+		name: "send a draft back with a note", kind: manage, method: "NoteDraft",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.NoteDraft(ctx, a, core.Own, 1, "absent")
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/drafts/1/note", json: `{"note":"absent"}`},
+		page: &request{method: "POST", path: "/@{me}/drafts/1/note", form: form("note", "absent")},
+	},
+	{
+		name: "discard a draft", kind: manage, method: "DiscardDraft",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.DiscardDraft(ctx, a, core.Own, 1)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/drafts/1"},
+		page: &request{method: "POST", path: "/@{me}/drafts/1/discard", form: none},
 	},
 	{
 		name: "see a connection", kind: read, method: "Connection",

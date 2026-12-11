@@ -48,6 +48,9 @@ type callRow struct {
 	// Outcome is how the call ended, in words, and OutcomeClass its state.
 	Outcome, OutcomeClass string
 	Duration              string
+	// DraftURL is the page of the draft the call was a step of, when a
+	// person applying a draft made it.
+	DraftURL string
 }
 
 func callRowOf(namespace string, c core.CallRecord) callRow {
@@ -67,11 +70,16 @@ func callRowOf(namespace string, c core.CallRecord) callRow {
 	case core.CredentialCLI:
 		row.Credential = "the CLI on " + c.Credential
 	}
+	if c.DraftID != 0 {
+		row.DraftURL = draftURL(namespace, c.DraftID)
+	}
 	switch c.Outcome {
 	case core.OutcomeToolError:
 		row.Outcome, row.OutcomeClass = "the tool said it failed", "warn"
 	case core.OutcomeFailed:
 		row.Outcome, row.OutcomeClass = "did not reach the tool", "err"
+	case core.OutcomeDrafted:
+		row.Outcome, row.OutcomeClass = "not run: the tool is draft", ""
 	}
 	return row
 }
@@ -95,7 +103,7 @@ type callsData struct {
 	Target string
 }
 
-var callOutcomes = []string{core.OutcomeOK, core.OutcomeToolError, core.OutcomeFailed}
+var callOutcomes = []string{core.OutcomeOK, core.OutcomeToolError, core.OutcomeFailed, core.OutcomeDrafted}
 
 // serveCalls shows a page of a namespace's calls, newest first. A page is
 // found by where the one before ended, not by its number, so the last page
@@ -124,7 +132,7 @@ func (h *handler) serveCalls(w http.ResponseWriter, r *http.Request) {
 		Filter: filterForm{
 			Action: here, Label: "Tool", Query: query, Filtered: query != "" || outcome != "", Target: callsPart,
 			Select: selectField{Name: "outcome", Label: "Ended", Options: options(outcome,
-				"", "Any way", core.OutcomeOK, "Ok", core.OutcomeToolError, "The tool said it failed", core.OutcomeFailed, "Did not reach the tool")},
+				"", "Any way", core.OutcomeOK, "Ok", core.OutcomeToolError, "The tool said it failed", core.OutcomeFailed, "Did not reach the tool", core.OutcomeDrafted, "Not run: the tool is draft")},
 		},
 	}
 	for _, c := range v.Calls {

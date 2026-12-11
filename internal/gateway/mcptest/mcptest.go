@@ -28,6 +28,7 @@ type Server struct {
 	headers http.Header
 	calls   []Call
 	hang    chan struct{}
+	cut     func()
 }
 
 // Call is one tool call the server received.
@@ -107,8 +108,13 @@ func New(t testing.TB) *Server {
 		ts.Close()
 	})
 	s.URL = ts.URL
+	s.cut = ts.CloseClientConnections
 	return s
 }
+
+// Cut drops every connection to a server New started, as a server that
+// went away would, whatever it was in the middle of.
+func (s *Server) Cut() { s.cut() }
 
 // ServeStdio serves MCP on the program's standard input and output until
 // ctx ends or the input does. It is how a relay reaches a server it starts.

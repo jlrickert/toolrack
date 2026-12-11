@@ -41,14 +41,15 @@ type Tool struct {
 	// Mode is the mode a call to the tool meets in the rack it was read
 	// for. Own is the tool's own setting there, or ModeInherit when it has
 	// none and follows its connection's starting mode. Late says the
-	// server added the tool after that starting mode was set, so it is
-	// capped until a person looks.
+	// server added the tool after that starting mode was set, so it is off
+	// until a person looks.
 	Mode, Own string
 	Late      bool
 	// MissingAt is when the server stopped offering the tool, or nil.
 	MissingAt *time.Time
-	// FullName is the name an agent sees.
-	FullName string
+	// Connection is the name of the tool's connection, and FullName the
+	// name an agent sees: the two joined.
+	Connection, FullName string
 	// Connector is the connector of a hosted connection's tool, and
 	// Feature the part of it the tool was listed under, or empty.
 	Connector, Feature string
@@ -78,9 +79,10 @@ func (t Tool) Unusable() string {
 }
 
 // Offered reports whether an agent served the rack the tool was read for
-// sees it.
+// sees it: the tool is direct or draft there, and is the definition its
+// owner accepted.
 func (t Tool) Offered() bool {
-	return t.Mode == ModeDirect && !t.Changed() && !t.Missing() && t.Unusable() == ""
+	return (t.Mode == ModeDirect || t.Mode == ModeDraft) && !t.Changed() && !t.Missing() && t.Unusable() == ""
 }
 
 // The rules above as conditions on toolrack.tools aliased t, joined to
@@ -95,11 +97,13 @@ var (
 	sqlMode = modeSQL("rt", "rc")
 	// sqlLate holds for a tool its server added after its connection's
 	// starting mode was set, and that has no setting of its own.
-	sqlLate    = `(rc.rack_id IS NOT NULL AND rt.mode IS NULL AND t.first_seen_at > rc.set_at)`
-	sqlOffered = sqlMode + ` = '` + ModeDirect + `' AND t.hash = t.accepted_hash AND ` + sqlPresent + `
+	sqlLate = `(rc.rack_id IS NOT NULL AND rt.mode IS NULL AND t.first_seen_at > rc.set_at)`
+	// sqlUsable holds for a tool an agent can be given, whatever its mode.
+	sqlUsable = `t.hash = t.accepted_hash AND ` + sqlPresent + `
 		AND (c.name || '` + separator + `' || t.name) ~ '` + agentName + `'
 		AND length(c.name || '` + separator + `' || t.name) <= 128
 		AND jsonb_typeof(t.input_schema) = 'object' AND t.input_schema->>'type' = 'object'`
+	sqlOffered = sqlMode + ` IN ('` + ModeDirect + `', '` + ModeDraft + `') AND ` + sqlUsable
 )
 
 // modeSQL is the mode a call to a tool, aliased t, meets in a rack, given
@@ -107,13 +111,12 @@ var (
 // connection aliased rc, either of which may be absent. In order: nothing
 // when the connection is not in the rack; the tool's own setting; the
 // connection's starting mode, for a tool that was there when it was set;
-// and that mode capped for a tool the server added later.
+// and off for a tool the server added later, which nobody has looked at.
 func modeSQL(rt, rc string) string {
 	return `(CASE WHEN ` + rc + `.rack_id IS NULL THEN '` + ModeOff + `'
 		WHEN ` + rt + `.mode IS NOT NULL THEN ` + rt + `.mode
 		WHEN t.first_seen_at <= ` + rc + `.set_at THEN ` + rc + `.mode
-		WHEN ` + rc + `.mode = '` + ModeDirect + `' THEN '` + capMode + `'
-		ELSE ` + rc + `.mode END)`
+		ELSE '` + ModeOff + `' END)`
 }
 
 // objectSchema reports whether schema is a JSON object whose type is
@@ -516,13 +519,12 @@ func ownRow(rack string) string {
 
 func scanTool(row pgx.CollectableRow) (Tool, error) {
 	var t Tool
-	var connection string
 	var schema, accepted []byte
 	err := row.Scan(&t.ID, &t.ConnectionID, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
 		&t.Hash, &t.AcceptedHash, &t.AcceptedTitle, &t.AcceptedDescription, &accepted,
-		&t.Mode, &t.Own, &t.Late, &t.MissingAt, &connection, &t.Connector, &t.Feature)
+		&t.Mode, &t.Own, &t.Late, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature)
 	t.Schema, t.AcceptedSchema = schema, accepted
-	t.FullName = connection + separator + t.Name
+	t.FullName = t.Connection + separator + t.Name
 	return t, err
 }
 
@@ -545,6 +547,7 @@ func (s *Service) oneTool(ctx context.Context, sql string, args ...any) (Tool, e
 // The states a list of tools can be narrowed to.
 const (
 	StateDirect  = "direct"
+	StateDraft   = "draft"
 	StateOff     = "off"
 	StateLate    = "late"
 	StateChanged = "changed"
@@ -554,6 +557,7 @@ const (
 // stateSQL is each state as a condition on a tool.
 var stateSQL = map[string]string{
 	StateDirect:  sqlMode + ` = '` + ModeDirect + `' AND ` + sqlPresent,
+	StateDraft:   sqlMode + ` = '` + ModeDraft + `' AND ` + sqlPresent,
 	StateOff:     sqlMode + ` = '` + ModeOff + `' AND ` + sqlPresent,
 	StateLate:    sqlLate + ` AND ` + sqlPresent,
 	StateChanged: sqlChanged,

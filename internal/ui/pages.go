@@ -52,11 +52,7 @@ func namespacePages() []page {
 		{Title: "Overview", mount: func(h *handler, r chi.Router) { r.Get(namespacePattern, h.serveOverview) }},
 		{Title: "Connections", Path: connectionsPath, tools: true, mount: (*handler).mountConnections},
 		{Title: "Racks", Path: racksPath, tools: true, mount: (*handler).mountRacks},
-		{
-			Title: "Drafts", Path: "/drafts",
-			Will: "A draft is a list of tool calls an agent recorded instead of running. You will read a draft here, see what each call would change, and apply it or throw it away.",
-			Now:  "Today a tool is either off or direct in a rack, and a direct call runs at once.",
-		},
+		{Title: "Drafts", Path: draftsPath, tools: true, mount: (*handler).mountDrafts},
 		{Title: "Calls", Path: callsPath, tools: true, mount: (*handler).mountCalls},
 	}
 }

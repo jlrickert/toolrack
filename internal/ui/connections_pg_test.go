@@ -115,7 +115,7 @@ func TestConnectionsPages(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	require.Equal(t, in+"?state=off&notice=modes-saved", resp.header.Get("Location"))
 	_, body = b.get(in)
-	require.Contains(t, body, "4, of which agents given this rack can call 2")
+	require.Contains(t, body, "4. Agents given this rack can call 2 <span")
 	_, body = b.get(in + "?state=direct")
 	require.Len(t, modeSelect.FindAllString(body, -1), 2)
 	_, body = b.get(in + "?state=off")

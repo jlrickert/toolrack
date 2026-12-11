@@ -15,6 +15,7 @@ const (
 	OutcomeOK        = outcomeOK
 	OutcomeToolError = outcomeToolError
 	OutcomeFailed    = outcomeFailed
+	OutcomeDrafted   = outcomeDrafted
 )
 
 // What made a call, as a record names it.
@@ -44,6 +45,9 @@ type CallRecord struct {
 	// Rack is the name of the rack the call came through, or empty once
 	// that rack has been removed.
 	Rack string
+	// DraftID is the draft the call was a step of, or zero for a call an
+	// agent made itself, and once that draft has been removed.
+	DraftID int64
 }
 
 // CallCursor is a place in a namespace's calls: the record a page ended
@@ -96,7 +100,7 @@ func (s *Service) Calls(ctx context.Context, nsID int64, f CallFilter) ([]CallRe
 		return "$" + strconv.Itoa(len(args))
 	}
 	switch f.Outcome {
-	case OutcomeOK, OutcomeToolError, OutcomeFailed:
+	case OutcomeOK, OutcomeToolError, OutcomeFailed, OutcomeDrafted:
 		where += ` AND k.outcome = ` + arg(f.Outcome)
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
@@ -108,7 +112,7 @@ func (s *Service) Calls(ctx context.Context, nsID int64, f CallFilter) ([]CallRe
 	rows, err := s.pool.Query(ctx, `SELECT k.id, k.called_at, k.tool, COALESCE(c.name, ''), u.username,
 			COALESCE(t.name, cs.name, ''),
 			CASE WHEN t.id IS NOT NULL THEN 'token' WHEN cs.id IS NOT NULL THEN 'cli' ELSE '' END,
-			k.outcome, k.duration_ms, COALESCE(r.name, '')
+			k.outcome, k.duration_ms, COALESCE(r.name, ''), COALESCE(k.draft_id, 0)
 		FROM toolrack.calls k
 		LEFT JOIN toolrack.racks r ON r.id = k.rack_id
 		JOIN toolrack.users u ON u.id = k.user_id
@@ -124,7 +128,7 @@ func (s *Service) Calls(ctx context.Context, nsID int64, f CallFilter) ([]CallRe
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (CallRecord, error) {
 		var r CallRecord
 		var ms int64
-		err := row.Scan(&r.ID, &r.At, &r.Tool, &r.Connection, &r.Username, &r.Credential, &r.CredentialKind, &r.Outcome, &ms, &r.Rack)
+		err := row.Scan(&r.ID, &r.At, &r.Tool, &r.Connection, &r.Username, &r.Credential, &r.CredentialKind, &r.Outcome, &ms, &r.Rack, &r.DraftID)
 		r.Duration = time.Duration(ms) * time.Millisecond
 		return r, err
 	})

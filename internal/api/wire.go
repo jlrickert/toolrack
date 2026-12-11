@@ -624,9 +624,103 @@ type Call struct {
 	// Rack names the rack the call came through. It is absent once that
 	// rack has been removed.
 	Rack string `json:"rack,omitempty"`
-	// Outcome is "ok", "tool_error" or "failed".
+	// Outcome is "ok", "tool_error" or "failed", or "drafted" for a call to
+	// a draft-only tool, which was not run.
 	Outcome    string `json:"outcome"`
 	DurationMS int64  `json:"duration_ms"`
+	// Draft is the id of the draft the call was a step of. It is absent
+	// for a call an agent made itself.
+	Draft int64 `json:"draft,omitempty"`
+}
+
+// Draft is a list of calls an agent wrote for a person to read and apply.
+type Draft struct {
+	ID int64 `json:"id"`
+	// Rack names the rack the draft was written in.
+	Rack string `json:"rack"`
+	// Title and Summary are the agent's own words.
+	Title   string `json:"title"`
+	Summary string `json:"summary,omitempty"`
+	// State is "open", "applying", "applied" or "discarded".
+	State string `json:"state"`
+	// Version counts the changes the agent made. Applying names the
+	// version that was read.
+	Version int `json:"version"`
+	// Note is what a person said when sending the draft back.
+	Note  string `json:"note,omitempty"`
+	Steps int    `json:"steps"`
+	// Username is who the agent that made it acts for, and Credential the
+	// access token or CLI sign-in it used, as for a call.
+	Username       string     `json:"username,omitempty"`
+	Credential     string     `json:"credential,omitempty"`
+	CredentialKind string     `json:"credential_kind,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	ClosedAt       *time.Time `json:"closed_at,omitempty"`
+}
+
+func draftOf(d core.Draft) Draft {
+	return Draft{
+		ID: d.ID, Rack: d.Rack, Title: d.Title, Summary: d.Summary, State: d.State, Version: d.Version, Note: d.Note, Steps: d.Steps,
+		Username: d.Username, Credential: d.Credential, CredentialKind: d.CredentialKind,
+		CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt, ClosedAt: d.ClosedAt,
+	}
+}
+
+// Drafts is a page of a namespace's drafts: those still to decide about
+// first, then the newest.
+type Drafts struct {
+	Drafts []Draft `json:"drafts"`
+	Total  int     `json:"total"`
+}
+
+// DraftFilter chooses which drafts to list.
+type DraftFilter struct {
+	// State is "open", "applying", "applied" or "discarded", or empty for
+	// all. Query matches part of a title.
+	State, Query  string
+	Limit, Offset int
+}
+
+// DraftStep is one call of a draft.
+type DraftStep struct {
+	ID       int64 `json:"id"`
+	Position int   `json:"position"`
+	// Tool is the tool's full name, as an agent sees it.
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+	// State is "pending", "skipped", "ok", "tool_error", "failed", or
+	// "unknown" for a step that was sent and may or may not have run.
+	State string `json:"state"`
+	// Mode is the tool's mode in the draft's rack now. Problem says why the
+	// step would not run if the draft were applied now.
+	Mode    string `json:"mode"`
+	Problem string `json:"problem,omitempty"`
+	// Detail says why a step did not run, or what is not known about it.
+	// Result is the server's answer, when the step ran and it was kept.
+	Detail string          `json:"detail,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
+	RanAt  *time.Time      `json:"ran_at,omitempty"`
+}
+
+// DraftDetail is one draft with its steps.
+type DraftDetail struct {
+	Draft Draft       `json:"draft"`
+	Steps []DraftStep `json:"steps"`
+}
+
+// ApplyDraft asks for a draft's steps to run.
+type ApplyDraft struct {
+	// Version is the version of the draft that was read. A draft its agent
+	// changed since is not applied.
+	Version int `json:"version"`
+	// Steps are the ids of the steps to run. The others are skipped.
+	Steps []int64 `json:"steps"`
+}
+
+// DraftNote sends a draft back to its agent.
+type DraftNote struct {
+	Note string `json:"note"`
 }
 
 // Calls is a page of calls, newest first.
@@ -654,7 +748,7 @@ func callsOf(v core.CallsView) Calls {
 		out.Calls = append(out.Calls, Call{
 			ID: c.ID, At: c.At, Tool: c.Tool, Connection: c.Connection, Username: c.Username,
 			Credential: c.Credential, CredentialKind: c.CredentialKind, Rack: c.Rack,
-			Outcome: c.Outcome, DurationMS: c.Duration.Milliseconds(),
+			Outcome: c.Outcome, DurationMS: c.Duration.Milliseconds(), Draft: c.DraftID,
 		})
 	}
 	return out

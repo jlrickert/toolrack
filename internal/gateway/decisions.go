@@ -30,7 +30,7 @@ type ModeChange struct {
 
 // settable reports whether mode is a setting a tool can be given.
 func settable(mode string) bool {
-	return mode == ModeOff || mode == ModeDirect || mode == ModeInherit
+	return mode == ModeOff || mode == ModeDirect || mode == ModeDraft || mode == ModeInherit
 }
 
 // The statements that give a tool a setting of its own in a rack, and take

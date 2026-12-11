@@ -65,8 +65,11 @@ func TestMCPBridgesAnAgentToTheServer(t *testing.T) {
 
 	list, err := session.ListTools(ctx, nil)
 	require.NoError(t, err)
-	require.Len(t, list.Tools, 1)
+	// The one tool that is on, and toolrack's own after it.
 	require.Equal(t, "test__echo", list.Tools[0].Name)
+	for _, tool := range list.Tools[1:] {
+		require.True(t, gateway.IsBuiltin(tool.Name), tool.Name)
+	}
 
 	out, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "test__echo", Arguments: map[string]any{"text": "over stdio"}})
 	require.NoError(t, err)

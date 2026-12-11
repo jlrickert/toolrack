@@ -161,7 +161,7 @@ func (s *Service) ConnectionsInRack(ctx context.Context, nsID, rackID int64) ([]
 
 // startable reports whether mode can be a connection's starting mode in a
 // rack.
-func startable(mode string) bool { return mode == ModeOff || mode == ModeDirect }
+func startable(mode string) bool { return mode == ModeOff || mode == ModeDirect || mode == ModeDraft }
 
 // IncludeConnection puts one of a namespace's connections in a rack, with
 // the mode every tool of it has there until the tool is given its own. For

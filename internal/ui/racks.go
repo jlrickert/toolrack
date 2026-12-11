@@ -114,14 +114,18 @@ func (h *handler) postRack(w http.ResponseWriter, r *http.Request) {
 }
 
 // modeLabels are the words for a mode on a page.
-var modeLabels = map[string]string{core.ModeOff: "off", core.ModeDirect: "direct"}
+var modeLabels = map[string]string{core.ModeOff: "off", core.ModeDirect: "direct", core.ModeDraft: "draft"}
+
+// modeChoices are the modes a tool or a connection can be given, as the
+// pairs options takes.
+var modeChoices = []string{core.ModeOff, "off", core.ModeDirect, "direct", core.ModeDraft, "draft"}
 
 // startField is the select of a connection's starting mode in a rack.
 func startField(id, selected string) selectField {
 	return selectField{
 		ID: id, Name: "mode", Label: "Starting mode",
 		Hint:    "The mode every tool of the connection has in this rack until you set the tool itself.",
-		Options: options(selected, core.ModeOff, "off", core.ModeDirect, "direct"),
+		Options: options(selected, modeChoices...),
 	}
 }
 
@@ -130,10 +134,10 @@ type rackConnection struct {
 	Name, URL string
 	// Start is the connection's starting mode in the rack.
 	Start string
-	// Direct is how many of its tools an agent served the rack sees, of
-	// Tools the server has. Late is how many the server added since the
-	// starting mode was set.
-	Direct, Tools, Late int
+	// Direct and Draft are how many of its tools an agent served the rack
+	// sees in each mode, of Tools the server has. Late is how many the
+	// server added since the starting mode was set.
+	Direct, Draft, Tools, Late int
 }
 
 type rackData struct {
@@ -177,7 +181,7 @@ func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, 
 		}
 		data.Connections = append(data.Connections, rackConnection{
 			Name: c.Name, URL: connectionInRackURL(ns, c.Name, view.Rack.Name), Start: modeLabels[c.Start],
-			Direct: c.Direct, Tools: c.Tools, Late: c.Late,
+			Direct: c.Direct, Draft: c.Draft, Tools: c.Tools, Late: c.Late,
 		})
 	}
 	v := h.userView(r, view.Rack.Name, ns, racksURL(ns))
@@ -277,13 +281,13 @@ func toolRowOf(t core.Tool, allowed core.Access) toolRow {
 		follows = "as the connection"
 	}
 	changed := t.Changed() && !t.Missing()
-	choices := []string{core.ModeInherit, follows, core.ModeOff, "off", core.ModeDirect, "direct"}
+	choices := append([]string{core.ModeInherit, follows}, modeChoices...)
 	if changed {
 		// Until its new definition is read a changed tool can be left as
 		// it is or turned off here, and nothing else.
 		choices = []string{core.ModeInherit, follows, core.ModeOff, "off"}
-		if t.Own == core.ModeDirect {
-			choices = []string{core.ModeDirect, "direct, once the change is accepted", core.ModeOff, "off"}
+		if t.Own == core.ModeDirect || t.Own == core.ModeDraft {
+			choices = []string{t.Own, t.Own + ", once the change is accepted", core.ModeOff, "off"}
 		}
 	}
 	return toolRow{
@@ -311,12 +315,13 @@ type rackConnectionData struct {
 	// Start is the select of the starting mode, and StartLabel its word.
 	Start      selectField
 	StartLabel string
-	// Direct is how many tools an agent served the rack sees, of Tools,
-	// and Late how many the server added since the starting mode was set.
-	Direct, Tools, Late int
-	Rows                []toolRow
-	Filter              filterForm
-	Pager               pager
+	// Direct and Draft are how many tools an agent served the rack sees in
+	// each mode, of Tools, and Late how many the server added since the
+	// starting mode was set.
+	Direct, Draft, Tools, Late int
+	Rows                       []toolRow
+	Filter                     filterForm
+	Pager                      pager
 	// Return is the address of this page of the list, for the form on it.
 	Return string
 }
@@ -325,7 +330,7 @@ type rackConnectionData struct {
 // replaces alone.
 const toolsPart = "tools"
 
-var rackToolStates = []string{core.StateDirect, core.StateOff, core.StateLate, core.StateChanged, core.StateMissing}
+var rackToolStates = []string{core.StateDirect, core.StateDraft, core.StateOff, core.StateLate, core.StateChanged, core.StateMissing}
 
 // renderRackConnection shows one connection of a rack: its starting mode
 // and each tool's mode there.
@@ -354,11 +359,11 @@ func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, n
 		Name: c.Name, URL: here, ConnectionURL: connectionURL(ns, c.Name),
 		Rack: view.Rack.Name, RackURL: rackURL(ns, view.Rack.Name),
 		Start: startField("f-start", c.Start), StartLabel: modeLabels[c.Start],
-		Direct: c.Direct, Tools: c.Tools, Late: c.Late,
+		Direct: c.Direct, Draft: c.Draft, Tools: c.Tools, Late: c.Late,
 		Filter: filterForm{
 			Action: here, Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
 			Select: selectField{Name: "state", Label: "Show", Options: options(state,
-				"", "All", core.StateDirect, "Direct", core.StateOff, "Off", core.StateLate, "Added since",
+				"", "All", core.StateDirect, "Direct", core.StateDraft, "Draft", core.StateOff, "Off", core.StateLate, "Added since",
 				core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
 		},
 		Pager:  newPager(here, filter, page, toolsPerPage, total),

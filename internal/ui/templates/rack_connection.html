@@ -13,7 +13,7 @@
       <dt>Rack</dt><dd><a href="{{.Data.RackURL}}"><code>{{.Data.Rack}}</code></a></dd>
       <dt>Connection</dt><dd><a href="{{.Data.ConnectionURL}}"><code>{{.Data.Name}}</code></a></dd>
       <dt>Starting mode</dt><dd>{{.Data.StartLabel}}</dd>
-      <dt>Tools</dt><dd>{{.Data.Tools}}, of which agents given this rack can call {{.Data.Direct}}</dd>
+      <dt>Tools</dt><dd>{{.Data.Tools}}. Agents given this rack can call {{.Data.Direct}} <span class="mode direct">direct</span> and put {{.Data.Draft}} <span class="mode draft">draft</span> into a draft for you to apply.</dd>
       {{- if .Data.Late}}
       <dt>Added since</dt><dd><span class="state warn">{{.Data.Late}} to look at</span> The server added them after you set the starting mode, so none of them is direct by it.</dd>
       {{- end}}
@@ -79,7 +79,7 @@
     {{- else}}
     <p class="empty">No tools yet. When the server is reachable, <a href="{{.Data.ConnectionURL}}">list its tools again</a>.</p>
     {{- end}}
-    <p class="hint">These are the modes in the rack <code>{{.Data.Rack}}</code>. <span class="mode direct">direct</span> lets an agent given the rack call the tool, and the call runs at once. A tool that is off is not shown to it. A tool set as the connection follows the starting mode. The description and the note that a tool only reads are the server's own claims.</p>
+    <p class="hint">These are the modes in the rack <code>{{.Data.Rack}}</code>. <span class="mode direct">direct</span> lets an agent given the rack call the tool, and the call runs at once. <span class="mode draft">draft</span> lets the agent put the call in a draft, and it runs only when you apply the draft. A tool that is off is not shown to it. A tool set as the connection follows the starting mode. The description and the note that a tool only reads are the server's own claims.</p>
   </div>
 </section>
 {{end}}

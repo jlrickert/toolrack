@@ -82,22 +82,23 @@ const (
 	ModeOff = "off"
 	// ModeDirect: a call runs at once.
 	ModeDirect = "direct"
+	// ModeDraft: agents see the tool, and a call to it never runs by
+	// itself. It runs as a step of a draft, when a person applies the draft.
+	ModeDraft = "draft"
 	// ModeInherit is not a mode a call meets: it is the setting of a tool
 	// that has none of its own in a rack, and so follows its connection's
 	// starting mode there.
 	ModeInherit = "inherit"
 )
 
-// capMode is the most a tool is given by its connection's starting mode
-// when its server added it after a person set that mode: nobody has looked
-// at it yet.
-const capMode = ModeOff
-
 // The outcomes of a call, as recorded.
 const (
 	outcomeOK        = "ok"
 	outcomeToolError = "tool_error"
 	outcomeFailed    = "failed"
+	// outcomeDrafted is a call to a draft-only tool: it was not run, and
+	// the agent was told to put it in a draft.
+	outcomeDrafted = "drafted"
 )
 
 // The kinds of connection.

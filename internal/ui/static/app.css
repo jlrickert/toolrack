@@ -156,7 +156,8 @@ pre {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -166,7 +167,8 @@ input[type="password"],
 input[type="search"],
 input[type="url"],
 input[type="tel"],
-select {
+select,
+textarea {
   width: 100%;
   padding: var(--s2) var(--s2);
   background: var(--surface);
