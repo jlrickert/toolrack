@@ -105,11 +105,47 @@ description = "Follow the containerized toolrackd's logs"
 run = "podman compose --profile stack logs -f toolrackd"
 
 [tasks.image]
-description = "Build the container images with Podman: toolrackd, and the development image the stack's relay and shell run"
-run = [
-  "podman build --file Containerfile --tag localhost/toolrack:dev .",
-  "podman build --file Containerfile --target dev --tag localhost/toolrack-dev:dev .",
-]
+description = "Build the container images with Podman: toolrackd, and the development image the stack's relay and shell run (against the checkouts go.work names, when there is one)"
+run = """
+set -eu
+# A go.work says which modules are built from a checkout on this machine.
+# A container build cannot see those paths, so each checkout is copied to
+# .dev/work and given to the build, which makes the same workspace there.
+stage=.dev/work
+rm -rf "$stage"
+mkdir -p "$stage"
+if [ -f go.work ]; then
+  n=0
+  for dir in $(go work edit -json | sed -n 's/.*"DiskPath": "\\(.*\\)".*/\\1/p'); do
+    [ "$dir" = "." ] && continue
+    if [ ! -f "$dir/go.mod" ]; then
+      echo "image: go.work names $dir, which is not a module's checkout" >&2
+      exit 1
+    fi
+    n=$((n + 1))
+    mkdir "$stage/$n"
+    tar -C "$dir" --exclude .git -cf - . | tar -C "$stage/$n" -xf -
+    echo "image: building against the checkout at $dir, as go.work says"
+  done
+fi
+podman build --build-context work="$stage" --file Containerfile --tag localhost/toolrack:dev .
+exec podman build --build-context work="$stage" --file Containerfile --target dev --tag localhost/toolrack-dev:dev .
+"""
+
+[tasks.work]
+description = "Build against a local checkout of a module in place of the version go.mod pins: adds it to go.work (git-ignored)"
+usage = 'arg "<path>" help="Path to the checkout, for example of github.com/jlrickert/cli-toolkit"'
+run = """
+set -eu
+if [ ! -f "$usage_path/go.mod" ]; then
+  echo "work: $usage_path is not a module's checkout" >&2
+  exit 1
+fi
+[ -f go.work ] || go work init .
+go work use "$usage_path"
+go work edit -go=1.26.0
+echo "go.work now uses $usage_path, on this machine and in the images; remove go.work to build what go.mod pins again"
+"""
 
 [tasks."release:keygen"]
 description = "Create the release signing key: writes the public half to internal/update/release.pub and prints the private half once"

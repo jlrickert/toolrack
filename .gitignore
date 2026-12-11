@@ -8,3 +8,5 @@ graphify-out/
 .DS_Store
 .idea/
 .tapper/
+go.work
+go.work.sum

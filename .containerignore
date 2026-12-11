@@ -7,3 +7,5 @@ dist
 .tapper
 .idea
 graphify-out
+go.work
+go.work.sum
