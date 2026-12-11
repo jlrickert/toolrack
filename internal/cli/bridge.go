@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -25,6 +26,13 @@ const (
 	codeServer = -32000
 )
 
+// watchEvery is how often `toolrack mcp` looks whether the rack it is to
+// serve has changed while its agent says nothing.
+const watchEvery = 2 * time.Second
+
+// listChanged tells an agent to ask for its tools again.
+const listChanged = `{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`
+
 func (a *app) mcpCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mcp",
@@ -36,12 +44,16 @@ each message to the toolrack server you are signed in to and returns the
 answer, so the agent sees the tools you turned on there. Sign in first with
 "toolrack login", or set ` + EnvToken + `.
 
-The agent is given one rack, chosen when this command starts and fixed until
-it ends. The first of these that names one decides: --rack, ` + EnvRack + `, a
+The agent is given one rack at a time. The first of these that names one
+decides: --rack, ` + EnvRack + `, a pin made with "toolrack use", a
 directories: entry in your config file, this project's ` + ProjectFile + ` once
 you approved it with "toolrack trust", and rack: in your config file. When
 none does, the server gives the rack an access token was made for, or your
-default rack. Nothing the agent sends changes it.`,
+default rack.
+
+When you change which rack that is, with "toolrack use" or in a file, the
+agent is told its tools changed and is given the new rack's, with no
+restart. Nothing the agent sends changes it.`,
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -53,45 +65,137 @@ default rack. Nothing the agent sends changes it.`,
 			if err := c.Require(ctx, api.CapGateway); err != nil {
 				return err
 			}
-			if c.Credential == "" {
-				return fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
-			}
-			// The rack is settled once, here, before the agent says
-			// anything, and named to the server with every message.
-			rack, _, err := a.resolveRack()
-			if err != nil {
+			serve := a.serving()
+			// What stops an agent at its start stops the command, so the
+			// harness shows why.
+			if _, err := serve(ctx); err != nil {
 				return err
 			}
-			if rack != "" {
-				// A server that knows no racks would serve everything.
-				if err := c.Require(ctx, api.CapRacks); err != nil {
-					return err
-				}
-				c.ServeRack = rack
+			every := a.opts.WatchInterval
+			if every == 0 {
+				every = watchEvery
 			}
-			return bridge(ctx, c, cmd.InOrStdin(), cmd.OutOrStdout())
+			return bridge(ctx, serve, cmd.InOrStdin(), cmd.OutOrStdout(), every)
 		},
 	}
 	cmd.Flags().StringVar(&a.rack, "rack", "",
-		"the rack to give the agent, as @namespace/rack or a rack of your own by name (overrides "+EnvRack+", the config file, and the project's "+ProjectFile+")")
+		"the rack to give the agent, as @namespace/rack or a rack of your own by name (overrides "+EnvRack+", a pin, the config file, and the project's "+ProjectFile+")")
 	return cmd
 }
 
+// served is what one message is sent with: a client that holds the
+// credential and names the rack, as they are now.
+type served struct {
+	c *api.Client
+	// pinnedAt is the directory whose pin chose the rack, when one did.
+	pinnedAt string
+}
+
+// key names what an agent is being served, to tell when it changes.
+func (s served) key() string { return s.c.Server + "\x00" + s.c.ServeRack + "\x00" + s.c.Credential }
+
+// serving returns the function `toolrack mcp` asks, for every message,
+// what to send it with. The rack is resolved each time, so a pin or a file
+// the person changes is followed while the agent runs.
+func (a *app) serving() func(context.Context) (served, error) {
+	var (
+		mu    sync.Mutex
+		racks = map[string]bool{} // the servers known to offer racks
+	)
+	return func(ctx context.Context) (served, error) {
+		c, _, err := a.client()
+		if err != nil {
+			return served{}, err
+		}
+		rack, err := a.resolveRack()
+		if err != nil {
+			return served{}, err
+		}
+		if rack.Token != "" {
+			c.Credential = rack.Token
+		}
+		if c.Credential == "" {
+			return served{}, fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
+		}
+		if rack.Rack != "" {
+			mu.Lock()
+			known := racks[c.Server]
+			mu.Unlock()
+			if !known {
+				// A server that knows no racks would serve everything.
+				if err := c.Require(ctx, api.CapRacks); err != nil {
+					return served{}, err
+				}
+				mu.Lock()
+				racks[c.Server] = true
+				mu.Unlock()
+			}
+			c.ServeRack = rack.Rack
+		}
+		return served{c: c, pinnedAt: rack.PinnedAt}, nil
+	}
+}
+
 // bridge carries MCP between an agent on in and out, one JSON message a
-// line, and the server. It changes nothing in either direction. It returns
-// when in ends.
-func bridge(ctx context.Context, c *api.Client, in io.Reader, out io.Writer) error {
+// line, and the server. It asks serve what to send each message with, and
+// tells the agent its tools changed when that changes: the one message it
+// sends unasked, which is why it says so in the answer to initialize. It
+// returns when in ends.
+func bridge(ctx context.Context, serve func(context.Context) (served, error), in io.Reader, out io.Writer, every time.Duration) error {
 	var (
 		wg      sync.WaitGroup
-		mu      sync.Mutex // guards out and version
+		mu      sync.Mutex // guards out, version, ready and serving
 		version string
+		ready   bool   // the agent has been answered its initialize
+		serving string // what the agent was last served, or why nothing
 	)
 	write := func(line []byte) {
 		mu.Lock()
 		defer mu.Unlock()
 		_, _ = out.Write(append(bytes.TrimSpace(line), '\n'))
 	}
-	defer wg.Wait()
+	// current asks what to serve now, and tells the agent when that is not
+	// what it was served before.
+	current := func() (served, error) {
+		now, err := serve(ctx)
+		key := "\x00"
+		if err != nil {
+			key += err.Error()
+		} else {
+			key = now.key()
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		changed := serving != "" && serving != key
+		serving = key
+		if changed && ready {
+			_, _ = out.Write([]byte(listChanged + "\n"))
+		}
+		return now, err
+	}
+	watch, stop := context.WithCancel(ctx)
+	var watching sync.WaitGroup
+	if every > 0 {
+		watching.Add(1)
+		go func() {
+			defer watching.Done()
+			tick := time.NewTicker(every)
+			defer tick.Stop()
+			for {
+				select {
+				case <-watch.Done():
+					return
+				case <-tick.C:
+					_, _ = current()
+				}
+			}
+		}()
+	}
+	defer func() {
+		wg.Wait()
+		stop()
+		watching.Wait()
+	}()
 
 	reader := bufio.NewReader(in)
 	for {
@@ -115,12 +219,20 @@ func bridge(ctx context.Context, c *api.Client, in io.Reader, out io.Writer) err
 			Method string          `json:"method"`
 		}
 		_ = json.Unmarshal(message, &head)
+		asked := len(head.ID) > 0 && head.Method != ""
 
 		send := func() {
+			with, err := current()
+			if err != nil {
+				if asked {
+					write(rpcError(head.ID, codeServer, "toolrack: "+err.Error()))
+				}
+				return
+			}
 			mu.Lock()
 			v := version
 			mu.Unlock()
-			status, answer, err := c.MCP(ctx, message, v)
+			status, answer, err := with.c.MCP(ctx, message, v)
 			switch {
 			case err == nil && answer != nil:
 				if head.Method == "initialize" {
@@ -134,12 +246,18 @@ func bridge(ctx context.Context, c *api.Client, in io.Reader, out io.Writer) err
 						version = init.Result.ProtocolVersion
 						mu.Unlock()
 					}
+					answer = tellsOfChanges(answer)
 				}
 				write(answer)
-			case len(head.ID) == 0 || head.Method == "":
+				if head.Method == "initialize" {
+					mu.Lock()
+					ready = true
+					mu.Unlock()
+				}
+			case !asked:
 				// Nothing is waiting for an answer to this one.
 			default:
-				write(failure(head.ID, c.Server, status, err))
+				write(failure(head.ID, with, status, err))
 			}
 		}
 		// The first exchange settles the version the rest are sent with, so
@@ -155,6 +273,45 @@ func bridge(ctx context.Context, c *api.Client, in io.Reader, out io.Writer) err
 			send()
 		}()
 	}
+}
+
+// tellsOfChanges returns the server's answer to initialize saying that the
+// tool list may change and the agent will be told. The server sends no such
+// notice, since it keeps no connection to send one on; the bridge does. An
+// answer that is not a result with capabilities is returned as it came.
+func tellsOfChanges(answer []byte) []byte {
+	var message map[string]json.RawMessage
+	if json.Unmarshal(answer, &message) != nil || message["result"] == nil {
+		return answer
+	}
+	var result map[string]json.RawMessage
+	if json.Unmarshal(message["result"], &result) != nil {
+		return answer
+	}
+	capabilities := map[string]json.RawMessage{}
+	if result["capabilities"] != nil && json.Unmarshal(result["capabilities"], &capabilities) != nil {
+		return answer
+	}
+	tools := map[string]json.RawMessage{}
+	if capabilities["tools"] != nil && json.Unmarshal(capabilities["tools"], &tools) != nil {
+		return answer
+	}
+	tools["listChanged"] = json.RawMessage("true")
+	var err error
+	if capabilities["tools"], err = json.Marshal(tools); err != nil {
+		return answer
+	}
+	if result["capabilities"], err = json.Marshal(capabilities); err != nil {
+		return answer
+	}
+	if message["result"], err = json.Marshal(result); err != nil {
+		return answer
+	}
+	out, err := json.Marshal(message)
+	if err != nil {
+		return answer
+	}
+	return out
 }
 
 // readLine reads one line of at most limit bytes, without its end and the
@@ -186,9 +343,14 @@ func readLine(r *bufio.Reader, limit int) (line []byte, tooLong bool, err error)
 }
 
 // failure is the answer to a request the server did not answer in MCP.
-func failure(id json.RawMessage, server string, status int, err error) []byte {
+func failure(id json.RawMessage, with served, status int, err error) []byte {
+	server := with.c.Server
 	var text string
 	switch {
+	case errors.Is(err, api.ErrNotSignedIn) && with.pinnedAt != "":
+		// Never the sign-in in its place: quietly serving another rack is
+		// worse than serving none.
+		text = fmt.Sprintf("toolrack: the rack %s pinned for %s can no longer be served: its token was revoked, or the rack is gone. Run `toolrack use` there to pin a rack again, or `toolrack use --none`.", with.c.ServeRack, with.pinnedAt)
 	case errors.Is(err, api.ErrNotSignedIn):
 		text = fmt.Sprintf("toolrack is not signed in to %s, or its sign-in has ended. Run `toolrack login`.", server)
 	case err != nil:

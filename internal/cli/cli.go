@@ -53,6 +53,9 @@ type Options struct {
 	// PollInterval overrides how often `login` asks whether the sign-in was
 	// approved. Zero means what the server says.
 	PollInterval time.Duration
+	// WatchInterval overrides how often `mcp` looks whether the rack it
+	// serves has changed. Zero means every two seconds.
+	WatchInterval time.Duration
 	// Interactive reports whether a person is at the terminal. Nil means
 	// that standard input and standard error are both terminals.
 	Interactive func() bool
@@ -102,7 +105,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 
 	versionCmd := boot.VersionCmd("toolrack", version)
 	versionCmd.Annotations = map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"}
-	root.AddCommand(a.mcpCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.trustCmd(), a.updateCmd(), versionCmd)
+	root.AddCommand(a.mcpCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.trustCmd(), a.useCmd(), a.updateCmd(), versionCmd)
 	return root
 }
 
