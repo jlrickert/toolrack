@@ -281,6 +281,11 @@ func TestRelayEndpointRefuses(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, status(personal, nil))
 	require.Equal(t, http.StatusForbidden, status(cli, http.Header{"Origin": {"https://elsewhere.example.com"}}))
 
+	// A token its maker let manage runs one, as the CLI's sign-in does.
+	managing, _, err := fx.env.Auth.MakeToken(t.Context(), pat.ID, auth.NewToken{Name: "server", Manage: true})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusSwitchingProtocols, status(managing, nil))
+
 	// A first message that is not a registration, a name that is not one,
 	// and a version this server does not speak.
 	for name, first := range map[string]string{
@@ -325,6 +330,32 @@ func TestRelayEndpointRefuses(t *testing.T) {
 	// A message that breaks the contract ends the relay that sent it.
 	require.NoError(t, first.conn.Write(t.Context(), websocket.MessageText, []byte(`{"v":1,"type":"exec","payload":{}}`)))
 	require.Equal(t, relay.CodeBadMessage, closedWith(t, first))
+}
+
+// Rule: a relay run on an access token ends when the token does.
+func TestRelayIsDroppedWhenItsTokenEnds(t *testing.T) {
+	fx := relayServer(t, 50*time.Millisecond)
+	pat := fx.env.User(t, "pat", false)
+	ctx := t.Context()
+	secret, token, err := fx.env.Auth.MakeToken(ctx, pat.ID, auth.NewToken{Name: "server", Manage: true})
+	require.NoError(t, err)
+
+	server := connectRelay(t, fx.url, secret, "server", "files")
+	require.Eventually(t, func() bool { return server.saw(relay.TypePing) }, 5*time.Second, 10*time.Millisecond)
+	relays, err := fx.svc.Relays(ctx, pat.ID)
+	require.NoError(t, err)
+	require.Len(t, relays, 1)
+
+	require.NoError(t, fx.env.Auth.RevokeToken(ctx, pat.ID, token.ID))
+	require.Equal(t, relay.CodeRevoked, closedWith(t, server))
+
+	// One that expires goes the same way.
+	secret, _, err = fx.env.Auth.MakeToken(ctx, pat.ID, auth.NewToken{Name: "short", Manage: true, Lifetime: time.Hour})
+	require.NoError(t, err)
+	short := connectRelay(t, fx.url, secret, "short")
+	require.Eventually(t, func() bool { return short.saw(relay.TypePing) }, 5*time.Second, 10*time.Millisecond)
+	fx.env.Clock.Advance(2 * time.Hour)
+	require.Equal(t, relay.CodeRevoked, closedWith(t, short))
 }
 
 func TestRelayIsDroppedWhenItsSignInEnds(t *testing.T) {

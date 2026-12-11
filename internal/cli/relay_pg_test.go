@@ -90,7 +90,7 @@ func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 	require.ErrorContains(t, err, "toolrack login")
 	require.NoError(t, h.rt.Set(cli.EnvToken, agentToken))
 	_, _, err = h.run("relay")
-	require.ErrorContains(t, err, "not with an access token")
+	require.ErrorContains(t, err, "an access token made to manage")
 
 	// Signed in as the CLI is: it runs until it is stopped.
 	require.NoError(t, h.rt.Set(cli.EnvToken, signIn))

@@ -70,8 +70,10 @@ type relayEndpoint struct {
 
 func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	who := actor(r)
-	if who.CLI == nil {
-		http.Error(w, "A relay signs in with `toolrack login`. An access token, or a browser, cannot run one.", http.StatusForbidden)
+	// Who may run a relay is the core's to say. It is asked here as well as
+	// when the relay registers, so one that may not is told why in words.
+	if !who.MayRelay() {
+		http.Error(w, core.RelayNeeds, http.StatusForbidden)
 		return
 	}
 	// A request from a page on another site is refused here: the origin, if
@@ -97,7 +99,7 @@ func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log = s.log.With("relay", reg.Name)
-	handle, err := e.core.AttachRelay(who, reg.Name, s)
+	handle, by, err := e.core.AttachRelay(who, reg.Name, s)
 	switch {
 	case errors.Is(err, core.ErrRelayNameTaken):
 		s.Close(relay.CodeNameTaken)
@@ -118,13 +120,13 @@ func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("a relay connected")
 	defer s.log.Info("a relay disconnected")
 
-	go e.heartbeat(s, who.CLI.ID)
+	go e.heartbeat(s, by)
 	s.read(handle)
 }
 
-// heartbeat pings the relay, and ends it when its sign-in stops working or
-// it has been silent too long.
-func (e *relayEndpoint) heartbeat(s *relaySession, signInID int64) {
+// heartbeat pings the relay, and ends it when the credential it came with
+// stops working or it has been silent too long.
+func (e *relayEndpoint) heartbeat(s *relaySession, by core.RelayCredential) {
 	tick := time.NewTicker(e.pingEvery)
 	defer tick.Stop()
 	for {
@@ -134,13 +136,13 @@ func (e *relayEndpoint) heartbeat(s *relaySession, signInID int64) {
 		case <-tick.C:
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, relay.WriteWithin)
-		live, err := e.core.TouchCLISignIn(ctx, signInID)
+		live, err := e.core.RelayStands(ctx, by)
 		cancel()
 		switch {
 		case err != nil:
 			// The database, not the relay. It is asked again next time.
 			if s.ctx.Err() == nil {
-				s.log.Warn("checking a relay's sign-in failed", "error", err)
+				s.log.Warn("checking a relay's credential failed", "error", err)
 			}
 		case !live:
 			s.Close(relay.CodeRevoked)
