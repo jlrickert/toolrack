@@ -86,6 +86,7 @@ func TestCommandsForPeopleNeedATerminal(t *testing.T) {
 	for _, args := range [][]string{
 		{"login"}, {"login", "--no-browser"}, {"logout"}, {"whoami"}, {"whoami", "--json"},
 		{"server", "info"}, {"trust"}, {"use"}, {"use", "review"}, {"use", "--none"},
+		{"raise", "notes__write"}, {"raises"}, {"lower", "--all"},
 	} {
 		out, _, err := h.run(args...)
 		require.ErrorContains(t, err, refused, "toolrack %v", args)

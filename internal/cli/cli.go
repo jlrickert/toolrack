@@ -105,7 +105,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 
 	versionCmd := boot.VersionCmd("toolrack", version)
 	versionCmd.Annotations = map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"}
-	root.AddCommand(a.mcpCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.trustCmd(), a.useCmd(), a.updateCmd(), versionCmd)
+	root.AddCommand(a.mcpCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.trustCmd(), a.useCmd(), a.raiseCmd(), a.raisesCmd(), a.lowerCmd(), a.updateCmd(), versionCmd)
 	return root
 }
 
