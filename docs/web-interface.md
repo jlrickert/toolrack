@@ -58,7 +58,9 @@ Every page starts with a **Skip to the content** link for keyboard and screen-re
 
 ## Appearance
 
-The interface has a light and a dark scheme and follows your system's setting. The **Appearance** menu, at the foot of the navigation, fixes it to one of them. The choice is stored in your browser, so it applies to that browser only.
+The interface has a light and a dark side and follows your system's setting. The **Appearance** menu, in the bar across the top, fixes it to one of them. The choice is stored in your browser, so it applies to that browser only.
+
+You choose the colors under **Theme** on your account page, from ten themes. Each has a light and a dark side. The theme is kept with your account, so it is yours in every browser you sign in with.
 
 ## Pages from extensions
 
