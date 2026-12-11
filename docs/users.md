@@ -172,7 +172,7 @@ Authorization: Bearer trk_...
 
 **A token works only on the HTTP API**, the addresses under `/api/`. Anywhere else a request that presents one is refused with status 403, whatever the page is.
 
-**A token reads and calls, unless you let it manage.** A token sees what you have connected and calls the tools you offer. One made with **May manage** can also add, change and remove connections, choose which tools are offered, and make more tokens, through the [REST API](api.md). Give that to a script you trust with your connections, and not to an agent.
+**A token reads and calls, unless you let it manage.** A token sees what you have connected and calls the tools you offer. One made with **May manage** can also add, change and remove connections, choose which tools are offered, and make more tokens, through the [REST API](api.md) or the `toolrack` command, and is given whichever of your racks is named where it is used. Give that to a script you trust with your connections, and not to an agent.
 
 **No token touches your account or administers.** Whoever its owner is, a token cannot change a password, revoke other tokens, sign a machine out, approve a CLI sign-in, or do anything under `/admin`. Those need you: signed in with a browser, or on a machine signed in with `toolrack login`. The one thing a token can end is itself.
 
