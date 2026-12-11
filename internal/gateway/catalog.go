@@ -49,6 +49,10 @@ type Tool struct {
 	// of a call's arguments the call runs at once. It is the tool's
 	// owner's to read, and never an agent's.
 	Rule string
+	// RaisedUntil is when the tool's raise in that rack ends, or nil when
+	// it has none. A raise that has ended may still be read; Raised says
+	// whether one counts.
+	RaisedUntil *time.Time
 	// MissingAt is when the server stopped offering the tool, or nil.
 	MissingAt *time.Time
 	// Connection is the name of the tool's connection, and FullName the
@@ -506,10 +510,16 @@ func selectTools(rack int) string {
 	return `SELECT t.id, t.connection_id, t.name, t.title, t.description, t.input_schema, t.read_only,
 		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
 		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `, COALESCE(rt.rule, ''),
-		t.missing_at, c.name, c.connector, t.feature` + fromTools(rack)
+		t.missing_at, c.name, c.connector, t.feature, ra.until` + fromTools(rack) + raiseIn(rackSQL(rack))
 }
 
-// fromTools is the tables selectTools reads from.
+// raiseIn joins a tool, aliased t, to its raise in a rack, aliased ra. Only
+// selectTools reads it: a raise changes what a call does and nothing else.
+func raiseIn(rack string) string {
+	return ` LEFT JOIN toolrack.raises ra ON ra.tool_id = t.id AND ra.rack_id = ` + rack + ` `
+}
+
+// fromTools is the tables selectTools reads from, but for a tool's raise.
 func fromTools(rack int) string {
 	return ` FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id` + inRack(rackSQL(rack))
 }
@@ -531,7 +541,7 @@ func scanTool(row pgx.CollectableRow) (Tool, error) {
 	var schema, accepted []byte
 	err := row.Scan(&t.ID, &t.ConnectionID, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
 		&t.Hash, &t.AcceptedHash, &t.AcceptedTitle, &t.AcceptedDescription, &accepted,
-		&t.Mode, &t.Own, &t.Late, &t.Rule, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature)
+		&t.Mode, &t.Own, &t.Late, &t.Rule, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature, &t.RaisedUntil)
 	t.Schema, t.AcceptedSchema = schema, accepted
 	t.FullName = t.Connection + separator + t.Name
 	return t, err
@@ -618,6 +628,13 @@ func (s *Service) Tools(ctx context.Context, nsID, connectionID, rackID int64, f
 	out, err := pgx.CollectRows(rows, scanTool)
 	if err != nil {
 		return fail(err)
+	}
+	// A person is shown a raise only while it counts.
+	now := s.clock.Now()
+	for i := range out {
+		if !out[i].Raised(now) {
+			out[i].RaisedUntil = nil
+		}
 	}
 	return out, total, nil
 }

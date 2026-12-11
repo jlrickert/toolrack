@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -30,6 +31,8 @@ func (h *handler) mountRacks(r chi.Router) {
 	r.Get(in+"/{connection}", h.serveRackConnection)
 	r.Post(in+"/{connection}/start", h.postRackStart)
 	r.Post(in+"/{connection}/modes", h.postRackModes)
+	r.Post(in+"/{connection}/raise", h.postRackRaise)
+	r.Post(in+"/{connection}/lower", h.postRackLower)
 	r.Post(in+"/{connection}/remove", h.postRackExclude)
 }
 
@@ -158,6 +161,13 @@ type rackData struct {
 	ConnectionsURL, AccountURL, Command string
 	// AgentAddress is where an agent reaches the server over HTTP.
 	AgentAddress string
+	// Raises are the tools raised in the rack now.
+	Raises []raiseRow
+}
+
+// raiseRow is a live raise on a rack's page.
+type raiseRow struct {
+	Tool, URL, Until, By string
 }
 
 // renderRack shows one rack. A rack that is not the namespace's, or is in a
@@ -186,6 +196,12 @@ func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, 
 		data.Connections = append(data.Connections, rackConnection{
 			Name: c.Name, URL: connectionInRackURL(ns, c.Name, view.Rack.Name), Start: modeLabels[c.Start],
 			Direct: c.Direct, Draft: c.Draft, Custom: c.Custom, Tools: c.Tools, Late: c.Late,
+		})
+	}
+	for _, raise := range view.Raises {
+		data.Raises = append(data.Raises, raiseRow{
+			Tool: raise.FullName, URL: connectionInRackURL(ns, raise.Connection, view.Rack.Name),
+			Until: raise.Until.UTC().Format(timeLayout), By: raise.GrantedBy,
 		})
 	}
 	v := h.userView(r, view.Rack.Name, ns, racksURL(ns))
@@ -276,6 +292,12 @@ type toolRow struct {
 	// turned on for the person: no agent of theirs is offered it, whatever
 	// its mode.
 	Off bool
+	// FullName is the name an agent knows the tool by, which a raise names
+	// it with. Raisable says the tool can be raised: it is offered, and
+	// draft or custom. RaisedUntil is when its raise ends, or empty.
+	FullName    string
+	Raisable    bool
+	RaisedUntil string
 }
 
 func toolRowOf(t core.Tool, allowed core.Access) toolRow {
@@ -296,9 +318,16 @@ func toolRowOf(t core.Tool, allowed core.Access) toolRow {
 			choices = []string{t.Own, t.Own + ", once the change is accepted", core.ModeOff, "off"}
 		}
 	}
+	off := t.Connector != "" && !allowed.Allows(t.Feature)
+	raised := ""
+	if t.RaisedUntil != nil {
+		raised = t.RaisedUntil.UTC().Format(timeLayout)
+	}
 	return toolRow{
-		Off: t.Connector != "" && !allowed.Allows(t.Feature),
-		ID:  t.ID, Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
+		FullName: t.FullName, RaisedUntil: raised,
+		Raisable: !off && t.Offered() && (t.Mode == core.ModeDraft || t.Mode == core.ModeCustom),
+		Off:      off,
+		ID:       t.ID, Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
 		Hash: t.Hash, Changed: changed, Missing: t.Missing(), Late: t.Late, Unusable: t.Unusable(),
 		Mode: selectField{
 			ID: modeField + id, Name: modeField + id, Label: "Mode of " + t.Name, LabelHidden: true,
@@ -335,6 +364,10 @@ type rackConnectionData struct {
 	Pager                              pager
 	// Return is the address of this page of the list, for the form on it.
 	Return string
+	// For is the select of how long a raise lasts, and Raisable whether any
+	// tool on the page can be raised.
+	For      selectField
+	Raisable bool
 }
 
 // toolsPart is the id of the list of tools, which a filter or a pager
@@ -379,6 +412,9 @@ func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, n
 		},
 		Pager:  newPager(here, filter, page, toolsPerPage, total),
 		Return: pageURL(here, filter, page),
+		For: selectField{ID: "f-raise-for", Name: "for", Label: "Raise the ticked tools for",
+			Hint:    "Until then a call to them runs at once, as a direct tool's does. Then they are as they were.",
+			Options: options("30", raiseChoices...)},
 	}
 	data.Pager.Target = toolsPart
 	for _, t := range tools {
@@ -388,6 +424,7 @@ func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, n
 		if problem != "" {
 			row.keep(r.PostForm)
 		}
+		data.Raisable = data.Raisable || row.Raisable
 		data.Rows = append(data.Rows, row)
 	}
 	v := h.userView(r, c.Name, ns, racksURL(ns))
@@ -447,13 +484,62 @@ func (h *handler) postRackModes(w http.ResponseWriter, r *http.Request) {
 		what:  "tool modes saved",
 		attrs: []any{"namespace", namespace, "connection", name, "rack", rack, "changed", done.Changed, "stale", done.Stale},
 		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, name, problem) },
-		to:    here, notice: noticeModesSaved,
-	}
-	if next := r.PostForm.Get("return"); strings.HasPrefix(next, here+"?") {
-		c.to = core.SafeNext(next)
+		to:    backToTools(r.PostForm, here), notice: noticeModesSaved,
 	}
 	if done.Stale > 0 {
 		c.notice = noticeModesStale
 	}
 	h.settle(w, r, err, c)
+}
+
+// raiseChoices are how long a raise made on the page lasts, in minutes.
+var raiseChoices = []string{"30", "30 minutes", "60", "1 hour", "240", "4 hours", "480", "8 hours"}
+
+// backToTools is where a form of the tools list returns to: the page of the
+// list it was sent from, or the connection's page in the rack.
+func backToTools(form url.Values, here string) string {
+	if next := form.Get("return"); strings.HasPrefix(next, here+"?") {
+		return core.SafeNext(next)
+	}
+	return here
+}
+
+// postRackRaise raises the ticked tools for the time chosen.
+func (h *handler) postRackRaise(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	namespace, rack, name := namespaceIn(r), rackIn(r), connectionIn(r)
+	if r.ParseForm() != nil {
+		http.NotFound(w, r)
+		return
+	}
+	// A time that is not a number is zero, which the core reads as its
+	// own usual time.
+	minutes, _ := strconv.Atoi(r.PostForm.Get("for"))
+	minutes = max(0, min(minutes, 24*60))
+	_, err := h.core.Raise(r.Context(), actor(r), namespace, rack, r.PostForm["tool"], time.Duration(minutes)*time.Minute)
+	here := connectionInRackURL(namespace, name, rack)
+	h.settle(w, r, err, change{
+		what:  "tools raised",
+		attrs: []any{"namespace", namespace, "connection", name, "rack", rack, "tools", len(r.PostForm["tool"]), "minutes", minutes},
+		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, name, problem) },
+		to:    backToTools(r.PostForm, here), notice: noticeRaised,
+	})
+}
+
+// postRackLower ends the raise of the tool the button named.
+func (h *handler) postRackLower(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	namespace, rack, name := namespaceIn(r), rackIn(r), connectionIn(r)
+	if r.ParseForm() != nil || len(r.PostForm["tool"]) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	_, err := h.core.EndRaises(r.Context(), actor(r), namespace, rack, r.PostForm["tool"])
+	here := connectionInRackURL(namespace, name, rack)
+	h.settle(w, r, err, change{
+		what:  "raise ended",
+		attrs: []any{"namespace", namespace, "connection", name, "rack", rack},
+		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, name, problem) },
+		to:    backToTools(r.PostForm, here), notice: noticeLowered,
+	})
 }

@@ -151,8 +151,8 @@ func scanDraft(row pgx.CollectableRow) (Draft, error) {
 	return d, err
 }
 
-// rackOf is the id of the rack $n of the namespace $1, the default rack
-// when $n is zero, for a statement with no connection in it.
+// rackOf is the id of the rack of the namespace $1 that the parameter n
+// names: the rack with that id, or the default rack when it is zero.
 func rackOf(n string) string {
 	return `(SELECT r.id FROM toolrack.racks r WHERE r.namespace_id = $1
 		AND CASE WHEN ` + n + `::bigint = 0 THEN r.name = '` + DefaultRack + `' ELSE r.id = ` + n + `::bigint END)`
@@ -700,7 +700,7 @@ func (s *Service) runStep(ctx context.Context, d Draft, p DraftStep, by Caller) 
 		}
 		return false
 	}
-	s.record(ctx, d.NamespaceID, d.RackID, by, t, p.Arguments, outcome, s.clock.Now().Sub(start), start, d.ID)
+	s.record(ctx, d.NamespaceID, d.RackID, by, t, p.Arguments, outcome, s.clock.Now().Sub(start), start, d.ID, false)
 
 	kept, detail := json.RawMessage(nil), ""
 	if raw, err := json.Marshal(result); err == nil && len(raw) <= maxStepResult {

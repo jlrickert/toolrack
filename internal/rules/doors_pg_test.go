@@ -197,6 +197,32 @@ var workflows = []workflow{
 		page: &request{method: "POST", path: "/@{me}/racks/absent/connections", form: form("connection", "absent", "mode", "off")},
 	},
 	{
+		name: "see what is raised in a rack", kind: read, method: "Raises",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Raises(ctx, a, core.Own, "absent")
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent/raises"},
+	},
+	{
+		name: "raise a tool in a rack", kind: manage, method: "Raise",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Raise(ctx, a, core.Own, "absent", []string{"absent__tool"}, 0)
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/racks/absent/raises", json: `{"tools":["absent__tool"]}`},
+		page: &request{method: "POST", path: "/@{me}/racks/absent/connections/absent/raise", form: form("tool", "absent__tool", "for", "30")},
+	},
+	{
+		name: "end a raise in a rack", kind: manage, method: "EndRaises",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.EndRaises(ctx, a, core.Own, "absent", nil)
+			return err
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/racks/absent/raises"},
+		page: &request{method: "POST", path: "/@{me}/racks/absent/connections/absent/lower", form: form("tool", "absent__tool")},
+	},
+	{
 		name: "take a connection out of a rack", kind: manage, method: "ExcludeConnection",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
 			return c.ExcludeConnection(ctx, a, core.Own, "absent", core.ByName("absent"))

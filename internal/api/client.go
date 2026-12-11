@@ -547,6 +547,30 @@ func (c *Client) RackConnection(ctx context.Context, namespace, rack, connection
 	return out, c.rest(ctx, http.MethodGet, withQuery(namespacePath(namespace, "racks", rack, "connections", connection), q), nil, &out)
 }
 
+// Raises lists the raises that are live in a rack.
+func (c *Client) Raises(ctx context.Context, namespace, rack string) (Raises, error) {
+	var out Raises
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "racks", rack, "raises"), nil, &out)
+}
+
+// Raise makes calls to draft or custom tools of a rack run at once for a
+// while, and returns the rack's live raises.
+func (c *Client) Raise(ctx context.Context, namespace, rack string, n NewRaise) (Raises, error) {
+	var out Raises
+	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "racks", rack, "raises"), n, &out)
+}
+
+// EndRaises ends the raises of the named tools in a rack, all or none, or
+// every raise there when tools is empty, and returns how many it ended.
+func (c *Client) EndRaises(ctx context.Context, namespace, rack string, tools []string) (int, error) {
+	var out Ended
+	path := namespacePath(namespace, "racks", rack, "raises")
+	if len(tools) > 0 {
+		path += "?" + url.Values{"tool": tools}.Encode()
+	}
+	return out.Ended, c.rest(ctx, http.MethodDelete, path, nil, &out)
+}
+
 // RemoveConnection removes a connection, its tools and its credential.
 func (c *Client) RemoveConnection(ctx context.Context, namespace, connection string) error {
 	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "connections", connection), nil, nil)

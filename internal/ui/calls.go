@@ -51,6 +51,8 @@ type callRow struct {
 	// DraftURL is the page of the draft the call was a step of, when a
 	// person applying a draft made it.
 	DraftURL string
+	// Raised says the call ran at once because its tool was raised.
+	Raised bool
 }
 
 func callRowOf(namespace string, c core.CallRecord) callRow {
@@ -81,6 +83,7 @@ func callRowOf(namespace string, c core.CallRecord) callRow {
 	case core.OutcomeDrafted:
 		row.Outcome, row.OutcomeClass = "not run: it needs a draft", ""
 	}
+	row.Raised = c.Raised
 	return row
 }
 

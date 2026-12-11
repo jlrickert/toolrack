@@ -437,13 +437,17 @@ type Tool struct {
 	// starting mode was set, which is off until it is set. Offered is
 	// whether an agent is offered the tool right now, which also needs it
 	// neither changed nor missing.
-	Mode    string `json:"mode"`
-	Setting string `json:"setting"`
-	Rule    string `json:"rule,omitempty"`
-	Late    bool   `json:"late"`
-	Offered bool   `json:"offered"`
-	Changed bool   `json:"changed"`
-	Missing bool   `json:"missing"`
+	//
+	// RaisedUntil is set while the tool is raised in the rack: until then
+	// a call to it runs at once though it is draft or custom.
+	RaisedUntil *time.Time `json:"raised_until,omitempty"`
+	Mode        string     `json:"mode"`
+	Setting     string     `json:"setting"`
+	Rule        string     `json:"rule,omitempty"`
+	Late        bool       `json:"late"`
+	Offered     bool       `json:"offered"`
+	Changed     bool       `json:"changed"`
+	Missing     bool       `json:"missing"`
 	// Feature names the connector's feature the tool belongs to, for a
 	// hosted connection's tool that has one. Allowed is false for a tool
 	// the caller is not allowed, which no agent of theirs is offered
@@ -473,6 +477,7 @@ func toolsOf(in []core.Tool, allowed core.Access) []Tool {
 			ID: t.ID, Name: t.Name, FullName: t.FullName, Title: t.Title, Description: t.Description,
 			Schema: t.Schema, ReadOnly: t.ReadOnly, Hash: t.Hash, Mode: t.Mode, Setting: t.Own, Rule: t.Rule, Late: t.Late,
 			Offered: t.Offered() && may, Changed: t.Changed(), Missing: t.Missing(),
+			RaisedUntil: t.RaisedUntil,
 		}
 		if t.Changed() {
 			tool.Accepted = &ToolDefinition{Title: t.AcceptedTitle, Description: t.AcceptedDescription, Schema: t.AcceptedSchema}
@@ -563,6 +568,42 @@ func rackOf(ns core.Namespace, r core.Rack) Rack {
 	return Rack{Name: r.Name, Address: "@" + ns.Name + "/" + r.Name, Tools: r.Tools, Tokens: r.Tokens, CreatedAt: r.CreatedAt}
 }
 
+// Raise is a tool whose calls run at once in a rack until a time, though
+// the tool is draft or custom there.
+type Raise struct {
+	// Tool is the name an agent knows the tool by.
+	Tool  string    `json:"tool"`
+	Until time.Time `json:"until"`
+	// GrantedBy is the username of who granted it.
+	GrantedBy string `json:"granted_by,omitempty"`
+}
+
+// Raises are the raises that are live in a rack.
+type Raises struct {
+	Raises []Raise `json:"raises"`
+}
+
+func raisesOf(in []core.Raise) Raises {
+	out := Raises{Raises: make([]Raise, 0, len(in))}
+	for _, r := range in {
+		out.Raises = append(out.Raises, Raise{Tool: r.FullName, Until: r.Until, GrantedBy: r.GrantedBy})
+	}
+	return out
+}
+
+// NewRaise raises tools in a rack. Tools are the names an agent knows them
+// by. For is how many seconds the raise lasts: zero is thirty minutes, and
+// eight hours is the most.
+type NewRaise struct {
+	Tools []string `json:"tools"`
+	For   int64    `json:"for,omitempty"`
+}
+
+// Ended says how many raises a request ended.
+type Ended struct {
+	Ended int `json:"ended"`
+}
+
 // Racks are a namespace's racks, the default first.
 type Racks struct {
 	Racks []Rack `json:"racks"`
@@ -574,6 +615,8 @@ type Racks struct {
 type RackDetail struct {
 	Rack        Rack         `json:"rack"`
 	Connections []Connection `json:"connections"`
+	// Raises are the raises that are live in the rack.
+	Raises []Raise `json:"raises"`
 }
 
 // Included is how a rack includes a connection.

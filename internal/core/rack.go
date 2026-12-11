@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"context"
 	"strings"
+	"time"
+
+	"github.com/jlrickert/toolrack/internal/gateway"
 )
 
 // Racks: the named sets of a namespace's tools, and the one of them a
@@ -147,6 +150,8 @@ type RackView struct {
 	Namespace   Namespace
 	Rack        Rack
 	Connections []ConnectionState
+	// Raises are the raises that are live in the rack.
+	Raises []Raise
 }
 
 // Rack returns one of a namespace's racks by name.
@@ -165,6 +170,9 @@ func (s *Service) Rack(ctx context.Context, a Actor, namespace, name string) (Ra
 	}
 	for _, c := range list {
 		v.Connections = append(v.Connections, s.stateOf(c))
+	}
+	if v.Raises, err = s.gateway.Raises(ctx, ns.ID, v.Rack.ID); err != nil {
+		return RackView{}, err
 	}
 	return v, nil
 }
@@ -306,4 +314,67 @@ func (s *Service) RackConnection(ctx context.Context, a Actor, namespace, rack s
 		}
 	}
 	return v, nil
+}
+
+// How long a raise lasts when nothing says, and the most it may.
+const (
+	DefaultRaise = gateway.DefaultRaise
+	MaxRaise     = gateway.MaxRaise
+)
+
+// Raise makes calls to the named tools run at once in a rack for d, where
+// they would have needed a draft, and returns the rack's live raises. tools
+// are the names an agent knows them by, and d zero is DefaultRaise.
+//
+// It is a managing act: a person's, or an access token's that was made to
+// manage. Nothing that comes through the agent endpoint has it, so an
+// agent never raises its own tools.
+func (s *Service) Raise(ctx context.Context, a Actor, namespace, rack string, tools []string, d time.Duration) ([]Raise, error) {
+	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return nil, err
+	}
+	rackID, err := s.rackID(ctx, ns, rack)
+	if err != nil {
+		return nil, err
+	}
+	live, err := s.gateway.Raise(ctx, ns.ID, rackID, a.Person.ID, tools, d)
+	if err != nil {
+		return nil, found(err)
+	}
+	s.log.Info("tools raised in a rack", "by", a.Person.Username, "namespace", ns.Name, "rack", cmp.Or(rack, DefaultRack), "tools", len(tools), "for", cmp.Or(d, DefaultRaise).String())
+	return live, nil
+}
+
+// Raises lists the raises that are live in a rack.
+func (s *Service) Raises(ctx context.Context, a Actor, namespace, rack string) ([]Raise, error) {
+	ns, err := s.tools(a, Read, namespace)
+	if err != nil {
+		return nil, err
+	}
+	rackID, err := s.rackID(ctx, ns, rack)
+	if err != nil {
+		return nil, err
+	}
+	live, err := s.gateway.Raises(ctx, ns.ID, rackID)
+	return live, found(err)
+}
+
+// EndRaises ends the raises of the named tools in a rack, or every raise
+// there when tools is nil, and returns how many it ended.
+func (s *Service) EndRaises(ctx context.Context, a Actor, namespace, rack string, tools []string) (int, error) {
+	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return 0, err
+	}
+	rackID, err := s.rackID(ctx, ns, rack)
+	if err != nil {
+		return 0, err
+	}
+	n, err := s.gateway.EndRaises(ctx, ns.ID, rackID, tools)
+	if err != nil {
+		return 0, found(err)
+	}
+	s.log.Info("raises ended in a rack", "by", a.Person.Username, "namespace", ns.Name, "rack", cmp.Or(rack, DefaultRack), "ended", n)
+	return int(n), nil
 }
