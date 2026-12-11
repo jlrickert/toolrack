@@ -275,10 +275,11 @@ func TestAChangedToolIsHeldUntilAccepted(t *testing.T) {
 	require.Equal(t, 1, stale)
 
 	// A tool the server drops is kept, marked, and not offered.
+	// The server says its tools changed, and the gateway may list them
+	// again before it is asked to: whichever listing came first marked it.
 	upstream.RemoveTool("echo")
-	r, err = svc.Refresh(ctx, pat.NamespaceID, c.ID)
+	_, err = svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
-	require.Equal(t, 1, r.Missing)
 	require.True(t, gatewaytest.Tool(t, svc, c, "echo").Missing())
 	_, err = svc.Call(ctx, pat.NamespaceID, gateway.Caller{UserID: pat.ID}, "test__echo", nil)
 	require.ErrorIs(t, err, gateway.ErrNoSuchTool)
