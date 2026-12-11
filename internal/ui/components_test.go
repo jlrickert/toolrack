@@ -58,7 +58,7 @@ func styled(t *testing.T) []string {
 
 // layoutOnly are the classes of the page that is one narrow column. The
 // gallery has the rail, so it cannot show them.
-var layoutOnly = []string{"solo", "solo-head", "wide", "lede"}
+var layoutOnly = []string{"solo", "wide", "lede"}
 
 func TestTemplatesUseOnlyStyledClasses(t *testing.T) {
 	known := styled(t)
@@ -98,11 +98,12 @@ func TestGalleryIsForDevelopment(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, getAs(t, on, nil, ui.GalleryPath).Code)
 }
 
+// tokenBlock is a block of tokens: the sizes, or one theme's colors.
+var tokenBlock = regexp.MustCompile(`(?s):root(?:\[data-theme="([a-z-]+)"\])? \{(.*?)\}`)
+
 func TestStylesheetUsesTokens(t *testing.T) {
-	css := stylesheet(t)
-	root := css[strings.Index(css, ":root {"):]
-	rest := root[strings.Index(root, "}")+1:]
-	// Past the tokens, a color is a token.
+	rest := tokenBlock.ReplaceAllString(stylesheet(t), "")
+	// Past the tokens and the themes, a color is a token.
 	require.NotRegexp(t, `#[0-9a-fA-F]{3,8}\b`, rest, "a color outside the tokens")
 	require.NotRegexp(t, `\brgba?\(|\bhsla?\(`, rest, "a color outside the tokens")
 }
@@ -127,22 +128,44 @@ func luminance(t *testing.T, hex string) float64 {
 	return sum
 }
 
+// themes returns each theme's colors by token, the default theme under "".
+// A color is its light and its dark value.
+func themes(t *testing.T) map[string]map[string][2]string {
+	t.Helper()
+	out := map[string]map[string][2]string{}
+	for _, block := range tokenBlock.FindAllStringSubmatch(stylesheet(t), -1) {
+		colors := map[string][2]string{}
+		for _, m := range tokenColor.FindAllStringSubmatch(block[2], -1) {
+			colors[m[1]] = [2]string{m[2], m[3]}
+		}
+		if len(colors) == 0 {
+			continue // the sizes
+		}
+		require.NotContains(t, out, block[1], "a theme with two blocks")
+		out[block[1]] = colors
+	}
+	return out
+}
+
+// Rule: in every theme, light and dark, text can be read: 4.5:1 or more on
+// the surfaces it is written on. Words are written on all three surfaces;
+// a signal color on the page and on a card; a filled button's words on its
+// fill.
 func TestTextColorsHaveContrast(t *testing.T) {
-	tokens := map[string][2]string{}
-	for _, m := range tokenColor.FindAllStringSubmatch(stylesheet(t), -1) {
-		tokens[m[1]] = [2]string{m[2], m[3]}
+	type pair struct{ fg, bg string }
+	var pairs []pair
+	for _, fg := range []string{"ink", "ink-dim", "link", "direct", "draft", "ok", "warn", "err"} {
+		pairs = append(pairs, pair{fg, "surface"}, pair{fg, "surface-raised"})
 	}
-	surfaces := []string{"surface", "surface-raised"}
-	text := []string{"ink", "ink-dim", "direct", "draft", "ok", "warn", "err"}
-	for _, name := range append(slices.Clone(surfaces), text...) {
-		require.Contains(t, tokens, name)
-	}
-	for scheme, label := range []string{"light", "dark"} {
-		for _, bg := range surfaces {
-			for _, fg := range text {
-				a, b := luminance(t, tokens[fg][scheme]), luminance(t, tokens[bg][scheme])
+	pairs = append(pairs, pair{"ink", "surface-high"}, pair{"action-ink", "link"}, pair{"action-ink", "err"})
+	for name, tokens := range themes(t) {
+		for _, p := range pairs {
+			require.Contains(t, tokens, p.fg)
+			require.Contains(t, tokens, p.bg)
+			for scheme, label := range []string{"light", "dark"} {
+				a, b := luminance(t, tokens[p.fg][scheme]), luminance(t, tokens[p.bg][scheme])
 				ratio := (max(a, b) + 0.05) / (min(a, b) + 0.05)
-				require.GreaterOrEqual(t, ratio, 4.5, fmt.Sprintf("%s: --%s on --%s is %.2f:1", label, fg, bg, ratio))
+				require.GreaterOrEqual(t, ratio, 4.5, fmt.Sprintf("theme %q, %s: --%s on --%s is %.2f:1", name, label, p.fg, p.bg, ratio))
 			}
 		}
 	}

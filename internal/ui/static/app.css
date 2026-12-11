@@ -1,8 +1,8 @@
 /* toolrack UI. One stylesheet, no build step.
  *
- * Order: fonts, tokens, base elements, layout, components (alphabetical),
- * narrow units, narrow screens, motion. Every color, size, and space below
- * the tokens is a token. The two widths at which the page changes shape are
+ * Order: fonts, tokens, themes, base elements, layout, components
+ * (alphabetical), narrow units, narrow screens, motion. Every color, size,
+ * and space below the themes is a token. The two widths at which the page changes shape are
  * written out where they are used, because a query cannot read a token.
  * A component is one class; a variant is a second class on the same element.
  * The page at /admin/components shows each one when TOOLRACK_DEV_GALLERY is
@@ -32,23 +32,13 @@
   font-display: swap;
 }
 
-/* Tokens. A color is light-dark(light, dark); the scheme follows the system
- * unless scheme.js has stored a choice in data-scheme. */
+/* Tokens. The sizes, spaces and times are here; the colors are a theme's,
+ * below. */
 
 :root {
   color-scheme: light dark;
 
-  --surface: light-dark(#f4f6f8, #12171c);
-  --surface-raised: light-dark(#e6eaee, #1b2229);
-  --line: light-dark(#cfd6dd, #2a333c);
-  --line-strong: light-dark(#7c8895, #5b6875);
-  --ink: light-dark(#16202a, #e3e8ed);
-  --ink-dim: light-dark(#445260, #9aa7b4);
-  --direct: light-dark(#0a6676, #4fc3d4);
-  --draft: light-dark(#5b39bd, #a892f5);
-  --ok: light-dark(#246a40, #6cc08b);
-  --warn: light-dark(#855000, #e0a348);
-  --err: light-dark(#ab2c25, #f0847b);
+  --line-strong: color-mix(in oklab, var(--line), var(--ink) 45%);
   --scrim: light-dark(#16202a99, #000000b3);
   --shadow: light-dark(#16202a55, #000000a6);
 
@@ -68,8 +58,8 @@
   --s5: 1.5rem;
   --s6: 2.5rem;
 
-  --rail: 11rem;
-  --gutter: 9.5rem;
+  --rail: 12rem;
+  --bar: 3.25rem;
   --measure: 76rem;
   --prose: 68ch;
   --form: 24rem;
@@ -79,14 +69,192 @@
   --column: 16rem;
   --number: 2rem;
   --drop: 10vh;
-  --radius: 2px;
-  --edge: 3px;
   --toast: 22rem;
-  --lift: 0 0.75rem 2rem -0.75rem;
-  --stay: 8s;
-  --slide: 240ms;
+  --radius: 6px;
+  --radius-card: 10px;
+  --pill: 999px;
+  --edge: 3px;
   --underline: 0.2em;
+  --lift: 0 0.75rem 2rem -0.75rem;
   --quick: 120ms;
+  --slide: 240ms;
+  --stay: 8s;
+}
+
+/* Themes. Each is one block of colors, and a color is light-dark(light,
+ * dark). The first is the default; the server names another in data-theme
+ * when a person has chosen one. Light or dark follows the system unless
+ * scheme.js has stored a choice in data-scheme. A test checks that the text
+ * colors of every theme can be read on its surfaces. */
+
+:root {
+  --surface: light-dark(#faf3ee, #160c10);
+  --surface-raised: light-dark(#ffffff, #221318);
+  --surface-high: light-dark(#f5e5dd, #2e1a22);
+  --line: light-dark(#e5d2c8, #3d232c);
+  --ink: light-dark(#2d1f1f, #f2dfd8);
+  --ink-dim: light-dark(#7a5c5c, #a88b86);
+  --accent: light-dark(#c9485a, #e47587);
+  --link: light-dark(#a82f47, #f4a0ab);
+  --action-ink: light-dark(#ffffff, #160c10);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#467954, #7bc58a);
+  --warn: light-dark(#9e6018, #e6b35a);
+  --err: light-dark(#b23a4c, #e66878);
+}
+
+:root[data-theme="synapse"] {
+  --surface: light-dark(#f4f6fa, #0a0e1a);
+  --surface-raised: light-dark(#ffffff, #131a2e);
+  --surface-high: light-dark(#eceef6, #1c2540);
+  --line: light-dark(#d9dce8, #243154);
+  --ink: light-dark(#0f172a, #e2e8f0);
+  --ink-dim: light-dark(#5f6b80, #94a3b8);
+  --accent: light-dark(#7c3aed, #a78bfa);
+  --link: light-dark(#6d28d9, #f472b6);
+  --action-ink: light-dark(#ffffff, #0a0e1a);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#048059, #34d399);
+  --warn: light-dark(#a06119, #e6b35a);
+  --err: light-dark(#d82525, #f87171);
+}
+
+:root[data-theme="gyrus"] {
+  --surface: light-dark(#fbf6f2, #1c1418);
+  --surface-raised: light-dark(#ffffff, #281e25);
+  --surface-high: light-dark(#f1e5df, #382934);
+  --line: light-dark(#e0cfc9, #443340);
+  --ink: light-dark(#2c1f26, #f5e6e0);
+  --ink-dim: light-dark(#6b5560, #b59ca3);
+  --accent: light-dark(#b85a77, #da8da1);
+  --link: light-dark(#8a3a57, #eda5b5);
+  --action-ink: light-dark(#ffffff, #1c1418);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#51795b, #7fbe8e);
+  --warn: light-dark(#a16219, #e6b35a);
+  --err: light-dark(#a8425a, #e07590);
+}
+
+:root[data-theme="dendrite"] {
+  --surface: light-dark(#f5f1e8, #0f1612);
+  --surface-raised: light-dark(#ffffff, #1a2520);
+  --surface-high: light-dark(#ece5d6, #25342c);
+  --line: light-dark(#d7cdb8, #324438);
+  --ink: light-dark(#1f2520, #dce8dd);
+  --ink-dim: light-dark(#5e6b5f, #8fa597);
+  --accent: light-dark(#2d4a35, #5ddfa8);
+  --link: light-dark(#1f6b4d, #7be5b3);
+  --action-ink: light-dark(#ffffff, #0f1612);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#317a57, #5ddfa8);
+  --warn: light-dark(#9c5f18, #e6b35a);
+  --err: light-dark(#b04a3d, #e08770);
+}
+
+:root[data-theme="myelin"] {
+  --surface: light-dark(#f8f4ea, #14130e);
+  --surface-raised: light-dark(#ffffff, #1f1d14);
+  --surface-high: light-dark(#f0e7d0, #2c291e);
+  --line: light-dark(#dcceaa, #3a3527);
+  --ink: light-dark(#2a2418, #ede6d0);
+  --ink-dim: light-dark(#6b6149, #a89f84);
+  --accent: light-dark(#b8893a, #d9a55a);
+  --link: light-dark(#8b6422, #e8bd78);
+  --action-ink: light-dark(#ffffff, #14130e);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#5c7740, #a8c77a);
+  --warn: light-dark(#9e6018, #e6b35a);
+  --err: light-dark(#b05434, #e08a6a);
+}
+
+:root[data-theme="limbic"] {
+  --surface: light-dark(#f8f3fa, #150e1f);
+  --surface-raised: light-dark(#ffffff, #21172e);
+  --surface-high: light-dark(#efe6f2, #2d2042);
+  --line: light-dark(#ddd0e2, #3d2d55);
+  --ink: light-dark(#221530, #ebe0f0);
+  --ink-dim: light-dark(#6b5680, #a88fbf);
+  --accent: light-dark(#6e3b8c, #b58ad9);
+  --link: light-dark(#5a2c7a, #c9a3e8);
+  --action-ink: light-dark(#ffffff, #150e1f);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#4e785d, #88d4a0);
+  --warn: light-dark(#9e6018, #e6b35a);
+  --err: light-dark(#b53d6f, #f177ab);
+}
+
+:root[data-theme="caldera"] {
+  --surface: light-dark(#f5f0e8, #0e0f12);
+  --surface-raised: light-dark(#ffffff, #1a1c21);
+  --surface-high: light-dark(#ece4d5, #262931);
+  --line: light-dark(#d9cfbc, #2f333c);
+  --ink: light-dark(#1a1c21, #ece6dd);
+  --ink-dim: light-dark(#6b6457, #9a9389);
+  --accent: light-dark(#c24617, #e2552b);
+  --link: light-dark(#a33a0f, #f2a65a);
+  --action-ink: light-dark(#ffffff, #0e0f12);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#50754d, #6b9f71);
+  --warn: light-dark(#9b5e18, #e6b35a);
+  --err: light-dark(#b23b22, #d26352);
+}
+
+:root[data-theme="topofold"] {
+  --surface: light-dark(#f7f2e8, #14201a);
+  --surface-raised: light-dark(#fbf8f2, #1b2a22);
+  --surface-high: light-dark(#efe7d4, #25382d);
+  --line: light-dark(#d9d2c2, #324638);
+  --ink: light-dark(#1f2a24, #e8e2d2);
+  --ink-dim: light-dark(#5c6b62, #95a599);
+  --accent: light-dark(#2d5a3e, #6baa7a);
+  --link: light-dark(#2d5a3e, #95c7a1);
+  --action-ink: light-dark(#ffffff, #14201a);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#3f7a4f, #6baa7a);
+  --warn: light-dark(#9c5f18, #e6b35a);
+  --err: light-dark(#a93a28, #e08a6a);
+}
+
+:root[data-theme="kanagawa-wave"] {
+  --surface: light-dark(#f2ecbc, #1f1f28);
+  --surface-raised: light-dark(#e7dba0, #2a2a37);
+  --surface-high: light-dark(#e4d794, #363646);
+  --line: light-dark(#716e61, #54546d);
+  --ink: light-dark(#545464, #dcd7ba);
+  --ink-dim: light-dark(#43436c, #c8c093);
+  --accent: light-dark(#624c83, #957fb8);
+  --link: light-dark(#455e8c, #7e9cd8);
+  --action-ink: light-dark(#ffffff, #1f1f28);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#52653a, #98bb6c);
+  --warn: light-dark(#885315, #e6b35a);
+  --err: light-dark(#ba1d1d, #ef6868);
+}
+
+:root[data-theme="kanagawa-dragon"] {
+  --surface: light-dark(#f2ecbc, #181616);
+  --surface-raised: light-dark(#e7dba0, #282727);
+  --surface-high: light-dark(#e4d794, #393836);
+  --line: light-dark(#716e61, #54546d);
+  --ink: light-dark(#545464, #c5c9c5);
+  --ink-dim: light-dark(#43436c, #c8c093);
+  --accent: light-dark(#624c83, #8992a7);
+  --link: light-dark(#455e8c, #8ba4b0);
+  --action-ink: light-dark(#ffffff, #181616);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#52653a, #98bb6c);
+  --warn: light-dark(#885315, #e6b35a);
+  --err: light-dark(#ba1d1d, #ee5f5f);
 }
 
 [data-scheme="light"] {
@@ -138,13 +306,13 @@ p {
 }
 
 a {
-  color: inherit;
+  color: var(--link);
 }
 
 a,
 .link {
   text-decoration: underline;
-  text-decoration-color: var(--line-strong);
+  text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
   text-underline-offset: var(--underline);
 }
 
@@ -157,6 +325,10 @@ code,
 pre {
   font-family: var(--mono);
   font-size: 0.93em;
+}
+
+code {
+  overflow-wrap: break-word;
 }
 
 button,
@@ -189,12 +361,17 @@ input[type="tel"] {
   font-family: var(--mono);
 }
 
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
 input:user-invalid {
   border-color: var(--err);
 }
 
 :focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -202,36 +379,43 @@ form {
   margin: 0;
 }
 
-/* Layout: a rail and a stack of units for signed-in pages, one narrow column
- * for the rest. */
+/* Layout: a bar across the top; under it a rail and a stack of units for
+ * signed-in pages, and one narrow column for the rest. */
 
 .shell {
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   min-height: 100dvh;
+}
+
+.shell > .topbar {
+  grid-column: 1 / -1;
 }
 
 .rail {
   position: sticky;
-  top: 0;
+  top: var(--bar);
   display: flex;
   flex-direction: column;
   gap: var(--s4);
-  height: 100dvh;
-  padding: var(--s4) 0;
+  height: calc(100dvh - var(--bar));
+  padding: var(--s4) var(--s2);
   overflow-y: auto;
   background: var(--surface-raised);
   border-right: 1px solid var(--line);
 }
 
 .rail h2 {
-  padding: 0 var(--s4);
+  padding: 0 var(--s2);
   font-size: var(--t-small);
   font-weight: 400;
   color: var(--ink-dim);
 }
 
 .rail ul {
+  display: grid;
+  gap: var(--s1);
   margin: var(--s1) 0 0;
   padding: 0;
   list-style: none;
@@ -239,18 +423,18 @@ form {
 
 .rail li a {
   display: block;
-  padding: var(--s1) var(--s4);
-  border-left: var(--edge) solid transparent;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  color: inherit;
   text-decoration: none;
 }
 
 .rail li a:hover {
-  background: var(--surface);
+  background: var(--surface-high);
 }
 
 .rail li a[aria-current] {
-  border-left-color: var(--ink);
-  background: var(--surface);
+  background: var(--surface-high);
   font-weight: 600;
 }
 
@@ -261,17 +445,6 @@ form {
   flex: 1;
   flex-direction: column;
   gap: var(--s4);
-}
-
-/* The namespace switcher: which namespace the pages are in, and the others
- * a person can go to. A details element, so it needs no script. */
-.switcher summary {
-  padding: var(--s1) var(--s4);
-  cursor: pointer;
-}
-
-.switcher summary:hover {
-  background: var(--surface);
 }
 
 /* Planned: a page that has its place and is not built yet. After an entry
@@ -291,42 +464,31 @@ p.planned {
 }
 
 .rail-foot {
-  display: grid;
-  gap: var(--s2);
-  padding: var(--s3) var(--s4) 0;
+  padding: var(--s3) var(--s2) 0;
   border-top: 1px solid var(--line);
 }
 
 .shell > main {
   min-width: 0;
   max-width: var(--measure);
-  border-right: 1px solid var(--line);
-}
-
-.solo-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s4);
-  padding: var(--s3) var(--s5);
-  border-bottom: 1px solid var(--line);
-}
-
-.solo-head > div {
-  display: flex;
-  align-items: center;
-  gap: var(--s4);
+  padding-bottom: var(--s6);
 }
 
 .solo {
   width: 100%;
   max-width: var(--form);
-  margin: var(--drop) auto 0;
-  padding: 0 var(--s4) var(--s6);
+  margin: var(--drop) auto var(--s6);
+  padding: var(--s5);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
 }
 
 .solo.wide {
   max-width: var(--form-wide);
+  padding: 0 var(--s4);
+  background: none;
+  border: 0;
 }
 
 .solo h1 {
@@ -334,11 +496,7 @@ p.planned {
 }
 
 .solo .unit {
-  border-top: 1px solid var(--line);
-}
-
-.solo .unit + .unit {
-  border-top: 0;
+  margin-inline: 0;
 }
 
 /* Components */
@@ -356,22 +514,18 @@ p.planned {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  padding: 0 var(--s4);
   font-size: var(--t-lead);
   font-weight: 700;
+  color: inherit;
   text-decoration: none;
-}
-
-.solo-head .brand {
-  padding: 0;
 }
 
 .button {
   display: inline-block;
   padding: var(--s2) var(--s4);
-  background: var(--ink);
-  color: var(--surface);
-  border: 1px solid var(--ink);
+  background: var(--link);
+  color: var(--action-ink);
+  border: 1px solid var(--link);
   border-radius: var(--radius);
   font-weight: 600;
   line-height: 1.25;
@@ -380,8 +534,8 @@ p.planned {
 }
 
 .button:hover {
-  background: var(--ink-dim);
-  border-color: var(--ink-dim);
+  background: color-mix(in oklab, var(--link), var(--ink) 18%);
+  border-color: color-mix(in oklab, var(--link), var(--ink) 18%);
 }
 
 .button.quiet {
@@ -392,8 +546,8 @@ p.planned {
 }
 
 .button.quiet:hover {
-  background: var(--surface-raised);
-  border-color: var(--ink);
+  background: var(--surface-high);
+  border-color: var(--accent);
 }
 
 .button.danger {
@@ -415,7 +569,7 @@ p.planned {
   margin: 0;
   padding: var(--s2) var(--s3);
   overflow-x: auto;
-  background: var(--surface-raised);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   white-space: pre-wrap;
@@ -425,10 +579,11 @@ p.planned {
 .confirm {
   width: min(var(--dialog), calc(100vw - var(--s6)));
   padding: 0;
-  background: var(--surface);
+  background: var(--surface-raised);
   color: var(--ink);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--lift) var(--shadow);
 }
 
 .confirm:modal {
@@ -443,7 +598,6 @@ p.planned {
 
 .confirm h2 {
   padding: var(--s3) var(--s4);
-  background: var(--surface-raised);
   border-bottom: 1px solid var(--line);
 }
 
@@ -452,9 +606,12 @@ p.planned {
 }
 
 .count {
-  display: block;
+  padding: 0 var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--pill);
   font-family: var(--mono);
   font-size: var(--t-small);
+  font-weight: 400;
   color: var(--ink-dim);
 }
 
@@ -487,10 +644,10 @@ p.planned {
 .data thead th {
   position: sticky;
   top: 0;
-  background: var(--surface);
+  background: var(--surface-raised);
   font-size: var(--t-small);
   color: var(--ink-dim);
-  border-bottom-color: var(--line-strong);
+  border-bottom-color: var(--line);
 }
 
 .data tbody tr:last-child > * {
@@ -516,7 +673,7 @@ p.planned {
   gap: var(--s3);
   padding: var(--s3) var(--s5);
   background: var(--surface-raised);
-  border-top: 1px solid var(--line-strong);
+  border-top: 1px solid var(--line);
 }
 
 .decide p {
@@ -531,6 +688,7 @@ p.planned {
   width: 100%;
   border-collapse: collapse;
   border: 1px solid var(--line);
+  border-radius: var(--radius);
   font-family: var(--mono);
   font-size: var(--t-small);
 }
@@ -551,11 +709,11 @@ p.planned {
 }
 
 .diff .add {
-  background: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  background: color-mix(in srgb, var(--ok) 14%, var(--surface-raised));
 }
 
 .diff .del {
-  background: color-mix(in srgb, var(--err) 14%, var(--surface));
+  background: color-mix(in srgb, var(--err) 14%, var(--surface-raised));
 }
 
 .empty {
@@ -624,11 +782,11 @@ p.planned {
 
 .flash {
   max-width: none;
-  margin: var(--s4) var(--s5);
+  margin: 0 var(--s5) var(--s4);
   padding: var(--s2) var(--s3);
-  background: var(--surface-raised);
-  border: 1px solid var(--line-strong);
-  border-left-width: var(--edge);
+  background: var(--surface-high);
+  border: 1px solid var(--line);
+  border-left: var(--edge) solid var(--line-strong);
   border-radius: var(--radius);
 }
 
@@ -651,10 +809,6 @@ p.planned {
 
 .flash > .secret {
   margin-top: var(--s2);
-}
-
-.flash + .unit {
-  border-top: 1px solid var(--line);
 }
 
 .solo .flash,
@@ -693,9 +847,9 @@ p.planned {
 .mode {
   display: inline-block;
   padding: 0 var(--s2);
+  background: color-mix(in oklab, currentColor 12%, transparent);
   border: 1px solid currentColor;
-  border-left-width: var(--edge);
-  border-radius: var(--radius);
+  border-radius: var(--pill);
   font-family: var(--mono);
   font-size: var(--t-small);
 }
@@ -723,7 +877,6 @@ p.planned {
   justify-content: space-between;
   gap: var(--s3);
   padding: var(--s5) var(--s5) var(--s4);
-  border-bottom: 1px solid var(--line-strong);
 }
 
 .pager {
@@ -740,8 +893,9 @@ p.planned {
 }
 
 .scheme {
-  display: grid;
-  gap: var(--s1);
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   font-size: var(--t-small);
   color: var(--ink-dim);
 }
@@ -765,14 +919,10 @@ p.planned {
 }
 
 .scheme select {
+  width: auto;
   padding: var(--s1);
   font-size: var(--t-small);
   color: var(--ink);
-}
-
-.solo-head .scheme {
-  grid-auto-flow: column;
-  align-items: center;
 }
 
 .scroll {
@@ -796,10 +946,10 @@ p.planned {
   position: absolute;
   top: var(--s2);
   left: var(--s2);
-  z-index: 1;
+  z-index: 3;
   padding: var(--s2) var(--s4);
-  background: var(--ink);
-  color: var(--surface);
+  background: var(--link);
+  color: var(--action-ink);
   border-radius: var(--radius);
   font-weight: 600;
 }
@@ -903,6 +1053,51 @@ p.planned {
   counter-reset: step;
 }
 
+/* The namespace switcher, in the bar: which namespace the pages are in, and
+ * the others a person can go to. A details element, so it needs no script. */
+.switcher {
+  position: relative;
+}
+
+.switcher summary {
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.switcher summary:hover {
+  background: var(--surface-high);
+}
+
+.switcher ul {
+  position: absolute;
+  top: calc(100% + var(--s1));
+  left: 0;
+  display: grid;
+  gap: var(--s1);
+  min-width: max-content;
+  margin: 0;
+  padding: var(--s1);
+  list-style: none;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--lift) var(--shadow);
+}
+
+.switcher li a {
+  display: block;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+
+.switcher li a:hover,
+.switcher li a[aria-current] {
+  background: var(--surface-high);
+}
+
 /* Toasts: what a change answers with. They float over the top right corner,
  * so nothing in the page moves. An ok toast goes by itself after --stay,
  * waiting while the pointer or the focus is on it; a warn toast stays until
@@ -912,10 +1107,10 @@ p.planned {
   align-items: flex-start;
   gap: var(--s3);
   padding: var(--s3) var(--s4);
-  background: var(--surface-raised);
-  border: 1px solid var(--line-strong);
+  background: var(--surface-high);
+  border: 1px solid var(--line);
   border-left: var(--edge) solid var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   box-shadow: var(--lift) var(--shadow);
   pointer-events: auto;
 }
@@ -948,7 +1143,7 @@ p.planned {
 
 .toasts {
   position: fixed;
-  top: var(--s4);
+  top: calc(var(--bar) + var(--s4));
   right: var(--s4);
   z-index: 2;
   display: grid;
@@ -971,15 +1166,46 @@ p.planned {
   }
 }
 
-.unit {
-  display: grid;
-  grid-template-columns: var(--gutter) minmax(0, 1fr);
+/* The bar across the top of every page: the brand, the namespace switcher
+ * on a page that has one, and at its end the appearance menu and who is
+ * signed in. */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  min-height: var(--bar);
+  padding: var(--s2) var(--s4);
+  background: var(--surface-raised);
   border-bottom: 1px solid var(--line);
+}
+
+.topbar a,
+.topbar .link {
+  color: inherit;
+}
+
+.topbar > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  margin-left: auto;
+}
+
+.unit {
+  margin: 0 var(--s5) var(--s4);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
 }
 
 .unit-body {
   min-width: 0;
-  padding: var(--s4) var(--s5);
+  padding: var(--s4);
   container-type: inline-size;
 }
 
@@ -992,18 +1218,24 @@ p.planned {
 }
 
 .unit-label {
-  padding: var(--s4);
-  background: var(--surface-raised);
-  border-right: 1px solid var(--line);
-  border-left: var(--edge) solid transparent;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--line);
 }
 
-.unit.direct > .unit-label {
-  border-left-color: var(--direct);
+.unit-label > .hint {
+  margin: 0;
 }
 
-.unit.draft > .unit-label {
-  border-left-color: var(--draft);
+.unit.direct {
+  border-left: var(--edge) solid var(--direct);
+}
+
+.unit.draft {
+  border-left: var(--edge) solid var(--draft);
 }
 
 .visually-hidden {
@@ -1060,13 +1292,17 @@ p.planned {
   }
 }
 
-/* Narrow screens: the rail lies across the top, and a unit's label sits
- * above its content. */
+/* Narrow screens: the bar is no longer held at the top, and the rail lies
+ * across the page under it. */
 
 @media (max-width: 45rem) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .topbar {
+    position: static;
   }
 
   .rail {
@@ -1075,12 +1311,11 @@ p.planned {
     align-items: baseline;
     gap: var(--s2) var(--s4);
     height: auto;
-    padding: var(--s3) var(--s4);
+    padding: var(--s2) var(--s4);
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
 
-  .rail .brand,
   .rail h2 {
     padding: 0;
   }
@@ -1092,22 +1327,8 @@ p.planned {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--s1) var(--s3);
+    gap: var(--s1) var(--s2);
     margin: 0;
-  }
-
-  .rail li a {
-    padding: var(--s1) 0;
-    border-left: 0;
-    border-bottom: var(--edge) solid transparent;
-  }
-
-  .rail li a[aria-current] {
-    border-bottom-color: var(--ink);
-  }
-
-  .switcher summary {
-    padding: var(--s1) 0;
   }
 
   .rail-nav {
@@ -1119,16 +1340,8 @@ p.planned {
   }
 
   .rail-foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
     width: 100%;
-    margin: 0;
     padding: var(--s2) 0 0;
-  }
-
-  .shell > main {
-    border-right: 0;
   }
 
   .page-head {
@@ -1136,24 +1349,15 @@ p.planned {
   }
 
   .unit {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .unit-label {
-    display: flex;
-    align-items: baseline;
-    gap: var(--s3);
-    padding: var(--s2) var(--s4);
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .unit-body {
-    padding: var(--s4);
+    margin: 0 var(--s4) var(--s4);
   }
 
   .flash {
-    margin: var(--s4);
+    margin: 0 var(--s4) var(--s4);
+  }
+
+  .toasts {
+    top: var(--s4);
   }
 
   .solo {
