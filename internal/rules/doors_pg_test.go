@@ -179,6 +179,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{"name":"absent","connector":"absent"}`},
+		page: &request{method: "POST", path: "/@{me}/connections", form: form("name", "absent", "connector", "absent")},
 	},
 	{
 		name: "see where a hosted connection's account stands", kind: read, method: "ConnectionSetup",
@@ -187,6 +188,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/connections/absent/setup"},
+		page: &request{method: "GET", path: "/@{me}/connections/absent" + "/setup/image/0"},
 	},
 	{
 		name: "set up a hosted connection's account", kind: manage, method: "SetUpConnection",
@@ -195,6 +197,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/setup", json: `{"action":"absent"}`},
+		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/setup", form: form("action", "absent")},
 	},
 	{
 		name: "disconnect a relay", kind: manage, method: "DisconnectRelay",

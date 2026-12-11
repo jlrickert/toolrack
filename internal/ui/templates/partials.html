@@ -29,7 +29,7 @@
 {{/* server: where a connection's server is. An address, or for a server on
      its owner's machine, its name there and the relay that reaches it. */}}
 {{define "server"}}
-{{- if .Relayed}}<span><code>{{.RelayServer}}</code> on the relay <code>{{.RelayName}}</code></span>{{else}}<code>{{.Address}}</code>{{end}}
+{{- if .Relayed}}<span><code>{{.RelayServer}}</code> on the relay <code>{{.RelayName}}</code></span>{{else if .Hosted}}<span>the connector <code>{{.Connector}}</code></span>{{else}}<code>{{.Address}}</code>{{end}}
 {{- end}}
 
 {{/* cli-sessions: Rows (machines the CLI is signed in on, each with the

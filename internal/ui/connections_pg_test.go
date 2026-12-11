@@ -18,6 +18,7 @@ import (
 var (
 	modeSelect = regexp.MustCompile(`<select id="mode-(\d+)" name="mode-\d+">`)
 	hashField  = regexp.MustCompile(`name="hash-(\d+)" value="([0-9a-f]{64})"`)
+	pictureURL = regexp.MustCompile(`<img src="(/@pat/connections/phone/setup/image/1\?v=[0-9a-f]{12})"`)
 	acceptForm = regexp.MustCompile(`action="(/@[a-z]+/connections/[a-z]+/tools/\d+/accept)">\s*<input type="hidden" name="csrf" value="[0-9a-f]+">\s*<input type="hidden" name="hash" value="([0-9a-f]{64})"`)
 )
 

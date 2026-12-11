@@ -417,6 +417,7 @@ var (
 	noticeCLIDenied     = newNotice("cli-denied", "The sign-in was denied. The CLI was not signed in.")
 
 	noticeConnectionAdded   = newNotice("connection-added", "The connection was added. Its tools are hidden until you turn them on.")
+	noticeHostedAdded       = newNotice("hosted-added", "The connection was added. Set up its account below. Its tools are hidden until you turn them on.")
 	noticeConnectionRemoved = newNotice("connection-removed", "The connection was removed.")
 	noticeRelayDisconnected = newNotice("relay-disconnected", "The relay was disconnected. It stays away until it is started again on its machine.")
 	noticeRefreshed         = newNotice("refreshed", "The tools were listed again.")

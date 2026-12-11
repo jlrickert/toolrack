@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -38,11 +41,17 @@ func (h *handler) mountConnections(r chi.Router) {
 	r.Post(one+"/refresh", h.postConnectionRefresh)
 	r.Post(one+"/credential", h.postConnectionCredential)
 	r.Post(one+"/remove", h.postConnectionRemove)
+	r.Post(one+setupPath, h.postConnectionSetup)
+	r.Get(one+setupPath+"/image/{item}", h.serveSetupImage)
 	r.Post(one+"/modes", h.postConnectionModes)
 	r.Post(one+"/tools/{tool}/accept", h.postToolAccept)
 	// A relay is its person's, whichever namespace they are looking at.
 	r.Post(relayDisconnectPath, h.postRelayDisconnect)
 }
+
+// setupPath is where a hosted connection's account is set up, below the
+// connection's own address.
+const setupPath = "/setup"
 
 // relayDisconnectPath is where a person disconnects one of their relays.
 const relayDisconnectPath = accountPath + "/relays/disconnect"
@@ -67,6 +76,8 @@ type connectionRow struct {
 	// Relayed says the server is on its owner's machine, behind a relay,
 	// and Offline that the relay is not connected just now.
 	Relayed, Offline bool
+	// Hosted says the tools come from an account on a connector service.
+	Hosted bool
 	// RemoveText is what removing the connection will do.
 	RemoveText string
 }
@@ -78,10 +89,14 @@ func connectionRowOf(namespace string, state core.ConnectionState) connectionRow
 	row := connectionRow{
 		Connection: c, URL: connectionURL(namespace, c.Name), State: "not listed yet", Listed: "never", Credential: "none",
 		Relayed:    c.Kind == core.KindRelay,
+		Hosted:     c.Kind == core.KindHosted,
 		RemoveText: "Its tools disappear from your agents at once, and its credential is deleted. This cannot be undone.",
 	}
-	if row.Relayed {
+	switch {
+	case row.Relayed:
 		row.RemoveText = "Its tools disappear from your agents at once. Nothing on your machine changes, and the relay will offer the server again."
+	case row.Hosted:
+		row.RemoveText = "Its tools disappear from your agents at once. The service behind it is told to sign the account out and to erase what it holds for you. This cannot be undone."
 	}
 	if c.ListedAt != nil {
 		row.Listed = c.ListedAt.UTC().Format(timeLayout)
@@ -144,12 +159,32 @@ type offerRow struct {
 	FieldID string
 }
 
+// connectorRow is a connector service a person may add a hosted connection
+// to: the connection that uses it, or the dialog that adds one. Its title,
+// summary and warning are the service's own text.
+type connectorRow struct {
+	Name, Title, Summary, Warning string
+	Features                      []string
+	Unreachable                   bool
+	// ConnectionName and ConnectionURL are set when it has been added.
+	ConnectionName, ConnectionURL string
+	// DialogID is the id of the dialog that adds it, and Field the
+	// arguments of the field that names the connection.
+	DialogID string
+	Field    map[string]any
+}
+
+// noWarning is what the dialog says for a connector whose service gives no
+// warning of its own.
+const noWarning = "This adds a connection to a service this server's operator runs. You set up your account on the connection's page, and its tools stay hidden until you turn them on."
+
 type connectionsData struct {
 	// URL is the page's own address, which its forms post to, and
 	// DisconnectURL where a relay is disconnected.
 	URL, DisconnectURL string
 	Connections        []connectionRow
 	Relays             []relayRow
+	Connectors         []connectorRow
 	Form               connectionForm
 	// CanStore is false when the server has no key to seal a credential.
 	CanStore bool
@@ -178,6 +213,24 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, name
 		}
 		data.Relays = append(data.Relays, row)
 	}
+	for _, o := range ns.Connectors {
+		row := connectorRow{
+			Name: o.Name, Title: o.Title, Summary: o.Summary, Warning: cmp.Or(o.Warning, noWarning), Unreachable: o.Unreachable,
+			ConnectionName: o.ConnectionName, DialogID: "add-connector-" + o.Name,
+			Field: map[string]any{
+				"ID": "name-connector-" + o.Name, "Name": "name", "Label": "Name for the connection", "Value": o.Name,
+				"Autocomplete": "off", "Capitalize": "none", "MaxLength": 32, "Required": true,
+				"Hint": "It starts the name of every tool, and cannot be changed later.",
+			},
+		}
+		for _, f := range o.Features {
+			row.Features = append(row.Features, f.Title)
+		}
+		if o.ConnectionID != 0 {
+			row.ConnectionURL = connectionURL(name, o.ConnectionName)
+		}
+		data.Connectors = append(data.Connectors, row)
+	}
 	v := h.userView(r, "Connections", name, data.URL)
 	v.Error = problem
 	show(h, w, h.t.connections, v, data)
@@ -191,12 +244,26 @@ func (h *handler) serveConnections(w http.ResponseWriter, r *http.Request) {
 	h.renderConnections(w, r, namespaceIn(r), connectionForm{Auth: credentialField("", authHint)}, "")
 }
 
-// postConnection adds a connection: to a server at an address, or, when the
-// form names a relay, to a server one of the person's relays offers. A
-// relay offers, and only its person adds.
+// postConnection adds a connection: to a server at an address, to a
+// connector when the form names one, or, when it names a relay, to a
+// server one of the person's relays offers. A relay offers, and only its
+// person adds.
 func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	namespace := namespaceIn(r)
+	if connector := r.PostFormValue("connector"); connector != "" {
+		added, err := h.core.AddHostedConnection(r.Context(), actor(r), namespace, strings.TrimSpace(r.PostFormValue("name")), connector)
+		c := added.Connection
+		h.settle(w, r, err, change{
+			what:  "connection added",
+			attrs: []any{"namespace", namespace, "connection", c.Name, "connector", connector},
+			again: func(problem string) {
+				h.renderConnections(w, r, namespace, connectionForm{Auth: credentialField("", authHint)}, problem)
+			},
+			to: connectionURL(namespace, c.Name), notice: noticeHostedAdded,
+		})
+		return
+	}
 	if relay := r.PostFormValue("relay"); relay != "" {
 		added, err := h.core.AddRelayConnection(r.Context(), actor(r), namespace,
 			strings.TrimSpace(r.PostFormValue("name")), relay, r.PostFormValue("server"))
@@ -266,12 +333,17 @@ type toolRow struct {
 	Missing bool
 	// Unusable says why the tool cannot be offered, or is empty.
 	Unusable string
+	// Off says the tool belongs to a part of its connector that is not
+	// turned on for the person: no agent of theirs is offered it, whatever
+	// its mode.
+	Off bool
 }
 
-func toolRowOf(t core.Tool) toolRow {
+func toolRowOf(t core.Tool, allowed core.Access) toolRow {
 	id := strconv.FormatInt(t.ID, 10)
 	return toolRow{
-		ID: t.ID, Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
+		Off: t.Connector != "" && !allowed.Allows(t.Feature),
+		ID:  t.ID, Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
 		Hash: t.Hash, Changed: t.Changed() && !t.Missing(), Missing: t.Missing(), Unusable: t.Unusable(),
 		Mode: selectField{
 			ID: modeField + id, Name: modeField + id, Label: "Mode of " + t.Name, LabelHidden: true,
@@ -297,8 +369,107 @@ type changedTool struct {
 	Diff      diffTable
 }
 
+// hostedAccount is a hosted connection's account as its page shows it. Every
+// string but StateLabel and Own is the connector service's own text.
+type hostedAccount struct {
+	State, StateLabel, StateClass string
+	// Own is what toolrack itself says about the state, when the service
+	// was not asked or did not answer.
+	Own     string
+	Message string
+	Show    []shownItem
+	// Form is what the service asks for, with Fields the arguments of each
+	// field, or nil.
+	Form    *core.SetupForm
+	Fields  []map[string]any
+	Actions []accountAction
+	// URL is where a step is posted. Refresh is how soon, in seconds, the
+	// unit asks again by itself, or zero.
+	URL     string
+	Refresh int
+}
+
+// shownItem is one thing a setup shows. ImageURL is where its picture is
+// served, for an image.
+type shownItem struct {
+	Kind, Label, Text, ImageURL string
+}
+
+// accountAction is something the person can press. Confirm holds the
+// dialog's arguments, for an action that asks first.
+type accountAction struct {
+	core.SetupAction
+	Confirm map[string]any
+}
+
+// fieldPrefix starts the name of a posted field of a setup's form, so that
+// no field the service names collides with the form's own.
+const fieldPrefix = "field-"
+
+// unlistedRefresh is how soon the account's unit asks again while its
+// tools are being listed for the first time.
+const unlistedRefresh = 2
+
+// hostedAccountOf describes a hosted connection's account for its page.
+func hostedAccountOf(row connectionRow, setup core.Setup, csrf string) *hostedAccount {
+	a := &hostedAccount{State: setup.State, Message: setup.Message, Form: setup.Form, URL: row.URL + setupPath, Refresh: setup.RefreshSeconds}
+	switch setup.State {
+	case core.SetupNeeded:
+		a.StateLabel, a.StateClass = "needs setting up", "warn"
+	case core.SetupWaiting:
+		a.StateLabel = "waiting"
+	case core.SetupReady:
+		a.StateLabel, a.StateClass = "ready", "ok"
+		if row.ListedAt == nil {
+			// The tools are being listed. The unit asks until they are.
+			a.Refresh = unlistedRefresh
+		}
+	case core.SetupOff:
+		a.StateLabel = "turned off"
+		a.Own = "This connector is not turned on for you, so none of its tools are offered to your agents. Ask the administrator of this server. You can still remove the connection."
+	case core.SetupUnreachable:
+		a.StateLabel, a.StateClass = "unreachable", "err"
+		a.Own = "The service behind this connection did not answer. Calls to its tools fail until it does. Load the page again in a moment."
+	default:
+		a.StateLabel, a.StateClass = "failed", "err"
+	}
+	for i, it := range setup.Show {
+		item := shownItem{Kind: it.Kind, Label: it.Label, Text: it.Text}
+		if it.Kind == core.ShowImage {
+			// The address changes with the picture, so a new one is fetched.
+			sum := sha256.Sum256(it.Image)
+			item.ImageURL = row.URL + setupPath + "/image/" + strconv.Itoa(i) + "?v=" + hex.EncodeToString(sum[:6])
+		}
+		a.Show = append(a.Show, item)
+	}
+	if f := setup.Form; f != nil {
+		for _, field := range f.Fields {
+			a.Fields = append(a.Fields, map[string]any{
+				"ID": "setup-" + field.Name, "Name": fieldPrefix + field.Name, "Label": field.Label, "Type": field.Kind,
+				"Hint": field.Hint, "Required": field.Required, "Autocomplete": "off", "MaxLength": 256,
+			})
+		}
+	}
+	for _, act := range setup.Actions {
+		action := accountAction{SetupAction: act}
+		if act.Confirm != "" {
+			action.Confirm = map[string]any{
+				"ID": "setup-" + act.Name, "Open": act.Label, "Title": act.Label + "?", "Text": act.Confirm,
+				"Action": a.URL, "CSRF": csrf, "Name": "action", "Value": act.Name, "Submit": act.Label, "Danger": act.Danger,
+			}
+			if act.Danger {
+				action.Confirm["Class"] = "button quiet danger"
+			}
+		}
+		a.Actions = append(a.Actions, action)
+	}
+	return a
+}
+
 type connectionData struct {
-	C       connectionRow
+	C connectionRow
+	// Account is a hosted connection's account, and nil for any other.
+	Account *hostedAccount
 	Tools   []toolRow
 	Changed []changedTool
 	Filter  filterForm
@@ -318,8 +489,12 @@ type connectionData struct {
 }
 
 // toolsPart is the id of the list of tools, which a filter or a pager
-// replaces alone.
-const toolsPart = "tools"
+// replaces alone, and accountPart the id of a hosted connection's account,
+// which asks again by itself while its setup is waiting.
+const (
+	toolsPart   = "tools"
+	accountPart = "account"
+)
 
 var toolStates = []string{core.StateDirect, core.StateHidden, core.StateChanged, core.StateMissing}
 
@@ -381,7 +556,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 		}
 	}
 	for _, t := range tools {
-		data.Tools = append(data.Tools, toolRowOf(t))
+		data.Tools = append(data.Tools, toolRowOf(t, view.Allowed))
 	}
 	for _, t := range view.Changed {
 		data.Changed = append(data.Changed, changedTool{
@@ -394,6 +569,14 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 	}
 	v := h.userView(r, c.Name, namespace, connectionsURL(namespace))
 	v.Crumb, v.Error = &crumb{Title: "Connections", URL: connectionsURL(namespace)}, problem
+	if view.Setup != nil {
+		data.Account = hostedAccountOf(row, *view.Setup, v.CSRF)
+		if v.part.target == accountPart && r.Method == http.MethodGet && data.Account.Refresh == 0 && view.Setup.State == core.SetupReady {
+			// The unit asked by itself and the wait is over: the whole page
+			// is loaded, so the tools that were just listed are on it.
+			w.Header().Set("HX-Refresh", "true")
+		}
+	}
 	// Shown too as the answer to adding it, from the list's address.
 	v.address = row.URL
 	show(h, w, h.t.connection, v, data)
@@ -441,6 +624,57 @@ func (h *handler) postConnectionRemove(w http.ResponseWriter, r *http.Request) {
 	h.changeConnection(w, r, "connection removed", connectionsURL(namespaceIn(r)), noticeConnectionRemoved, func(namespace string, c core.ConnectionRef) error {
 		return h.core.RemoveConnection(r.Context(), actor(r), namespace, c)
 	})
+}
+
+// postConnectionSetup takes one step of a hosted connection's setup: the
+// action a button or the form names, with the form's fields.
+func (h *handler) postConnectionSetup(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	namespace, name := namespaceIn(r), connectionIn(r)
+	if r.ParseForm() != nil {
+		http.NotFound(w, r)
+		return
+	}
+	fields := map[string]string{}
+	for key, values := range r.PostForm {
+		if field, ok := strings.CutPrefix(key, fieldPrefix); ok && len(values) == 1 {
+			fields[field] = values[0]
+		}
+	}
+	action := r.PostForm.Get("action")
+	_, err := h.core.SetUpConnection(r.Context(), actor(r), namespace, core.ByName(name), action, fields)
+	// What the step led to is on the page, in the service's words: there
+	// is no notice to add.
+	if err == nil {
+		h.log.Info("connection set up", "by", actor(r).Person.Username, "namespace", namespace, "connection", name)
+		seeOther(w, r, connectionURL(namespace, name)+"#"+accountPart)
+		return
+	}
+	h.settle(w, r, err, change{
+		what:  "connection set up",
+		again: func(problem string) { h.renderConnection(w, r, namespace, name, problem) },
+	})
+}
+
+// serveSetupImage serves one picture of a hosted connection's setup: a PNG
+// its service sent, which was checked to be one when it was read. It is
+// read again here, so what is served is what the setup shows now.
+func (h *handler) serveSetupImage(w http.ResponseWriter, r *http.Request) {
+	setup, err := h.core.ConnectionSetup(r.Context(), actor(r), namespaceIn(r), core.ByName(connectionIn(r)))
+	if !h.answer(w, r, "reading a connection's setup failed", err) {
+		return
+	}
+	i, err := strconv.Atoi(chi.URLParam(r, "item"))
+	if err != nil || i < 0 || i >= len(setup.Show) || setup.Show[i].Kind != core.ShowImage {
+		http.NotFound(w, r)
+		return
+	}
+	// It may be a code that signs something in: nothing keeps it.
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	_, _ = w.Write(setup.Show[i].Image)
 }
 
 func (h *handler) postToolAccept(w http.ResponseWriter, r *http.Request) {
