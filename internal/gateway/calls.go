@@ -17,6 +17,12 @@ const (
 	OutcomeFailed    = outcomeFailed
 )
 
+// What made a call, as a record names it.
+const (
+	CredentialToken = "token"
+	CredentialCLI   = "cli"
+)
+
 // CallRecord is one call an agent made, as its namespace is shown it. It
 // holds nothing of the arguments or the result: neither is kept.
 type CallRecord struct {
@@ -29,8 +35,8 @@ type CallRecord struct {
 	// Username is who made the call.
 	Username string
 	// Credential is the name of the access token or of the machine whose
-	// CLI sign-in was presented, and CredentialKind which it was: "token",
-	// "cli", or empty for neither, or once that credential is gone.
+	// CLI sign-in was presented, and CredentialKind which it was: CredentialToken,
+	// CredentialCLI, or empty for neither, or once that credential is gone.
 	Credential, CredentialKind string
 	// Outcome is one of the Outcome constants.
 	Outcome  string

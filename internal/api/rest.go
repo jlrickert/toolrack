@@ -306,7 +306,7 @@ func (h *rest) calls(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	after, err := parseCursor(q.Get("after"))
+	after, err := core.ParseCursor(q.Get("after"))
 	if err != nil {
 		h.invalid(w, "after is not the next of a page of calls.")
 		return
