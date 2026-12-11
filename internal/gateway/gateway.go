@@ -45,7 +45,7 @@ const (
 
 // ErrNoSuchTool is the answer to a call for a tool the caller is not
 // offered, whatever the reason: it does not exist, belongs to someone else,
-// is hidden, changed, or gone.
+// is off, changed, or gone.
 var ErrNoSuchTool = errors.New("gateway: no such tool")
 
 // Errors that are toolrackd's own and are shown to nobody.
@@ -78,12 +78,20 @@ const (
 
 // The modes of a tool in a rack.
 const (
-	// ModeHidden: the tool is not in the rack, and agents served the rack
-	// do not see it.
-	ModeHidden = "hidden"
+	// ModeOff: agents served the rack do not see the tool.
+	ModeOff = "off"
 	// ModeDirect: a call runs at once.
 	ModeDirect = "direct"
+	// ModeInherit is not a mode a call meets: it is the setting of a tool
+	// that has none of its own in a rack, and so follows its connection's
+	// starting mode there.
+	ModeInherit = "inherit"
 )
+
+// capMode is the most a tool is given by its connection's starting mode
+// when its server added it after a person set that mode: nobody has looked
+// at it yet.
+const capMode = ModeOff
 
 // The outcomes of a call, as recorded.
 const (

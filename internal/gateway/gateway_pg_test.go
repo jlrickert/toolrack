@@ -110,7 +110,7 @@ func TestCredentialNeedsAKey(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestToolsStartHiddenAndCallsAreTheOwners(t *testing.T) {
+func TestToolsStartOffAndCallsAreTheOwners(t *testing.T) {
 	env := authtest.New(t)
 	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback, CallTimeout: 500 * time.Millisecond})
 	pat, sam := env.User(t, "pat", false), env.User(t, "sam", true)
@@ -181,7 +181,7 @@ func TestToolsStartHiddenAndCallsAreTheOwners(t *testing.T) {
 	require.True(t, res.IsError)
 	require.Contains(t, text(t, res), "refused the call")
 	require.NotContains(t, text(t, res), "text is required")
-	gatewaytest.SetMode(t, svc, c, gateway.ModeHidden, "change")
+	gatewaytest.SetMode(t, svc, c, gateway.ModeOff, "change")
 
 	// The upstream does not answer: a tool error in toolrack's words, in time.
 	start := time.Now()
@@ -261,15 +261,15 @@ func TestAChangedToolIsHeldUntilAccepted(t *testing.T) {
 	_, err = svc.Call(ctx, pat.NamespaceID, 0, gateway.Caller{UserID: pat.ID}, "test__echo", nil)
 	require.NoError(t, err)
 
-	// A hidden tool takes a new definition as it comes: nothing relied on
+	// A tool that is off takes a new definition as it comes: nothing relied on
 	// the old one. But turning it on needs the definition that was read.
-	hidden := gatewaytest.Tool(t, svc, c, "fail")
+	off := gatewaytest.Tool(t, svc, c, "fail")
 	upstream.SetTool("fail", "Now does something else.")
 	r, err := svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.Zero(t, r.Changed)
 	require.False(t, gatewaytest.Tool(t, svc, c, "fail").Changed())
-	n, stale, err := svc.SetModes(ctx, pat.NamespaceID, c.ID, 0, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: hidden.ID, Hash: hidden.Hash}, Mode: gateway.ModeDirect}})
+	n, stale, err := svc.SetModes(ctx, pat.NamespaceID, c.ID, 0, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: off.ID, Hash: off.Hash}, Mode: gateway.ModeDirect}})
 	require.NoError(t, err)
 	require.Zero(t, n)
 	require.Equal(t, 1, stale)
@@ -425,7 +425,7 @@ func TestDirectCountsWhatAgentsAreOffered(t *testing.T) {
 		missing                      bool
 	}{
 		{name: "search.v2-beta", schema: object, mode: gateway.ModeDirect, accepted: "h"},
-		{name: "hidden", schema: object, mode: gateway.ModeHidden, accepted: "h"},
+		{name: "off", schema: object, mode: gateway.ModeOff, accepted: "h"},
 		{name: "changed", schema: object, mode: gateway.ModeDirect, accepted: "older"},
 		{name: "gone", schema: object, mode: gateway.ModeDirect, accepted: "h", missing: true},
 		{name: "search all", schema: object, mode: gateway.ModeDirect, accepted: "h"},
@@ -439,6 +439,7 @@ func TestDirectCountsWhatAgentsAreOffered(t *testing.T) {
 		{name: "untyped-schema", schema: `{}`, mode: gateway.ModeDirect, accepted: "h"},
 		{name: "type-list", schema: `{"type":["object","null"]}`, mode: gateway.ModeDirect, accepted: "h"},
 	}
+	gatewaytest.Include(t, svc, c, 0, gateway.ModeOff)
 	for _, r := range rows {
 		var missing any
 		if r.missing {
@@ -558,7 +559,7 @@ func TestToolsAreNarrowedAndPaged(t *testing.T) {
 
 	for state, want := range map[string][]string{
 		gateway.StateDirect:  {"echo", "fail"},
-		gateway.StateHidden:  {"change", "hang", "percent", "under_score"},
+		gateway.StateOff:     {"change", "hang", "percent", "under_score"},
 		gateway.StateChanged: {"echo"},
 		gateway.StateMissing: {"leaving"},
 		"no-such-state":      all,
@@ -582,7 +583,7 @@ func TestToolsAreNarrowedAndPaged(t *testing.T) {
 		got, _ := names(gateway.ToolFilter{Query: query})
 		require.Equal(t, want, got, query)
 	}
-	got, total := names(gateway.ToolFilter{Query: "the", State: gateway.StateHidden})
+	got, total := names(gateway.ToolFilter{Query: "the", State: gateway.StateOff})
 	require.Equal(t, []string{"change", "percent"}, got)
 	require.Equal(t, 2, total)
 

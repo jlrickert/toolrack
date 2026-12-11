@@ -55,7 +55,7 @@ func namespacePages() []page {
 		{
 			Title: "Drafts", Path: "/drafts",
 			Will: "A draft is a list of tool calls an agent recorded instead of running. You will read a draft here, see what each call would change, and apply it or throw it away.",
-			Now:  "Today a tool is either hidden or direct in a rack, and a direct call runs at once.",
+			Now:  "Today a tool is either off or direct in a rack, and a direct call runs at once.",
 		},
 		{Title: "Calls", Path: callsPath, tools: true, mount: (*handler).mountCalls},
 	}

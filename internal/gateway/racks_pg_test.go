@@ -45,11 +45,11 @@ func TestAToolNotInARackDoesNotExistForIt(t *testing.T) {
 
 	// The mode a person is shown is the rack's too.
 	require.Equal(t, gateway.ModeDirect, gatewaytest.Tool(t, svc, c, "echo").Mode)
-	require.Equal(t, gateway.ModeHidden, gatewaytest.ToolIn(t, svc, c, review.ID, "echo").Mode)
-	hidden, total, err := svc.Tools(ctx, pat.NamespaceID, c.ID, review.ID, gateway.ToolFilter{State: gateway.StateHidden})
+	require.Equal(t, gateway.ModeOff, gatewaytest.ToolIn(t, svc, c, review.ID, "echo").Mode)
+	off, total, err := svc.Tools(ctx, pat.NamespaceID, c.ID, review.ID, gateway.ToolFilter{State: gateway.StateOff})
 	require.NoError(t, err)
 	require.Equal(t, 3, total)
-	require.Len(t, hidden, 3)
+	require.Len(t, off, 3)
 
 	// A call through a rack reaches only what is in it.
 	_, err = svc.Call(ctx, pat.NamespaceID, review.ID, by, "test__echo", nil)
@@ -77,9 +77,9 @@ func TestAToolNotInARackDoesNotExistForIt(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, in.Direct)
 
-	// Hiding it in one rack leaves it in the other.
+	// Turning it off in one rack leaves it in the other.
 	gatewaytest.SetModeIn(t, svc, c, review.ID, gateway.ModeDirect, "echo")
-	gatewaytest.SetMode(t, svc, c, gateway.ModeHidden, "echo")
+	gatewaytest.SetMode(t, svc, c, gateway.ModeOff, "echo")
 	require.True(t, gatewaytest.ToolIn(t, svc, c, review.ID, "echo").Offered())
 	require.False(t, gatewaytest.Tool(t, svc, c, "echo").Offered())
 
@@ -133,9 +133,9 @@ func TestAChangedToolIsHeldInEveryRack(t *testing.T) {
 	require.Empty(t, offeredIn(0))
 	require.Empty(t, offeredIn(review.ID))
 
-	// Hidden in one rack and still in the other, it stays held: something
+	// Off in one rack and still in the other, it stays held: something
 	// still relies on the definition that was accepted.
-	gatewaytest.SetMode(t, svc, c, gateway.ModeHidden, "echo")
+	gatewaytest.SetMode(t, svc, c, gateway.ModeOff, "echo")
 	held := gatewaytest.ToolIn(t, svc, c, review.ID, "echo")
 	require.True(t, held.Changed())
 	require.Empty(t, offeredIn(review.ID))
@@ -143,11 +143,11 @@ func TestAChangedToolIsHeldInEveryRack(t *testing.T) {
 	require.NoError(t, svc.Accept(ctx, pat.NamespaceID, c.ID, gateway.Seen{ToolID: held.ID, Hash: held.Hash}))
 	require.Equal(t, []string{"test__echo"}, offeredIn(review.ID))
 
-	// Changed again and hidden in the last rack that had it, it settles:
+	// Changed again and off in the last rack that had it, it settles:
 	// nothing relies on what was accepted.
 	upstream.SetTool("echo", "Something else again.")
 	require.Equal(t, 1, refresh().Changed)
-	gatewaytest.SetModeIn(t, svc, c, review.ID, gateway.ModeHidden, "echo")
+	gatewaytest.SetModeIn(t, svc, c, review.ID, gateway.ModeOff, "echo")
 	require.False(t, gatewaytest.Tool(t, svc, c, "echo").Changed())
 
 	// In no rack, it takes the next definition by itself.

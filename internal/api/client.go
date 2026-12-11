@@ -498,6 +498,25 @@ func (c *Client) RemoveRack(ctx context.Context, namespace, rack string) error {
 	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "racks", rack), nil, nil)
 }
 
+// IncludeConnection puts a connection in a rack with a starting mode, or
+// sets that mode again for one the rack already has.
+func (c *Client) IncludeConnection(ctx context.Context, namespace, rack, connection, mode string) error {
+	return c.rest(ctx, http.MethodPut, namespacePath(namespace, "racks", rack, "connections", connection), Included{Mode: mode}, nil)
+}
+
+// ExcludeConnection takes a connection out of a rack.
+func (c *Client) ExcludeConnection(ctx context.Context, namespace, rack, connection string) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "racks", rack, "connections", connection), nil, nil)
+}
+
+// RackConnection returns one connection of a rack with the tools a filter
+// chooses, each with its mode there.
+func (c *Client) RackConnection(ctx context.Context, namespace, rack, connection string, f ToolFilter) (RackConnection, error) {
+	var out RackConnection
+	q := url.Values{"q": {f.Query}, "state": {f.State}, "limit": {strconv.Itoa(f.Limit)}, "offset": {strconv.Itoa(f.Offset)}}
+	return out, c.rest(ctx, http.MethodGet, withQuery(namespacePath(namespace, "racks", rack, "connections", connection), q), nil, &out)
+}
+
 // RemoveConnection removes a connection, its tools and its credential.
 func (c *Client) RemoveConnection(ctx context.Context, namespace, connection string) error {
 	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "connections", connection), nil, nil)

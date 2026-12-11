@@ -117,23 +117,35 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 
 		// What a page or a program shows.
 		{"see a namespace", 1, func() error { _, err := b.core.Namespace(ctx, b.person.actor, core.Own); return err }},
-		// The racks; the connection; its tools and how many; those that
-		// changed and how many.
-		{"see a connection", 6, func() error {
+		// The racks, and which of them include it; the connection; its
+		// tools and how many; those that changed and how many.
+		{"see a connection", 7, func() error {
 			_, err := b.core.Connection(ctx, b.person.actor, core.Own, core.ByName("test"), "", core.ToolFilter{})
 			return err
 		}},
 		{"list the racks", 1, func() error { _, err := b.core.Racks(ctx, b.person.actor, core.Own); return err }},
 		// The rack, and the connections with what each offers in it.
 		{"see a rack", 2, func() error { _, err := b.core.Rack(ctx, b.person.actor, core.Own, "spare"); return err }},
+		// The rack; the connection as the rack has it; its tools there and
+		// how many.
+		{"see a connection in a rack", 4, func() error {
+			_, err := b.core.RackConnection(ctx, b.person.actor, core.Own, core.DefaultRack, core.ByName("test"), core.ToolFilter{})
+			return err
+		}},
+		// Find the connection, find the rack, include it, and take the new
+		// definition of any tool that is now off in every rack.
+		{"include a connection in a rack", 4, func() error {
+			return b.core.IncludeConnection(ctx, b.person.actor, core.Own, "spare", core.ByName("test"), core.ModeOff)
+		}},
 		{"list the calls", 1, func() error { _, err := b.core.Calls(ctx, b.person.actor, core.Own, core.CallFilter{}); return err }},
 		// Sessions, tokens, CLI sign-ins, and the racks a token can be for.
 		{"see their own account", 4, func() error { _, err := b.core.Account(ctx, b.person.actor); return err }},
 
-		// Find the connection, lock the tool, set its mode. Each time it is
-		// asked the mode is turned the other way, so there is one to set.
-		{"decide one tool", 3, func() error {
-			mode = map[string]string{core.ModeDirect: core.ModeHidden, core.ModeHidden: core.ModeDirect}[mode]
+		// Find the connection, lock the tool, set its mode, and take the new
+		// definition of any tool that is now off in every rack. Each time it
+		// is asked the mode is turned the other way, so there is one to set.
+		{"decide one tool", 4, func() error {
+			mode = map[string]string{core.ModeDirect: core.ModeOff, core.ModeOff: core.ModeDirect}[mode]
 			did, err := b.core.ChangeTools(ctx, b.person.actor, core.Own, core.ByName("test"), core.ToolChanges{
 				Modes: []core.ModeChange{{Seen: core.Seen{ToolID: echo.ID, Hash: echo.Hash}, Mode: mode}},
 			})
@@ -152,6 +164,17 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 		require.NoError(t, err, c.name)
 		require.Len(t, got, c.want, "%s: %s", c.name, listing(got))
 	}
+
+	// Taking a connection out happens once, so it is counted the first
+	// time: find the connection, find the rack, take it out, forget what was
+	// set for its tools there, and take the new definition of any tool that
+	// is now off in every rack.
+	var err error
+	got := b.sent(func() {
+		err = b.core.ExcludeConnection(ctx, b.person.actor, core.Own, "spare", core.ByName("test"))
+	})
+	require.NoError(t, err)
+	require.Len(t, got, 5, "take a connection out of a rack: %s", listing(got))
 }
 
 // Rule: listing a server's tools costs the same however many it lists. A
@@ -197,10 +220,11 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 	}{
 		{"/@pat", 2},
 		{"/@pat/connections", 2},
-		{"/@pat/connections/test", 7},
+		{"/@pat/connections/test", 8},
 		{"/@pat/calls", 2},
 		{"/@pat/racks", 2},
 		{"/@pat/racks/spare", 3},
+		{"/@pat/racks/default/connections/test", 5},
 		// A planned page reads nothing: opening the namespace is no statement.
 		{"/@pat/drafts", 1},
 		{"/account", 5},

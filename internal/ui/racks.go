@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -12,8 +14,8 @@ import (
 
 // The pages where a person keeps their racks. A rack is a named set of
 // tools; an agent is served one rack and sees the tools that are direct in
-// it. Which tools those are is chosen on a connection's page, for one rack
-// at a time.
+// it. A rack is composed here: a connection is included with a starting
+// mode, and each of its tools is set on the connection's page in the rack.
 
 const racksPath = "/racks"
 
@@ -23,6 +25,12 @@ func (h *handler) mountRacks(r chi.Router) {
 	r.Post(list, h.postRack)
 	r.Get(one, h.serveRack)
 	r.Post(one+"/remove", h.postRackRemove)
+	in := one + connectionsPath
+	r.Post(in, h.postRackInclude)
+	r.Get(in+"/{connection}", h.serveRackConnection)
+	r.Post(in+"/{connection}/start", h.postRackStart)
+	r.Post(in+"/{connection}/modes", h.postRackModes)
+	r.Post(in+"/{connection}/remove", h.postRackExclude)
 }
 
 // racksURL is the address of a namespace's racks.
@@ -36,14 +44,10 @@ func rackURL(namespace, rack string) string {
 // rackAddress is a rack as a person writes it and a harness names it.
 func rackAddress(namespace, rack string) string { return "@" + namespace + "/" + rack }
 
-// connectionInRackURL is the address of a connection's page with the modes
-// of one rack. The default rack is the page's own address.
+// connectionInRackURL is the address of the page of a connection in a
+// rack, where its tools' modes there are set.
 func connectionInRackURL(namespace, connection, rack string) string {
-	u := connectionURL(namespace, connection)
-	if rack == "" || rack == core.DefaultRack {
-		return u
-	}
-	return u + "?" + url.Values{"rack": {rack}}.Encode()
+	return rackURL(namespace, cmp.Or(rack, core.DefaultRack)) + connectionsPath + "/" + url.PathEscape(connection)
 }
 
 // rackIn is the rack's name in the request's address.
@@ -109,18 +113,38 @@ func (h *handler) postRack(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// rackConnection is a connection on a rack's page: what it offers in the
-// rack, and where that is chosen.
+// modeLabels are the words for a mode on a page.
+var modeLabels = map[string]string{core.ModeOff: "off", core.ModeDirect: "direct"}
+
+// startField is the select of a connection's starting mode in a rack.
+func startField(id, selected string) selectField {
+	return selectField{
+		ID: id, Name: "mode", Label: "Starting mode",
+		Hint:    "The mode every tool of the connection has in this rack until you set the tool itself.",
+		Options: options(selected, core.ModeOff, "off", core.ModeDirect, "direct"),
+	}
+}
+
+// rackConnection is a connection a rack includes, on the rack's page.
 type rackConnection struct {
 	Name, URL string
+	// Start is the connection's starting mode in the rack.
+	Start string
 	// Direct is how many of its tools an agent served the rack sees, of
-	// Tools the server has.
-	Direct, Tools int
+	// Tools the server has. Late is how many the server added since the
+	// starting mode was set.
+	Direct, Tools, Late int
 }
 
 type rackData struct {
 	R           rackRow
 	Connections []rackConnection
+	// Include is the form that includes a connection: IncludeURL is where
+	// it posts, Others the select of the namespace's connections the rack
+	// does not have, and Start the select of the starting mode. Others has
+	// no options when there is none to include.
+	IncludeURL    string
+	Others, Start selectField
 	// ConnectionsURL is where a connection is added, AccountURL where a
 	// token is made, and Command what starts an agent on the rack.
 	ConnectionsURL, AccountURL, Command string
@@ -138,14 +162,22 @@ func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, 
 	ns := view.Namespace.Name
 	data := rackData{
 		R:              rackRowOf(ns, view.Rack),
+		IncludeURL:     rackURL(ns, view.Rack.Name) + connectionsPath,
+		Others:         selectField{ID: "f-include", Name: "connection", Label: "Connection"},
+		Start:          startField("f-include-mode", core.ModeOff),
 		ConnectionsURL: connectionsURL(ns),
 		AccountURL:     accountPath,
 		Command:        "toolrack mcp --rack " + rackAddress(ns, view.Rack.Name),
 		AgentAddress:   agentAddress(h.opts.BaseURL, r),
 	}
 	for _, c := range view.Connections {
+		if !c.Included() {
+			data.Others.Options = append(data.Others.Options, option{Value: c.Name, Label: c.Name})
+			continue
+		}
 		data.Connections = append(data.Connections, rackConnection{
-			Name: c.Name, URL: connectionInRackURL(ns, c.Name, view.Rack.Name), Direct: c.Direct, Tools: c.Tools,
+			Name: c.Name, URL: connectionInRackURL(ns, c.Name, view.Rack.Name), Start: modeLabels[c.Start],
+			Direct: c.Direct, Tools: c.Tools, Late: c.Late,
 		})
 	}
 	v := h.userView(r, view.Rack.Name, ns, racksURL(ns))
@@ -168,4 +200,224 @@ func (h *handler) postRackRemove(w http.ResponseWriter, r *http.Request) {
 		again: func(problem string) { h.renderRack(w, r, namespace, name, problem) },
 		to:    racksURL(namespace), notice: noticeRackRemoved,
 	})
+}
+
+// postRackInclude puts a connection in the rack and goes on to its page
+// there, where its tools are set.
+func (h *handler) postRackInclude(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	namespace, rack := namespaceIn(r), rackIn(r)
+	connection, mode := r.PostFormValue("connection"), r.PostFormValue("mode")
+	err := h.core.IncludeConnection(r.Context(), actor(r), namespace, rack, core.ByName(connection), mode)
+	h.settle(w, r, err, change{
+		what:  "connection included in a rack",
+		attrs: []any{"namespace", namespace, "rack", rack, "connection", connection, "mode", mode},
+		again: func(problem string) { h.renderRack(w, r, namespace, rack, problem) },
+		to:    connectionInRackURL(namespace, connection, rack), notice: noticeIncluded,
+	})
+}
+
+// postRackStart sets a connection's starting mode in the rack again, which
+// also takes in the tools the server added since.
+func (h *handler) postRackStart(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	namespace, rack, connection := namespaceIn(r), rackIn(r), connectionIn(r)
+	mode := r.PostFormValue("mode")
+	err := h.core.IncludeConnection(r.Context(), actor(r), namespace, rack, core.ByName(connection), mode)
+	h.settle(w, r, err, change{
+		what:  "starting mode set",
+		attrs: []any{"namespace", namespace, "rack", rack, "connection", connection, "mode", mode},
+		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, connection, problem) },
+		to:    connectionInRackURL(namespace, connection, rack), notice: noticeStartSet,
+	})
+}
+
+// postRackExclude takes a connection out of the rack.
+func (h *handler) postRackExclude(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	namespace, rack, connection := namespaceIn(r), rackIn(r), connectionIn(r)
+	err := h.core.ExcludeConnection(r.Context(), actor(r), namespace, rack, core.ByName(connection))
+	h.settle(w, r, err, change{
+		what:  "connection taken out of a rack",
+		attrs: []any{"namespace", namespace, "rack", rack, "connection", connection},
+		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, connection, problem) },
+		to:    rackURL(namespace, rack), notice: noticeExcluded,
+	})
+}
+
+// toolRow is a tool on the page of a connection in a rack.
+type toolRow struct {
+	ID          int64
+	Name, Title string
+	// Description is the start of the server's description.
+	Description string
+	ReadOnly    bool
+	Hash        string
+	// Mode is the select that sets the tool's mode.
+	Mode    selectField
+	Changed bool
+	Missing bool
+	// Late says the server added the tool after the connection's starting
+	// mode was set, and nobody has set the tool since.
+	Late bool
+	// Unusable says why the tool cannot be offered, or is empty.
+	Unusable string
+	// Off says the tool belongs to a part of its connector that is not
+	// turned on for the person: no agent of theirs is offered it, whatever
+	// its mode.
+	Off bool
+}
+
+func toolRowOf(t core.Tool, allowed core.Access) toolRow {
+	id := strconv.FormatInt(t.ID, 10)
+	// What following the connection comes to for this tool, which is less
+	// than the starting mode for one the server added later.
+	follows := "as the connection: " + modeLabels[t.Mode]
+	if t.Own != core.ModeInherit {
+		follows = "as the connection"
+	}
+	changed := t.Changed() && !t.Missing()
+	choices := []string{core.ModeInherit, follows, core.ModeOff, "off", core.ModeDirect, "direct"}
+	if changed {
+		// Until its new definition is read a changed tool can be left as
+		// it is or turned off here, and nothing else.
+		choices = []string{core.ModeInherit, follows, core.ModeOff, "off"}
+		if t.Own == core.ModeDirect {
+			choices = []string{core.ModeDirect, "direct, once the change is accepted", core.ModeOff, "off"}
+		}
+	}
+	return toolRow{
+		Off: t.Connector != "" && !allowed.Allows(t.Feature),
+		ID:  t.ID, Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
+		Hash: t.Hash, Changed: changed, Missing: t.Missing(), Late: t.Late, Unusable: t.Unusable(),
+		Mode: selectField{
+			ID: modeField + id, Name: modeField + id, Label: "Mode of " + t.Name, LabelHidden: true,
+			Options: options(t.Own, choices...),
+		},
+	}
+}
+
+// The modes form posts, for each tool, its mode and the hash of the
+// definition its owner was shown, in fields named by the tool's id.
+const (
+	modeField = "mode-"
+	hashField = "hash-"
+)
+
+type rackConnectionData struct {
+	// Name is the connection's name, URL this page, ConnectionURL the
+	// connection's own page, Rack the rack's name and RackURL its page.
+	Name, URL, ConnectionURL, Rack, RackURL string
+	// Start is the select of the starting mode, and StartLabel its word.
+	Start      selectField
+	StartLabel string
+	// Direct is how many tools an agent served the rack sees, of Tools,
+	// and Late how many the server added since the starting mode was set.
+	Direct, Tools, Late int
+	Rows                []toolRow
+	Filter              filterForm
+	Pager               pager
+	// Return is the address of this page of the list, for the form on it.
+	Return string
+}
+
+// toolsPart is the id of the list of tools, which a filter or a pager
+// replaces alone.
+const toolsPart = "tools"
+
+var rackToolStates = []string{core.StateDirect, core.StateOff, core.StateLate, core.StateChanged, core.StateMissing}
+
+// renderRackConnection shows one connection of a rack: its starting mode
+// and each tool's mode there.
+func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, namespace, rack, name, problem string) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	query, state := strings.TrimSpace(q.Get("q")), ""
+	for _, s := range rackToolStates {
+		if q.Get("state") == s {
+			state = s
+		}
+	}
+	var view core.RackConnectionView
+	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
+		var err error
+		view, err = h.core.RackConnection(ctx, actor(r), namespace, rack, core.ByName(name), core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+		return view.Tools, view.Total, err
+	})
+	if !h.answer(w, r, "reading a connection of a rack failed", err) {
+		return
+	}
+	ns, c := view.Namespace.Name, view.Connection.Connection
+	here := connectionInRackURL(ns, c.Name, view.Rack.Name)
+	filter := url.Values{"q": {query}, "state": {state}}
+	data := rackConnectionData{
+		Name: c.Name, URL: here, ConnectionURL: connectionURL(ns, c.Name),
+		Rack: view.Rack.Name, RackURL: rackURL(ns, view.Rack.Name),
+		Start: startField("f-start", c.Start), StartLabel: modeLabels[c.Start],
+		Direct: c.Direct, Tools: c.Tools, Late: c.Late,
+		Filter: filterForm{
+			Action: here, Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
+			Select: selectField{Name: "state", Label: "Show", Options: options(state,
+				"", "All", core.StateDirect, "Direct", core.StateOff, "Off", core.StateLate, "Added since",
+				core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
+		},
+		Pager:  newPager(here, filter, page, toolsPerPage, total),
+		Return: pageURL(here, filter, page),
+	}
+	data.Pager.Target = toolsPart
+	for _, t := range tools {
+		data.Rows = append(data.Rows, toolRowOf(t, view.Allowed))
+	}
+	v := h.userView(r, c.Name, ns, racksURL(ns))
+	v.Crumb, v.Error = &crumb{Title: view.Rack.Name, URL: data.RackURL}, problem
+	v.address = here
+	show(h, w, h.t.rackConnection, v, data)
+}
+
+func (h *handler) serveRackConnection(w http.ResponseWriter, r *http.Request) {
+	h.renderRackConnection(w, r, namespaceIn(r), rackIn(r), connectionIn(r), "")
+}
+
+// modeChanges reads the modes form: the mode of every tool on the page that
+// was posted, each with the hash of the definition its owner was shown.
+func modeChanges(form url.Values) []core.ModeChange {
+	var changes []core.ModeChange
+	for name, values := range form {
+		id, isMode := strings.CutPrefix(name, modeField)
+		toolID, err := strconv.ParseInt(id, 10, 64)
+		if !isMode || err != nil || len(values) != 1 {
+			continue
+		}
+		changes = append(changes, core.ModeChange{
+			Seen: core.Seen{ToolID: toolID, Hash: form.Get(hashField + id)},
+			Mode: values[0],
+		})
+	}
+	return changes
+}
+
+// postRackModes saves the modes the form holds, and goes back to the page
+// of the list the person was on.
+func (h *handler) postRackModes(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	namespace, rack, name := namespaceIn(r), rackIn(r), connectionIn(r)
+	if r.ParseForm() != nil {
+		http.NotFound(w, r)
+		return
+	}
+	done, err := h.core.ChangeTools(r.Context(), actor(r), namespace, core.ByName(name), core.ToolChanges{Rack: rack, Modes: modeChanges(r.PostForm)})
+	here := connectionInRackURL(namespace, name, rack)
+	c := change{
+		what:  "tool modes saved",
+		attrs: []any{"namespace", namespace, "connection", name, "rack", rack, "changed", done.Changed, "stale", done.Stale},
+		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, name, problem) },
+		to:    here, notice: noticeModesSaved,
+	}
+	if next := r.PostForm.Get("return"); strings.HasPrefix(next, here+"?") {
+		c.to = core.SafeNext(next)
+	}
+	if done.Stale > 0 {
+		c.notice = noticeModesStale
+	}
+	h.settle(w, r, err, c)
 }

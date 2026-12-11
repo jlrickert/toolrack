@@ -14,10 +14,10 @@ import (
 	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
 )
 
-// Rule: a person makes racks, chooses each rack's tools on a connection's
-// page, makes a token for one rack, and removes a rack, all on the pages. A
-// person with one rack is shown a connection as before; another person's
-// racks are not found.
+// Rule: a person makes racks, includes a connection in a rack with a
+// starting mode, sets each tool's mode on the connection's page in that
+// rack, takes the connection out again, makes a token for one rack, and
+// removes a rack, all on the pages. Another person's racks are not found.
 func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	env := authtest.New(t)
 	pat := env.User(t, "pat", false)
@@ -41,9 +41,10 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Contains(t, body, `<a href="/@pat/racks/default"><code>default</code></a>`)
 	require.Contains(t, body, `<code>@pat/default</code>`)
 	_, body = b.get(page)
-	require.Contains(t, body, "4, of which agents can call 1")
-	require.NotContains(t, body, "Modes for the rack")
-	require.Contains(t, body, `<input type="hidden" name="rack" value="default">`)
+	require.Contains(t, body, `<td data-label="This connection in it">included, starting mode off</td>`)
+	require.Contains(t, body, `<a href="/@pat/racks/default/connections/notes">Set its tools<span class="visually-hidden"> in default</span></a>`)
+	_, body = b.get("/@pat/racks/default/connections/notes")
+	require.Contains(t, body, "4, of which agents given this rack can call 1")
 
 	// A name that cannot be a rack's is refused with the form as it was.
 	resp, body = b.post("/@pat/racks", "csrf", csrf, "name", "Not A Name")
@@ -61,7 +62,9 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Contains(t, body, `<p class="crumbs"><a href="/@pat/racks">Racks</a></p>`)
 	require.Contains(t, body, `<code>@pat/review</code>`)
 	require.Contains(t, body, `<code>toolrack mcp --rack @pat/review</code>`)
-	require.Contains(t, body, `<a href="/@pat/connections/notes?rack=review#tools">Choose tools<span class="visually-hidden"> of notes</span></a>`)
+	require.Contains(t, body, "This rack includes no connection yet, so it offers nothing.")
+	require.Contains(t, body, `<form method="post" action="/@pat/racks/review/connections" class="stack">`)
+	require.Contains(t, body, `<option value="notes">notes</option>`)
 	require.Contains(t, body, `action="/@pat/racks/review/remove"`)
 	requireNothingInline(t, "/@pat/racks/review", body)
 
@@ -74,37 +77,84 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "The default rack cannot be removed.")
 
-	// With two racks a connection's page says which rack its modes are
-	// for, and every address on it keeps that rack.
-	in := page + "?rack=review"
+	// A rack that does not include a connection has no page for it. A
+	// starting mode that is not one is refused in words, and a connection
+	// or a rack that is not there is not found.
+	in := "/@pat/racks/review/connections/notes"
+	resp, _ = b.get(in)
+	require.Equal(t, http.StatusNotFound, resp.code)
+	resp, body = b.post("/@pat/racks/review/connections", "csrf", csrf, "connection", "notes", "mode", "everything")
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Contains(t, body, "Choose a starting mode for the connection.")
+	resp, _ = b.post("/@pat/racks/review/connections", "csrf", csrf, "connection", "absent", "mode", gateway.ModeOff)
+	require.Equal(t, http.StatusNotFound, resp.code)
+	resp, _ = b.post("/@pat/racks/absent/connections", "csrf", csrf, "connection", "notes", "mode", gateway.ModeOff)
+	require.Equal(t, http.StatusNotFound, resp.code)
+
+	// Included with every tool off, it opens the connection's page in the
+	// rack, where nothing is direct. The default rack is as it was.
+	resp, _ = b.post("/@pat/racks/review/connections", "csrf", csrf, "connection", "notes", "mode", gateway.ModeOff)
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	require.Equal(t, in+"?notice=included", resp.header.Get("Location"))
 	resp, body = b.get(in)
 	require.Equal(t, http.StatusOK, resp.code)
-	require.Contains(t, body, `<label for="f-rack-choice">Modes for the rack</label>`)
-	require.Contains(t, body, `<option value="review" selected>review</option>`)
-	require.Contains(t, body, `given the rack <a href="/@pat/racks/review"><code>review</code></a> can call 0`)
-	require.Contains(t, body, `<input type="hidden" name="rack" value="review">`)
-	require.Contains(t, body, `<input type="hidden" name="return" value="/@pat/connections/notes?rack=review">`)
-	require.NotContains(t, body, `value="direct" selected`, "nothing is in a new rack")
-	_, part := b.htmx("tools").get(in + "&state=hidden")
-	require.Contains(t, part, `<a href="/@pat/connections/notes?rack=review">Clear</a>`)
-	require.Contains(t, part, `<input type="hidden" name="rack" value="review">`)
-	resp, _ = b.get(page + "?rack=absent")
-	require.Equal(t, http.StatusNotFound, resp.code)
+	require.Contains(t, body, `<a href="/@pat/racks" aria-current="true">Racks</a>`)
+	require.Contains(t, body, `<dt>Rack</dt><dd><a href="/@pat/racks/review"><code>review</code></a></dd>`)
+	require.Contains(t, body, "4, of which agents given this rack can call 0")
+	require.Contains(t, body, `<option value="inherit" selected>as the connection: off</option>`)
+	require.Contains(t, body, `<input type="hidden" name="return" value="/@pat/racks/review/connections/notes">`)
+	require.NotContains(t, body, `value="direct" selected`, "nothing is direct in a rack that started off")
+	requireNothingInline(t, in, body)
+	_, part := b.htmx("tools").get(in + "?state=off")
+	require.Contains(t, part, `<a href="/@pat/racks/review/connections/notes">Clear</a>`)
+	require.NotContains(t, part, "<h1>")
+	_, body = b.get("/@pat/racks/review")
+	require.Contains(t, body, `<a href="/@pat/racks/review/connections/notes"><code>notes</code></a>`)
+	require.Contains(t, body, `<td data-label="Starting mode">off</td>`)
+	require.Contains(t, body, "Every connection you have is in this rack.")
 
 	// Put fail in review. The default rack is as it was.
 	fail := gatewaytest.Tool(t, svc, c, "fail")
 	id := strconv.FormatInt(fail.ID, 10)
-	resp, _ = b.post(page+"/modes", "csrf", csrf, "rack", "review", "return", in, "mode-"+id, gateway.ModeDirect, "hash-"+id, fail.Hash)
+	resp, _ = b.post(in+"/modes", "csrf", csrf, "return", in+"?q=fail", "mode-"+id, gateway.ModeDirect, "hash-"+id, fail.Hash)
 	require.Equal(t, http.StatusSeeOther, resp.code)
-	require.Equal(t, in+"&notice=modes-saved", resp.header.Get("Location"))
+	require.Equal(t, in+"?q=fail&notice=modes-saved", resp.header.Get("Location"))
 	review, err := svc.Rack(ctx, pat.NamespaceID, "review")
 	require.NoError(t, err)
 	require.True(t, gatewaytest.ToolIn(t, svc, c, review.ID, "fail").Offered())
 	require.False(t, gatewaytest.Tool(t, svc, c, "fail").Offered())
 	require.True(t, gatewaytest.Tool(t, svc, c, "echo").Offered())
 	// Modes posted for a rack that is not there change nothing.
-	resp, _ = b.post(page+"/modes", "csrf", csrf, "rack", "absent", "mode-"+id, gateway.ModeDirect, "hash-"+id, fail.Hash)
+	resp, _ = b.post("/@pat/racks/absent/connections/notes/modes", "csrf", csrf, "mode-"+id, gateway.ModeDirect, "hash-"+id, fail.Hash)
 	require.Equal(t, http.StatusNotFound, resp.code)
+
+	// The starting mode set to direct offers every tool that has no mode
+	// of its own. Taking the mode of fail away makes it follow too.
+	resp, _ = b.post(in+"/start", "csrf", csrf, "mode", gateway.ModeDirect)
+	require.Equal(t, in+"?notice=start-set", resp.header.Get("Location"))
+	_, body = b.get(in)
+	require.Contains(t, body, "4, of which agents given this rack can call 4")
+	require.Contains(t, body, `<option value="inherit" selected>as the connection: direct</option>`)
+	echo := gatewaytest.ToolIn(t, svc, c, review.ID, "echo")
+	echoID := strconv.FormatInt(echo.ID, 10)
+	resp, _ = b.post(in+"/modes", "csrf", csrf, "mode-"+echoID, gateway.ModeOff, "hash-"+echoID, echo.Hash, "mode-"+id, "inherit", "hash-"+id, fail.Hash)
+	require.Equal(t, in+"?notice=modes-saved", resp.header.Get("Location"))
+	require.False(t, gatewaytest.ToolIn(t, svc, c, review.ID, "echo").Offered())
+	require.True(t, gatewaytest.ToolIn(t, svc, c, review.ID, "fail").Offered())
+	_, body = b.get("/@pat/racks/review")
+	require.Contains(t, body, `<td data-label="Direct" class="num">3</td>`)
+
+	// Taken out of the rack, none of its tools is offered there, and what
+	// was set for them is forgotten. Then back, as the rest of this needs.
+	resp, _ = b.post(in+"/remove", "csrf", csrf)
+	require.Equal(t, "/@pat/racks/review?notice=excluded", resp.header.Get("Location"))
+	resp, _ = b.get(in)
+	require.Equal(t, http.StatusNotFound, resp.code)
+	require.False(t, gatewaytest.ToolIn(t, svc, c, review.ID, "fail").Offered())
+	require.True(t, gatewaytest.Tool(t, svc, c, "echo").Offered(), "the default rack is as it was")
+	gatewaytest.Include(t, svc, c, review.ID, gateway.ModeOff)
+	gatewaytest.SetModeIn(t, svc, c, review.ID, gateway.ModeDirect, "fail")
+	require.Equal(t, gateway.ModeOff, gatewaytest.ToolIn(t, svc, c, review.ID, "echo").Mode, "the mode echo had was forgotten")
 
 	// A token is made for one rack, and the list says which.
 	_, body = b.get("/account")

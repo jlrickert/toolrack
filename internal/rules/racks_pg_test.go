@@ -249,3 +249,85 @@ func TestAnAdministratorIsNotShownAPersonsRacks(t *testing.T) {
 		require.NotContains(t, got.body, `"rack"`, path)
 	}
 }
+
+// Rule: a rack offers a connection's tools only once a person has included
+// the connection in it, with the mode its tools start at. An agent served
+// the rack, by name or as the default, gets what that rack includes and
+// nothing of what another does, and cannot include anything itself.
+func TestARackIncludesAConnectionForItsAgents(t *testing.T) {
+	r := newRacked(t)
+	ctx := t.Context()
+	gatewaytest.Connect(t, r.gw, r.person.actor.Person.NamespaceID, "mail", mcptest.New(t))
+	_, forDefault := r.token(t, "for default", "")
+	_, forReview := r.token(t, "for review", "review")
+	served := func(a core.Actor, address string) core.Actor {
+		t.Helper()
+		out, err := r.core.Serve(ctx, a, address)
+		require.NoError(t, err)
+		return out
+	}
+	agents := map[string][]core.Actor{
+		"default": {served(forDefault, ""), served(r.person.actor, ""), served(r.person.actor, "@pat/default")},
+		"review":  {served(forReview, ""), served(r.person.actor, "review")},
+	}
+
+	// A connection no rack includes does not exist for any agent.
+	for _, list := range agents {
+		for _, a := range list {
+			require.NotContains(t, r.offered(t, a), "mail__echo")
+			_, err := r.core.CallTool(ctx, a, "mail__echo", nil)
+			require.ErrorIs(t, err, core.ErrNoSuchTool)
+		}
+	}
+	_, err := r.core.RackConnection(ctx, r.person.actor, core.Own, "review", core.ByName("mail"), core.ToolFilter{})
+	require.ErrorIs(t, err, core.ErrNotFound, "a rack has no page for what it does not include")
+
+	// An agent cannot include it, whatever signed it in.
+	for _, list := range agents {
+		for _, a := range list {
+			err := r.core.IncludeConnection(ctx, a, core.Own, "review", core.ByName("mail"), core.ModeDirect)
+			require.ErrorIs(t, err, core.ErrRefused)
+			require.ErrorIs(t, r.core.ExcludeConnection(ctx, a, core.Own, "review", core.ByName("test")), core.ErrRefused)
+		}
+	}
+
+	// Its person includes it in one rack, every tool direct.
+	require.NoError(t, r.core.IncludeConnection(ctx, r.person.actor, core.Own, "review", core.ByName("mail"), core.ModeDirect))
+	for _, a := range agents["review"] {
+		require.Equal(t, []string{"mail__change", "mail__echo", "mail__fail", "mail__hang", "test__fail"}, r.offered(t, a))
+		_, err := r.core.CallTool(ctx, a, "mail__echo", nil)
+		require.NoError(t, err)
+	}
+	for _, a := range agents["default"] {
+		require.Equal(t, []string{"test__echo"}, r.offered(t, a))
+		_, err := r.core.CallTool(ctx, a, "mail__echo", nil)
+		require.ErrorIs(t, err, core.ErrNoSuchTool)
+	}
+	view, err := r.core.RackConnection(ctx, r.person.actor, core.Own, "review", core.ByName("mail"), core.ToolFilter{Query: "Returns what"})
+	require.NoError(t, err)
+	require.Equal(t, "review", view.Rack.Name)
+	require.Equal(t, core.ModeDirect, view.Connection.Start)
+	require.Equal(t, 4, view.Connection.Direct)
+	require.Len(t, view.Tools, 1)
+	require.Equal(t, core.ModeDirect, view.Tools[0].Mode)
+	require.Equal(t, core.ModeInherit, view.Tools[0].Own)
+	shown, err := r.core.Connection(ctx, r.person.actor, core.Own, core.ByName("mail"), "", core.ToolFilter{})
+	require.NoError(t, err)
+	require.Len(t, shown.In, 1, "a connection says which racks include it")
+
+	// What is not a starting mode is refused in words, and a rack or a
+	// connection that is not there is not found.
+	err = r.core.IncludeConnection(ctx, r.person.actor, core.Own, "review", core.ByName("mail"), core.ModeInherit)
+	require.Equal(t, "Choose a starting mode for the connection.", core.UserText(err))
+	require.ErrorIs(t, r.core.IncludeConnection(ctx, r.person.actor, core.Own, "absent", core.ByName("mail"), core.ModeOff), core.ErrNotFound)
+	require.ErrorIs(t, r.core.IncludeConnection(ctx, r.person.actor, core.Own, "review", core.ByName("absent"), core.ModeOff), core.ErrNotFound)
+
+	// Taken out, it is gone for the agents of that rack at the next request.
+	require.NoError(t, r.core.ExcludeConnection(ctx, r.person.actor, core.Own, "review", core.ByName("mail")))
+	for _, a := range agents["review"] {
+		require.Equal(t, []string{"test__fail"}, r.offered(t, a))
+		_, err := r.core.CallTool(ctx, a, "mail__echo", nil)
+		require.ErrorIs(t, err, core.ErrNoSuchTool)
+	}
+	require.ErrorIs(t, r.core.ExcludeConnection(ctx, r.person.actor, core.Own, "review", core.ByName("mail")), core.ErrNotFound)
+}

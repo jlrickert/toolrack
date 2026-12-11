@@ -71,7 +71,7 @@ func TestRelayPages(t *testing.T) {
 	require.Contains(t, body, "lower-case letters and digits")
 
 	// Added under a name of the person's choosing, with its tools listed
-	// and hidden.
+	// and in no rack.
 	resp, _ = b.post("/@pat/connections", "csrf", csrf, "name", "my-files", "relay", "laptop", "server", "files")
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	_, body = b.get(resp.header.Get("Location"))

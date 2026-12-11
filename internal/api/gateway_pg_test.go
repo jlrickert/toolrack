@@ -104,7 +104,7 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, out.IsError)
 
-	// A hidden tool cannot be called by name.
+	// A tool that is off cannot be called by name.
 	_, err = patAgent.CallTool(ctx, &mcp.CallToolParams{Name: "test__change", Arguments: map[string]any{"text": "x"}})
 	require.Error(t, err)
 

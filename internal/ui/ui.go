@@ -167,7 +167,7 @@ type Options struct {
 // components.
 type templates struct {
 	home, overview, connections, connection     *template.Template
-	planned, calls, racks, rack                 *template.Template
+	planned, calls, racks, rack, rackConnection *template.Template
 	login, signedOut, device, password, account *template.Template
 	status, users, user, extension, gallery     *template.Template
 }
@@ -181,19 +181,20 @@ func parseTemplates() templates {
 		return template.Must(template.New("layout").Funcs(funcs).ParseFS(templateFS, names...))
 	}
 	return templates{
-		home:        parse("home.html"),
-		overview:    parse("overview.html"),
-		connections: parse("connections.html"),
-		connection:  parse("connection.html"),
-		planned:     parse("planned.html"),
-		calls:       parse("calls.html"),
-		racks:       parse("racks.html"),
-		rack:        parse("rack.html"),
-		login:       parse("login.html"),
-		signedOut:   parse("signedout.html"),
-		device:      parse("device.html"),
-		password:    parse("password.html"),
-		account:     parse("account.html"),
+		home:           parse("home.html"),
+		overview:       parse("overview.html"),
+		connections:    parse("connections.html"),
+		connection:     parse("connection.html"),
+		planned:        parse("planned.html"),
+		calls:          parse("calls.html"),
+		racks:          parse("racks.html"),
+		rack:           parse("rack.html"),
+		rackConnection: parse("rack_connection.html"),
+		login:          parse("login.html"),
+		signedOut:      parse("signedout.html"),
+		device:         parse("device.html"),
+		password:       parse("password.html"),
+		account:        parse("account.html"),
 		// The status page holds the fragment that refreshes it.
 		status:    parse("status.html", "admin.html"),
 		users:     parse("users.html"),

@@ -194,6 +194,12 @@ type Connection struct {
 	Tools   int `json:"tools"`
 	Direct  int `json:"direct"`
 	Changed int `json:"changed"`
+	// Start and Late are filled when the connection is read as one rack has
+	// it. Start is its starting mode there, "off" or "direct", and empty
+	// when the rack does not include it. Late counts the tools the server
+	// added after that mode was set and nobody has set since.
+	Start string `json:"start,omitempty"`
+	Late  int    `json:"late,omitempty"`
 }
 
 func connectionOf(c core.ConnectionState) Connection {
@@ -202,6 +208,7 @@ func connectionOf(c core.ConnectionState) Connection {
 		Connector: c.Connector,
 		Auth:      c.AuthKind, AuthHeader: c.AuthHeader, HasCredential: c.HasCredential, Online: c.Online,
 		ListedAt: c.ListedAt, ListFailed: c.ListFailed, Tools: c.Tools, Direct: c.Direct, Changed: c.Changed,
+		Start: c.Start, Late: c.Late,
 	}
 }
 
@@ -418,9 +425,16 @@ type Tool struct {
 	// Hash names this definition. A decision about the tool sends it back,
 	// and is left alone when the definition has changed since.
 	Hash string `json:"hash"`
-	// Mode is "hidden" or "direct". Offered is whether an agent is offered
-	// the tool right now, which also needs it neither changed nor missing.
+	// Mode is the mode a call to the tool meets in the rack: "off" or
+	// "direct". Setting is the tool's own setting there: one of those, or
+	// "inherit" when it has none and follows its connection's starting
+	// mode. Late is true for a tool the server added after that starting
+	// mode was set, which is not direct by it. Offered is whether an agent
+	// is offered the tool right now, which also needs it neither changed
+	// nor missing.
 	Mode    string `json:"mode"`
+	Setting string `json:"setting"`
+	Late    bool   `json:"late"`
 	Offered bool   `json:"offered"`
 	Changed bool   `json:"changed"`
 	Missing bool   `json:"missing"`
@@ -451,7 +465,7 @@ func toolsOf(in []core.Tool, allowed core.Access) []Tool {
 		tool := Tool{
 			Feature: t.Feature, Allowed: may,
 			ID: t.ID, Name: t.Name, FullName: t.FullName, Title: t.Title, Description: t.Description,
-			Schema: t.Schema, ReadOnly: t.ReadOnly, Hash: t.Hash, Mode: t.Mode,
+			Schema: t.Schema, ReadOnly: t.ReadOnly, Hash: t.Hash, Mode: t.Mode, Setting: t.Own, Late: t.Late,
 			Offered: t.Offered() && may, Changed: t.Changed(), Missing: t.Missing(),
 		}
 		if t.Changed() {
@@ -475,17 +489,27 @@ type ConnectionDetail struct {
 	// Rack names the rack each tool's mode, and the connection's count of
 	// direct tools, are given for.
 	Rack string `json:"rack"`
+	// Racks are the racks that include the connection, each with the
+	// connection's starting mode in it.
+	Racks []InRack `json:"racks"`
 	// Setup is where a hosted connection's account stands. Any other
 	// connection has none.
 	Setup *Setup `json:"setup,omitempty"`
+}
+
+// InRack is a rack that includes a connection.
+type InRack struct {
+	Rack string `json:"rack"`
+	// Start is the connection's starting mode in the rack.
+	Start string `json:"start"`
 }
 
 // ToolFilter chooses which of a connection's tools to list.
 type ToolFilter struct {
 	// Query matches part of a name, title or description.
 	Query string
-	// State is "direct", "hidden", "changed" or "missing", or empty for
-	// every tool.
+	// State is "direct", "off", "late", "changed" or "missing", or empty
+	// for every tool.
 	State         string
 	Limit, Offset int
 	// Rack names the rack to give each tool's mode for. Empty is the
@@ -497,7 +521,9 @@ type ToolFilter struct {
 type ToolDecision struct {
 	Tool int64  `json:"tool"`
 	Hash string `json:"hash"`
-	// Mode is "hidden" or "direct". It is not used when accepting.
+	// Mode is "off" or "direct", or "inherit" to take the tool's own
+	// setting away so that it follows its connection's starting mode. It is
+	// not used when accepting.
 	Mode string `json:"mode,omitempty"`
 }
 
@@ -533,11 +559,30 @@ type Racks struct {
 	Racks []Rack `json:"racks"`
 }
 
-// RackDetail is one rack with the namespace's connections. Each
-// connection's count of direct tools is for this rack.
+// RackDetail is one rack with the namespace's connections. Each says
+// whether the rack includes it, and its count of direct tools is for this
+// rack.
 type RackDetail struct {
 	Rack        Rack         `json:"rack"`
 	Connections []Connection `json:"connections"`
+}
+
+// Included is how a rack includes a connection.
+type Included struct {
+	// Mode is the starting mode, "off" or "direct": the mode every tool of
+	// the connection has in the rack until the tool is given its own.
+	Mode string `json:"mode"`
+}
+
+// RackConnection is one connection as a rack has it, with a page of its
+// tools.
+type RackConnection struct {
+	Rack       string     `json:"rack"`
+	Connection Connection `json:"connection"`
+	// Tools are the tools the request's filter chose, and Total how many it
+	// matches.
+	Tools []Tool `json:"tools"`
+	Total int    `json:"total"`
 }
 
 // NewRack asks for a rack.

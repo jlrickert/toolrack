@@ -88,6 +88,9 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Post("/racks", h.addRack)
 			r.Get("/racks/{rack}", h.rack)
 			r.Delete("/racks/{rack}", h.removeRack)
+			r.Get("/racks/{rack}/connections/{connection}", h.rackConnection)
+			r.Put("/racks/{rack}/connections/{connection}", h.includeConnection)
+			r.Delete("/racks/{rack}/connections/{connection}", h.excludeConnection)
 			r.Post("/connections", h.addConnection)
 			r.Route("/connections/{connection}", func(r chi.Router) {
 				r.Get("/", h.connection)
@@ -382,6 +385,45 @@ func (h *rest) removeRack(w http.ResponseWriter, r *http.Request) {
 	h.done(w)
 }
 
+func (h *rest) rackConnection(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, ok := h.count(w, r, "limit")
+	if !ok {
+		return
+	}
+	offset, ok := h.count(w, r, "offset")
+	if !ok {
+		return
+	}
+	v, err := h.core.RackConnection(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"), connectionIn(r), core.ToolFilter{
+		Query: q.Get("q"), State: q.Get("state"), Limit: limit, Offset: offset,
+	})
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, RackConnection{
+		Rack: v.Rack.Name, Connection: connectionOf(v.Connection), Tools: toolsOf(v.Tools, v.Allowed), Total: v.Total,
+	})
+}
+
+func (h *rest) includeConnection(w http.ResponseWriter, r *http.Request) {
+	var in Included
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.IncludeConnection(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"), connectionIn(r), in.Mode)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) excludeConnection(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.ExcludeConnection(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"), connectionIn(r))) {
+		return
+	}
+	h.done(w)
+}
+
 func (h *rest) addConnection(w http.ResponseWriter, r *http.Request) {
 	var in NewConnection
 	if !h.read(w, r, &in) {
@@ -440,6 +482,12 @@ func (h *rest) connection(w http.ResponseWriter, r *http.Request) {
 	out := ConnectionDetail{
 		Connection: connectionOf(v.Connection), Tools: toolsOf(v.Tools, v.Allowed), Total: v.Total,
 		Changed: toolsOf(v.Changed, v.Allowed), CanStoreCredentials: v.CanStoreCredentials, Rack: v.Rack.Name,
+	}
+	out.Racks = []InRack{}
+	for _, rack := range v.Racks {
+		if start, ok := v.In[rack.ID]; ok {
+			out.Racks = append(out.Racks, InRack{Rack: rack.Name, Start: start})
+		}
 	}
 	if v.Setup != nil {
 		setup := setupOf(*v.Setup)

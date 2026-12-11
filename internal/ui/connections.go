@@ -43,7 +43,6 @@ func (h *handler) mountConnections(r chi.Router) {
 	r.Post(one+"/remove", h.postConnectionRemove)
 	r.Post(one+setupPath, h.postConnectionSetup)
 	r.Get(one+setupPath+"/image/{item}", h.serveSetupImage)
-	r.Post(one+"/modes", h.postConnectionModes)
 	r.Post(one+"/tools/{tool}/accept", h.postToolAccept)
 	// A relay is its person's, whichever namespace they are looking at.
 	r.Post(relayDisconnectPath, h.postRelayDisconnect)
@@ -176,7 +175,7 @@ type connectorRow struct {
 
 // noWarning is what the dialog says for a connector whose service gives no
 // warning of its own.
-const noWarning = "This adds a connection to a service this server's operator runs. You set up your account on the connection's page, and its tools stay hidden until you turn them on."
+const noWarning = "This adds a connection to a service this server's operator runs. You set up your account on the connection's page, and its tools are offered to no agent until you include it in a rack."
 
 type connectionsData struct {
 	// URL is the page's own address, which its forms post to, and
@@ -319,18 +318,15 @@ func (h *handler) added(w http.ResponseWriter, r *http.Request, namespace string
 	h.settle(w, r, err, answer)
 }
 
-// toolRow is a tool as a connection's page lists it.
-type toolRow struct {
-	ID          int64
+// listedTool is a tool as its connection's page lists it. What mode it
+// has is a rack's to say, on the rack's pages.
+type listedTool struct {
 	Name, Title string
 	// Description is the start of the server's description.
 	Description string
 	ReadOnly    bool
-	Hash        string
-	// Mode is the select that sets the tool's mode.
-	Mode    selectField
-	Changed bool
-	Missing bool
+	Changed     bool
+	Missing     bool
 	// Unusable says why the tool cannot be offered, or is empty.
 	Unusable string
 	// Off says the tool belongs to a part of its connector that is not
@@ -339,25 +335,25 @@ type toolRow struct {
 	Off bool
 }
 
-func toolRowOf(t core.Tool, allowed core.Access) toolRow {
-	id := strconv.FormatInt(t.ID, 10)
-	return toolRow{
-		Off: t.Connector != "" && !allowed.Allows(t.Feature),
-		ID:  t.ID, Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
-		Hash: t.Hash, Changed: t.Changed() && !t.Missing(), Missing: t.Missing(), Unusable: t.Unusable(),
-		Mode: selectField{
-			ID: modeField + id, Name: modeField + id, Label: "Mode of " + t.Name, LabelHidden: true,
-			Options: options(t.Mode, core.ModeHidden, "hidden", core.ModeDirect, "direct"),
-		},
+func listedToolOf(t core.Tool, allowed core.Access) listedTool {
+	return listedTool{
+		Off:  t.Connector != "" && !allowed.Allows(t.Feature),
+		Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
+		Changed: t.Changed() && !t.Missing(), Missing: t.Missing(), Unusable: t.Unusable(),
 	}
 }
 
-// The modes form posts, for each tool, its mode and the hash of the
-// definition its owner was shown, in fields named by the tool's id.
-const (
-	modeField = "mode-"
-	hashField = "hash-"
-)
+// inRack is a rack on a connection's page: whether it includes the
+// connection, and where its tools are set there.
+type inRack struct {
+	Name string
+	// URL is the connection's page in the rack when the rack includes it,
+	// and the rack's own page, where it is included, when it does not.
+	URL string
+	// Start is the connection's starting mode in the rack, or empty when
+	// the rack does not include it.
+	Start string
+}
 
 // changedTool is a tool whose definition changed since its owner accepted
 // it, with what changed.
@@ -470,7 +466,7 @@ type connectionData struct {
 	C connectionRow
 	// Account is a hosted connection's account, and nil for any other.
 	Account *hostedAccount
-	Tools   []toolRow
+	Tools   []listedTool
 	Changed []changedTool
 	Filter  filterForm
 	Pager   pager
@@ -478,25 +474,17 @@ type connectionData struct {
 	CanStore bool
 	// Auth is the select of the form that replaces the credential.
 	Auth selectField
-	// Return is the address of this page of the list, for the forms on it.
-	Return string
-	// Rack is the rack the modes on the page are for, and RackURL its page.
-	// Here is the connection's page for that rack.
-	Rack, RackURL, Here string
-	// Racks is the select that chooses another rack. It has no options
-	// when the namespace has one rack: there is nothing to choose.
-	Racks selectField
+	// Racks are the namespace's racks, each with whether it includes the
+	// connection. Here is the page's own address.
+	Racks []inRack
+	Here  string
 }
 
-// toolsPart is the id of the list of tools, which a filter or a pager
-// replaces alone, and accountPart the id of a hosted connection's account,
-// which asks again by itself while its setup is waiting.
-const (
-	toolsPart   = "tools"
-	accountPart = "account"
-)
+// accountPart is the id of a hosted connection's account, which asks again
+// by itself while its setup is waiting.
+const accountPart = "account"
 
-var toolStates = []string{core.StateDirect, core.StateHidden, core.StateChanged, core.StateMissing}
+var toolStates = []string{core.StateChanged, core.StateMissing}
 
 // renderConnection shows one connection. A connection that is not in the
 // namespace, or in a namespace the person may not open, does not exist for
@@ -510,13 +498,11 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 			state = s
 		}
 	}
-	// The rack the modes are for. Empty is the default.
-	asked := q.Get("rack")
 	// One call per page tried: the connection comes with its tools.
 	var view core.ConnectionView
 	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
 		var err error
-		view, err = h.core.Connection(ctx, actor(r), namespace, core.ByName(name), asked, core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+		view, err = h.core.Connection(ctx, actor(r), namespace, core.ByName(name), "", core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
 		return view.Tools, view.Total, err
 	})
 	if !h.answer(w, r, "reading a connection failed", err) {
@@ -526,37 +512,27 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 
 	row := connectionRowOf(namespace, view.Connection)
 	filter := url.Values{"q": {query}, "state": {state}}
-	rack := view.Rack.Name
-	here := connectionInRackURL(namespace, c.Name, rack)
-	var keep []kept
-	if rack != core.DefaultRack {
-		// Every address on the page keeps the rack it is for.
-		filter.Set("rack", rack)
-		keep = []kept{{Name: "rack", Value: rack}}
-	}
 	data := connectionData{
-		C: row, Rack: rack, RackURL: rackURL(namespace, rack), Here: here,
+		C: row, Here: row.URL,
 		Filter: filterForm{
-			Action: row.URL, Clear: here, Keep: keep,
-			Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
+			Action: row.URL, Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
 			Select: selectField{Name: "state", Label: "Show", Options: options(state,
-				"", "All", core.StateDirect, "Direct", core.StateHidden, "Hidden",
-				core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
+				"", "All", core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
 		},
 		Pager:    newPager(row.URL, filter, page, toolsPerPage, total),
 		CanStore: view.CanStoreCredentials,
 		Auth:     credentialField(c.AuthKind, ""),
-		Return:   pageURL(row.URL, filter, page),
 	}
 	data.Pager.Target = toolsPart
-	if len(view.Racks) > 1 {
-		data.Racks = selectField{ID: "f-rack-choice", Name: "rack", Label: "Modes for the rack"}
-		for _, r := range view.Racks {
-			data.Racks.Options = append(data.Racks.Options, option{Value: r.Name, Label: r.Name, Selected: r.Name == rack})
+	for _, rack := range view.Racks {
+		in := inRack{Name: rack.Name, URL: rackURL(namespace, rack.Name), Start: modeLabels[view.In[rack.ID]]}
+		if in.Start != "" {
+			in.URL = connectionInRackURL(namespace, c.Name, rack.Name)
 		}
+		data.Racks = append(data.Racks, in)
 	}
 	for _, t := range tools {
-		data.Tools = append(data.Tools, toolRowOf(t, view.Allowed))
+		data.Tools = append(data.Tools, listedToolOf(t, view.Allowed))
 	}
 	for _, t := range view.Changed {
 		data.Changed = append(data.Changed, changedTool{
@@ -688,52 +664,6 @@ func (h *handler) postToolAccept(w http.ResponseWriter, r *http.Request) {
 		})
 		return err
 	})
-}
-
-// modeChanges reads the modes form: the mode of every tool on the page that
-// was posted, each with the hash of the definition its owner was shown.
-func modeChanges(form url.Values) []core.ModeChange {
-	var changes []core.ModeChange
-	for name, values := range form {
-		id, isMode := strings.CutPrefix(name, modeField)
-		toolID, err := strconv.ParseInt(id, 10, 64)
-		if !isMode || err != nil || len(values) != 1 {
-			continue
-		}
-		changes = append(changes, core.ModeChange{
-			Seen: core.Seen{ToolID: toolID, Hash: form.Get(hashField + id)},
-			Mode: values[0],
-		})
-	}
-	return changes
-}
-
-// postConnectionModes saves the modes the form holds, and goes back to the
-// page of the list the person was on.
-func (h *handler) postConnectionModes(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	namespace, name := namespaceIn(r), connectionIn(r)
-	if r.ParseForm() != nil {
-		http.NotFound(w, r)
-		return
-	}
-	// The modes are one rack's: the one the page they were read on was for.
-	rack := r.PostForm.Get("rack")
-	done, err := h.core.ChangeTools(r.Context(), actor(r), namespace, core.ByName(name), core.ToolChanges{Rack: rack, Modes: modeChanges(r.PostForm)})
-	here := connectionURL(namespace, name)
-	c := change{
-		what:  "tool modes saved",
-		attrs: []any{"namespace", namespace, "connection", name, "rack", rack, "changed", done.Changed, "stale", done.Stale},
-		again: func(problem string) { h.renderConnection(w, r, namespace, name, problem) },
-		to:    connectionInRackURL(namespace, name, rack), notice: noticeModesSaved,
-	}
-	if next := r.PostForm.Get("return"); strings.HasPrefix(next, here+"?") {
-		c.to = core.SafeNext(next)
-	}
-	if done.Stale > 0 {
-		c.notice = noticeModesStale
-	}
-	h.settle(w, r, err, c)
 }
 
 // short returns the start of s: at most n characters, on one line.
