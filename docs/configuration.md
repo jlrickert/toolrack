@@ -119,17 +119,33 @@ This is optional. When `TOOLRACK_MIGRATE_DATABASE_URL` is unset, `migrate` uses 
 
 ## Running with compose
 
-The repository's `compose.yml` runs a complete local instance in containers: PostgreSQL, a one-off `toolrackd migrate up`, and then `toolrackd serve`.
+The repository's `compose.yml` runs a complete local instance in containers: PostgreSQL, a one-off `toolrackd migrate up`, and then `toolrackd serve`. Beside it runs a [relay](relay.md) that offers three test MCP servers, so there is something to call.
 
 ```sh
-mise run stack         # build the image and start everything
+mise run stack         # build the images and start everything
+mise run shell         # a shell with an agent harness, signed in to the stack
 mise run stack:logs    # follow toolrackd's logs
-mise run down          # stop the containers; the database volume is kept
+mise run down          # stop the containers; the volumes are kept
 ```
 
 toolrackd then answers on `http://127.0.0.1:8080`. On a new database, sign in as `admin` with the password `toolrack-dev-admin`; you are asked to choose your own straight away. `mise run dev` uses the same pair.
 
 This setup is meant for trying toolrack out and for development. Its default database password and first administrator password are fixed development values.
+
+### What the stack sets up for you
+
+| Thing | What it is |
+| --- | --- |
+| The relay `dev` | Runs in its own container and offers the servers listed in `dev/relay.yaml`: three copies of a test server with the tools `echo`, `fail`, `hang` and `change`. |
+| The connections `notes`, `tickets`, `deploy` | One for each of those servers. |
+| The [rack](connections.md#racks) `dev` | Includes all three. `notes` starts direct and `tickets` starts draft. `deploy` starts draft, with `echo` set to custom under the rule `args.text == "devel"` and `hang` turned off. |
+| An access token for the rack `dev` | What `mise run shell` signs in with. It reads and calls, and cannot manage. |
+
+These belong to one person: the first administrator, unless `TOOLRACK_DEV_USER` in `.env` names someone else. That person must already exist, so someone who signs in through a provider signs in once first. Sign in to the web interface as that person to see the rack and to apply the [drafts](drafts.md) an agent in the shell writes.
+
+Starting the stack again adds only what is missing. A mode you changed, or a connection you took out of the rack and put back, stays as you left it.
+
+The relay runs on an access token that may manage, named `dev relay` on that person's account page. The stack makes it with a small program that writes to the database directly, which is part of the development image only: toolrackd itself makes a token only for the person who asks. Revoke the token to stop the relay; starting the stack again makes a new one.
 
 To change the defaults, copy `.env.example` to `.env` and edit it. Compose reads that file for the port numbers and the database password, and passes every `TOOLRACK_*` variable in it to toolrackd. The stack sets the listen address and the database URLs itself, so those are ignored. Keep `.env` out of version control; the repository's `.gitignore` already excludes it.
 

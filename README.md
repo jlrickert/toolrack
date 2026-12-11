@@ -47,10 +47,11 @@ mise run lint:leak    # fail on private details or key material in tracked files
 mise run check        # all of the above
 mise run dev          # start PostgreSQL, migrate, and run toolrackd on 127.0.0.1:8080
 mise run mcptest      # a test MCP server on 127.0.0.1:9090, to add as a connection
-mise run image        # container image
-mise run stack        # the same as dev, with toolrackd in a container too
+mise run image        # container images: toolrackd, and the development image
+mise run stack        # the same as dev, with toolrackd in a container too, and a relay with test servers
+mise run shell        # a shell in a container with Claude Code, given the stack's rack `dev`
 mise run stack:logs   # follow the containerized toolrackd's logs
-mise run down         # stop every container; the database volume is kept
+mise run down         # stop every container; the volumes are kept
 ```
 
 Either way, open `http://127.0.0.1:8080` for the [web interface](docs/web-interface.md). Inside this repository mise sets `TOOLRACK_SERVER` to that address, so `./bin/toolrack` talks to your development server and not to the hosted service it uses by default. On a new database, sign in as `admin` with the password `toolrack-dev-admin`, and choose your own when asked. [Users and sign-in](docs/users.md) covers accounts.
@@ -60,6 +61,10 @@ Either way, open `http://127.0.0.1:8080` for the [web interface](docs/web-interf
 To try the gateway, start `mise run dev` and `mise run mcptest`, then add `http://127.0.0.1:9090/mcp` under **Connections**. Its `change` tool rewrites the description of its `echo` tool, which shows what happens when a server changes a tool. `mise run dev` allows connections to this machine; a real deployment does not.
 
 To try [the relay](docs/relay.md), list the same test server in its file as a program, `command: go` with `args: [run, ./internal/gateway/mcptest/cmd/mcptest, -stdio]` and `cwd` set to this directory, then run `toolrack login` and `toolrack relay`.
+
+`mise run stack` also gives you something to try without setting anything up. It runs a relay named `dev` that offers three copies of the test server, adds them as the connections `notes`, `tickets` and `deploy`, and makes a rack named `dev` that holds every mode: `notes` is direct, `tickets` is draft, and in `deploy` the tool `echo` is custom (direct only when `text` is `devel`) and `hang` is off. All of it belongs to the first administrator; set `TOOLRACK_DEV_USER` in `.env` to give it to someone else who has signed in. Running it again leaves what you have changed alone.
+
+`mise run shell` then opens a shell in a container that is signed in to that stack with an access token for the rack `dev`. Run `claude` there: the first time you sign Claude Code in and approve the `toolrack` MCP server, and both are kept for the next shell. The token reads and calls and cannot manage, so an agent in the shell writes drafts and you apply them in the browser. To try a server of your own, add it to [dev/relay.yaml](dev/relay.yaml) and run `mise run stack` again.
 
 Everything works without configuration. To change a port, the database password, or a `TOOLRACK_*` setting, copy [.env.example](.env.example) to `.env`. Compose and mise both read it, and it is git-ignored.
 
