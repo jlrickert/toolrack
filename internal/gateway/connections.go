@@ -45,7 +45,17 @@ type Connection struct {
 	// (Tool.Offered); Changed, those held until their owner accepts a new
 	// definition.
 	Tools, Direct, Changed int
+	// Start is the starting mode the connection has in the rack it was
+	// read for, or empty when that rack does not include it. Late counts
+	// the tools its server added since that mode was set, which are capped
+	// until a person looks.
+	Start string
+	Late  int
 }
+
+// Included reports whether the rack the connection was read for includes
+// it.
+func (c Connection) Included() bool { return c.Start != "" }
 
 // NewConnection describes a connection to add.
 type NewConnection struct {
@@ -61,23 +71,26 @@ type NewConnection struct {
 // is the caller's to have settled.
 const canUse = `c.namespace_id = $1`
 
-// selectConnections reads connections, aliased c, with their tools counted:
-// those offered are counted for the rack whose id is parameter $2, or for
-// the default rack when that is zero.
+// selectConnections reads connections, aliased c, with their tools counted
+// for the rack whose id is parameter $2, or for the default rack when that
+// is zero: whether the rack includes the connection and with what starting
+// mode, the tools it offers, and those waiting to be looked at.
 var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c.name, c.kind, c.address, c.relay_name, c.relay_server, c.connector, c.auth_kind, c.auth_header,
-		c.credential IS NOT NULL, c.listed_at, c.list_failed, n.tools, n.direct, n.changed
+		c.credential IS NOT NULL, c.listed_at, c.list_failed, n.tools, n.direct, n.changed, COALESCE(rc.mode, ''), n.late
 	FROM toolrack.connections c
 	JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
+	LEFT JOIN toolrack.rack_connections rc ON rc.connection_id = c.id AND rc.rack_id = ` + rackSQL(2) + `
 	CROSS JOIN LATERAL (SELECT
 			count(*) FILTER (WHERE ` + sqlPresent + `) AS tools,
 			count(*) FILTER (WHERE ` + sqlOffered + `) AS direct,
-			count(*) FILTER (WHERE ` + sqlChanged + `) AS changed
-		FROM toolrack.tools t` + inRack(rackSQL(2)) + `WHERE t.connection_id = c.id) n`
+			count(*) FILTER (WHERE ` + sqlChanged + `) AS changed,
+			count(*) FILTER (WHERE ` + sqlLate + ` AND ` + sqlPresent + `) AS late
+		FROM toolrack.tools t` + ownRow(rackSQL(2)) + `WHERE t.connection_id = c.id) n`
 
 func scanConnection(row pgx.CollectableRow) (Connection, error) {
 	var c Connection
 	err := row.Scan(&c.ID, &c.NamespaceID, &c.Owner, &c.Name, &c.Kind, &c.Address, &c.RelayName, &c.RelayServer, &c.Connector, &c.AuthKind, &c.AuthHeader,
-		&c.HasCredential, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Changed)
+		&c.HasCredential, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Changed, &c.Start, &c.Late)
 	return c, err
 }
 

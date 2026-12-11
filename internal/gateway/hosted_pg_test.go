@@ -39,7 +39,7 @@ func (s *switches) access(_ context.Context, userID int64, _ string) (gateway.Ac
 
 // Rule: a hosted connection is an account on a connector service, named by
 // a key that says nothing of its person. Its tools are offered once the
-// account is set up, and are cataloged, hidden and called as any server's.
+// account is set up, and are cataloged, set and called as any server's.
 func TestAHostedConnectionServesItsAccountsTools(t *testing.T) {
 	env := authtest.New(t)
 	service := mcptest.NewConnector(t)
@@ -90,7 +90,7 @@ func TestAHostedConnectionServesItsAccountsTools(t *testing.T) {
 	_, err = svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 
-	// The tools start hidden, as every tool does.
+	// The tools start off, as every tool does.
 	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0, pat.ID)
 	require.NoError(t, err)
 	require.Empty(t, offered)

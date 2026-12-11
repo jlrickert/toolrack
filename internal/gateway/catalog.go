@@ -38,8 +38,13 @@ type Tool struct {
 	Hash, AcceptedHash                 string
 	AcceptedTitle, AcceptedDescription string
 	AcceptedSchema                     json.RawMessage
-	// Mode is the tool's mode in the rack it was read for.
-	Mode string
+	// Mode is the mode a call to the tool meets in the rack it was read
+	// for. Own is the tool's own setting there, or ModeInherit when it has
+	// none and follows its connection's starting mode. Late says the
+	// server added the tool after that starting mode was set, so it is
+	// capped until a person looks.
+	Mode, Own string
+	Late      bool
 	// MissingAt is when the server stopped offering the tool, or nil.
 	MissingAt *time.Time
 	// FullName is the name an agent sees.
@@ -79,19 +84,37 @@ func (t Tool) Offered() bool {
 }
 
 // The rules above as conditions on toolrack.tools aliased t, joined to
-// toolrack.connections aliased c and to the tool's row in one rack, aliased
-// rt (inRack). They are written once, here; a test holds sqlOffered and
-// Offered to each other. The 128 in it is maxToolName.
-const (
+// toolrack.connections aliased c, to the tool's own row in one rack,
+// aliased rt, and to the row that includes its connection in that rack,
+// aliased rc (inRack). They are written once, here; a test holds sqlOffered
+// and Offered to each other. The 128 in it is maxToolName.
+var (
 	sqlPresent = `t.missing_at IS NULL`
 	sqlChanged = `t.hash <> t.accepted_hash AND ` + sqlPresent
-	// sqlMode is a tool's mode in the rack: its row's, or hidden with none.
-	sqlMode    = `COALESCE(rt.mode, '` + ModeHidden + `')`
-	sqlOffered = `rt.mode = '` + ModeDirect + `' AND t.hash = t.accepted_hash AND ` + sqlPresent + `
+	// sqlMode is the mode a call to a tool meets in the rack.
+	sqlMode = modeSQL("rt", "rc")
+	// sqlLate holds for a tool its server added after its connection's
+	// starting mode was set, and that has no setting of its own.
+	sqlLate    = `(rc.rack_id IS NOT NULL AND rt.mode IS NULL AND t.first_seen_at > rc.set_at)`
+	sqlOffered = sqlMode + ` = '` + ModeDirect + `' AND t.hash = t.accepted_hash AND ` + sqlPresent + `
 		AND (c.name || '` + separator + `' || t.name) ~ '` + agentName + `'
 		AND length(c.name || '` + separator + `' || t.name) <= 128
 		AND jsonb_typeof(t.input_schema) = 'object' AND t.input_schema->>'type' = 'object'`
 )
+
+// modeSQL is the mode a call to a tool, aliased t, meets in a rack, given
+// the tool's own row there aliased rt and the row that includes its
+// connection aliased rc, either of which may be absent. In order: nothing
+// when the connection is not in the rack; the tool's own setting; the
+// connection's starting mode, for a tool that was there when it was set;
+// and that mode capped for a tool the server added later.
+func modeSQL(rt, rc string) string {
+	return `(CASE WHEN ` + rc + `.rack_id IS NULL THEN '` + ModeOff + `'
+		WHEN ` + rt + `.mode IS NOT NULL THEN ` + rt + `.mode
+		WHEN t.first_seen_at <= ` + rc + `.set_at THEN ` + rc + `.mode
+		WHEN ` + rc + `.mode = '` + ModeDirect + `' THEN '` + capMode + `'
+		ELSE ` + rc + `.mode END)`
+}
 
 // objectSchema reports whether schema is a JSON object whose type is
 // "object", which is what a tool's arguments must be.
@@ -361,13 +384,21 @@ func (s *Service) list(ctx context.Context, connectionID int64, fresh bool) (Ref
 	return r, err
 }
 
-// sqlInNoRack holds for a tool, aliased t, that no rack offers. Nobody is
-// shown such a tool, so it takes a new definition as it comes.
-const sqlInNoRack = `NOT EXISTS (SELECT 1 FROM toolrack.rack_tools x WHERE x.tool_id = t.id)`
+// sqlInNoRack holds for a tool, aliased t, that is off in every rack.
+// Nobody is shown such a tool, so it takes a new definition as it comes.
+var sqlInNoRack = `NOT EXISTS (SELECT 1 FROM toolrack.rack_connections xc
+		LEFT JOIN toolrack.rack_tools xt ON xt.rack_id = xc.rack_id AND xt.tool_id = t.id
+		WHERE xc.connection_id = t.connection_id AND ` + modeSQL("xt", "xc") + ` <> '` + ModeOff + `')`
+
+// settleTools accepts the definition of every tool of the connection $1
+// that changed and is now off in every rack. It runs after anything that
+// can turn a tool off.
+var settleTools = `UPDATE toolrack.tools t SET ` + acceptSQL("t.", "") + `
+	WHERE t.connection_id = $1 AND t.hash <> t.accepted_hash AND ` + sqlInNoRack
 
 // upsertTool writes one listed tool. A tool not seen before is added with
 // its definition accepted; one already there takes the new definition, and
-// accepts it only while no rack offers it.
+// accepts it only while it is off in every rack.
 var upsertTool = `INSERT INTO toolrack.tools AS t (connection_id, name, title, description, input_schema, read_only,
 		hash, accepted_hash, accepted_title, accepted_description, accepted_schema, first_seen_at, feature)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $3, $4, $5, $8, $9)
@@ -381,9 +412,9 @@ var upsertTool = `INSERT INTO toolrack.tools AS t (connection_id, name, title, d
 // store writes a listing into the catalog. It trusts connectionID: callers
 // have checked the namespace.
 //
-//   - A tool not seen before is added in no rack, its definition accepted
-//     as it is: its owner reads it when they turn it on.
-//   - A tool in no rack takes a new definition the same way.
+//   - A tool not seen before is added with its definition accepted as it
+//     is: its owner reads it when they turn it on.
+//   - A tool that is off in every rack takes a new definition the same way.
 //   - A tool some rack offers keeps its accepted definition when the server
 //     changes it, and so is held back in every rack until its owner accepts
 //     the new one.
@@ -450,7 +481,7 @@ func (s *Service) store(ctx context.Context, connectionID int64, entries []liste
 // rackSQL is the rack a statement is about, as the SQL for its id: the
 // rack whose id is parameter n, or the default rack when that is zero. It
 // is always a rack of the namespace of the connection aliased c, so an id
-// from anywhere else names nothing and every tool reads as hidden.
+// from anywhere else names nothing and every tool reads as off.
 func rackSQL(n int) string {
 	p := "$" + strconv.Itoa(n) + "::bigint"
 	return `(SELECT r.id FROM toolrack.racks r WHERE r.namespace_id = c.namespace_id
@@ -462,7 +493,8 @@ func rackSQL(n int) string {
 func selectTools(rack int) string {
 	return `SELECT t.id, t.connection_id, t.name, t.title, t.description, t.input_schema, t.read_only,
 		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
-		` + sqlMode + `, t.missing_at, c.name, c.connector, t.feature` + fromTools(rack)
+		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `,
+		t.missing_at, c.name, c.connector, t.feature` + fromTools(rack)
 }
 
 // fromTools is the tables selectTools reads from.
@@ -470,9 +502,15 @@ func fromTools(rack int) string {
 	return ` FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id` + inRack(rackSQL(rack))
 }
 
-// inRack joins a tool, aliased t, to its row in a rack, aliased rt. rack is
-// the SQL for the rack's id.
+// inRack joins a tool, aliased t, of a connection aliased c to its own row
+// in a rack, aliased rt, and to the row that includes its connection
+// there, aliased rc. rack is the SQL for the rack's id.
 func inRack(rack string) string {
+	return ownRow(rack) + ` LEFT JOIN toolrack.rack_connections rc ON rc.connection_id = c.id AND rc.rack_id = ` + rack + ` `
+}
+
+// ownRow joins a tool, aliased t, to its own row in a rack, aliased rt.
+func ownRow(rack string) string {
 	return ` LEFT JOIN toolrack.rack_tools rt ON rt.tool_id = t.id AND rt.rack_id = ` + rack + ` `
 }
 
@@ -482,7 +520,7 @@ func scanTool(row pgx.CollectableRow) (Tool, error) {
 	var schema, accepted []byte
 	err := row.Scan(&t.ID, &t.ConnectionID, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
 		&t.Hash, &t.AcceptedHash, &t.AcceptedTitle, &t.AcceptedDescription, &accepted,
-		&t.Mode, &t.MissingAt, &connection, &t.Connector, &t.Feature)
+		&t.Mode, &t.Own, &t.Late, &t.MissingAt, &connection, &t.Connector, &t.Feature)
 	t.Schema, t.AcceptedSchema = schema, accepted
 	t.FullName = connection + separator + t.Name
 	return t, err
@@ -507,15 +545,17 @@ func (s *Service) oneTool(ctx context.Context, sql string, args ...any) (Tool, e
 // The states a list of tools can be narrowed to.
 const (
 	StateDirect  = "direct"
-	StateHidden  = "hidden"
+	StateOff     = "off"
+	StateLate    = "late"
 	StateChanged = "changed"
 	StateMissing = "missing"
 )
 
 // stateSQL is each state as a condition on a tool.
 var stateSQL = map[string]string{
-	StateDirect:  `rt.mode = '` + ModeDirect + `' AND ` + sqlPresent,
-	StateHidden:  `rt.mode IS NULL AND ` + sqlPresent,
+	StateDirect:  sqlMode + ` = '` + ModeDirect + `' AND ` + sqlPresent,
+	StateOff:     sqlMode + ` = '` + ModeOff + `' AND ` + sqlPresent,
+	StateLate:    sqlLate + ` AND ` + sqlPresent,
 	StateChanged: sqlChanged,
 	StateMissing: `t.missing_at IS NOT NULL`,
 }

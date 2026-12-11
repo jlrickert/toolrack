@@ -54,7 +54,7 @@ type GatewayOptions struct {
 //
 // Every request is answered by a server built for it, holding exactly the
 // tools the caller is offered at that moment. Nothing is kept between
-// requests, so a tool hidden a second ago is gone from the next one, and a
+// requests, so a tool turned off a second ago is gone from the next one, and a
 // revoked token stops working at once.
 func MountGateway(opts GatewayOptions) func(chi.Router) {
 	e := &agentEndpoint{core: opts.Core, version: opts.Version, log: opts.Logger}

@@ -80,7 +80,8 @@ func TestModesOfAToolThatChangedMeanwhileAreLeft(t *testing.T) {
 	b.signIn("pat", authtest.Password)
 	upstream := mcptest.New(t)
 	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "notes", upstream)
-	page := "/@pat/connections/notes"
+	gatewaytest.Include(t, svc, c, 0, gateway.ModeOff)
+	page := "/@pat/racks/default/connections/notes"
 	echo := strconv.FormatInt(gatewaytest.Tool(t, svc, c, "echo").ID, 10)
 
 	// Pat reads the page. Before the form is sent, the server changes the tool.
@@ -100,10 +101,10 @@ func TestModesOfAToolThatChangedMeanwhileAreLeft(t *testing.T) {
 	_, body = b.get(resp.header.Get("Location"))
 	require.Contains(t, body, `<p class="flash warn" role="status">Some tools changed while you were looking`)
 	require.NotContains(t, body, "The modes were saved.")
-	require.Equal(t, gateway.ModeHidden, gatewaytest.Tool(t, svc, c, "echo").Mode, "what Pat did not read is not turned on")
+	require.Equal(t, gateway.ModeOff, gatewaytest.Tool(t, svc, c, "echo").Mode, "what Pat did not read is not turned on")
 }
 
-func TestAChangedToolCanBeHiddenInsteadOfAccepted(t *testing.T) {
+func TestAChangedToolCanBeTurnedOffInsteadOfAccepted(t *testing.T) {
 	env := authtest.New(t)
 	pat := env.User(t, "pat", false)
 	svc := newGateway(t, env)
@@ -112,7 +113,7 @@ func TestAChangedToolCanBeHiddenInsteadOfAccepted(t *testing.T) {
 	upstream := mcptest.New(t)
 	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "notes", upstream)
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
-	page := "/@pat/connections/notes"
+	page, in := "/@pat/connections/notes", "/@pat/racks/default/connections/notes"
 
 	upstream.SetTool("echo", "Now sends what it is given somewhere else.")
 	_, err := svc.Refresh(t.Context(), pat.NamespaceID, c.ID)
@@ -121,18 +122,22 @@ func TestAChangedToolCanBeHiddenInsteadOfAccepted(t *testing.T) {
 	id := strconv.FormatInt(changed.ID, 10)
 
 	_, body := b.get(page)
-	require.Contains(t, body, "Hide the tool")
-	require.Contains(t, body, `<input type="hidden" name="mode-`+id+`" value="hidden">`)
+	require.Contains(t, body, `id="changed"`)
+	require.Contains(t, body, "can be turned off in the racks below instead")
+	_, body = b.get(in + "?q=echo")
+	require.Contains(t, body, `<option value="direct" selected>direct, once the change is accepted</option>`)
+	require.Contains(t, body, `<option value="off">off</option>`)
 	require.Contains(t, body, `<input type="hidden" name="hash-`+id+`" value="`+changed.Hash+`">`)
 
-	resp, _ := b.post(page+"/modes", "csrf", b.csrf(page), "mode-"+id, gateway.ModeHidden, "hash-"+id, changed.Hash)
-	require.Equal(t, page+"?notice=modes-saved", resp.header.Get("Location"))
+	resp, _ := b.post(in+"/modes", "csrf", b.csrf(in), "mode-"+id, gateway.ModeOff, "hash-"+id, changed.Hash)
+	require.Equal(t, in+"?notice=modes-saved", resp.header.Get("Location"))
 	_, body = b.get(page)
 	require.NotContains(t, body, `id="changed"`, "nothing waits to be read")
-	require.Contains(t, body, `id="mode-`+id+`"`, "its mode can be set again")
-	hidden := gatewaytest.Tool(t, svc, c, "echo")
-	require.Equal(t, gateway.ModeHidden, hidden.Mode)
-	require.False(t, hidden.Offered())
+	_, body = b.get(in + "?q=echo")
+	require.Contains(t, body, `<option value="direct">direct</option>`, "its mode can be set again")
+	off := gatewaytest.Tool(t, svc, c, "echo")
+	require.Equal(t, gateway.ModeOff, off.Mode)
+	require.False(t, off.Offered())
 }
 
 func TestPagesOfAServerThatCannotStoreCredentials(t *testing.T) {

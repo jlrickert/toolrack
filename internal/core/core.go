@@ -119,11 +119,13 @@ const (
 	// agent is served when nothing names another.
 	DefaultRack = gateway.DefaultRack
 
-	ModeHidden = gateway.ModeHidden
-	ModeDirect = gateway.ModeDirect
+	ModeOff     = gateway.ModeOff
+	ModeDirect  = gateway.ModeDirect
+	ModeInherit = gateway.ModeInherit
 
 	StateDirect  = gateway.StateDirect
-	StateHidden  = gateway.StateHidden
+	StateOff     = gateway.StateOff
+	StateLate    = gateway.StateLate
 	StateChanged = gateway.StateChanged
 	StateMissing = gateway.StateMissing
 

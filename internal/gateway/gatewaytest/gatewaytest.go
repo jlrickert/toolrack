@@ -127,6 +127,13 @@ func SetMode(t testing.TB, svc *gateway.Service, c gateway.Connection, mode stri
 	SetModeIn(t, svc, c, 0, mode, names...)
 }
 
+// Include puts a connection in the rack with the given id, zero for the
+// default rack, with a starting mode.
+func Include(t testing.TB, svc *gateway.Service, c gateway.Connection, rackID int64, mode string) {
+	t.Helper()
+	require.NoError(t, svc.IncludeConnection(t.Context(), c.NamespaceID, rackID, c.ID, mode))
+}
+
 // SetModeIn is SetMode for the rack with the given id.
 func SetModeIn(t testing.TB, svc *gateway.Service, c gateway.Connection, rackID int64, mode string, names ...string) {
 	t.Helper()

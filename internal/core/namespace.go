@@ -117,9 +117,11 @@ type ConnectionView struct {
 	CanStoreCredentials bool
 	// Rack is the rack the tools' modes, and the connection's count of
 	// offered tools, are read for. Racks are the namespace's, the default
-	// first.
+	// first, and In those of them that include the connection, each with
+	// its starting mode there.
 	Rack  Rack
 	Racks []Rack
+	In    map[int64]string
 	// Setup is where a hosted connection's account stands, and nil for any
 	// other connection. Allowed says which of its tools' features the
 	// actor may use.
@@ -161,6 +163,9 @@ func (s *Service) Connection(ctx context.Context, a Actor, namespace string, ref
 		return ConnectionView{}, found(err)
 	}
 	v.Connection = s.stateOf(c)
+	if v.In, err = s.gateway.RacksIncluding(ctx, ns.ID, c.ID); err != nil {
+		return ConnectionView{}, err
+	}
 	if v.Tools, v.Total, err = s.gateway.Tools(ctx, ns.ID, c.ID, v.Rack.ID, f); err != nil {
 		return ConnectionView{}, found(err)
 	}
@@ -188,7 +193,7 @@ type Added struct {
 }
 
 // AddConnection adds a connection to a server by its address and lists its
-// tools. Every tool starts hidden.
+// tools. No rack includes it yet, so none of them is offered.
 func (s *Service) AddConnection(ctx context.Context, a Actor, namespace string, n NewConnection) (Added, error) {
 	ns, err := s.tools(a, Manage, namespace)
 	if err != nil {
@@ -362,14 +367,9 @@ func (s *Service) ChangeTools(ctx context.Context, a Actor, namespace string, re
 	if err != nil {
 		return ToolsChanged{}, err
 	}
-	// Zero is the default rack, which the engine finds itself.
-	var rack int64
-	if ch.Rack != "" && ch.Rack != DefaultRack {
-		r, err := s.gateway.Rack(ctx, ns.ID, ch.Rack)
-		if err != nil {
-			return ToolsChanged{}, found(err)
-		}
-		rack = r.ID
+	rack, err := s.rackID(ctx, ns, ch.Rack)
+	if err != nil {
+		return ToolsChanged{}, err
 	}
 	var out ToolsChanged
 	for _, seen := range ch.Accept {

@@ -29,11 +29,12 @@ type Rack struct {
 
 // selectRacks reads racks, aliased r, of the namespace $1, with what each
 // offers and the tokens that name it counted at time $2.
-const selectRacks = `SELECT r.id, r.namespace_id, r.name, r.created_at,
-		(SELECT count(*) FROM toolrack.rack_tools rt
-			JOIN toolrack.tools t ON t.id = rt.tool_id
-			JOIN toolrack.connections c ON c.id = t.connection_id
-			WHERE rt.rack_id = r.id AND ` + sqlOffered + `),
+var selectRacks = `SELECT r.id, r.namespace_id, r.name, r.created_at,
+		(SELECT count(*) FROM toolrack.rack_connections rc
+			JOIN toolrack.connections c ON c.id = rc.connection_id
+			JOIN toolrack.tools t ON t.connection_id = c.id
+			LEFT JOIN toolrack.rack_tools rt ON rt.tool_id = t.id AND rt.rack_id = r.id
+			WHERE rc.rack_id = r.id AND ` + sqlOffered + `),
 		(SELECT count(*) FROM toolrack.tokens k
 			WHERE k.rack_id = r.id AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > $2))
 	FROM toolrack.racks r WHERE r.namespace_id = $1`
@@ -154,6 +155,96 @@ func (s *Service) ConnectionsInRack(ctx context.Context, nsID, rackID int64) ([]
 	out, err := pgx.CollectRows(rows, scanConnection)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: list connections: %w", err)
+	}
+	return out, nil
+}
+
+// startable reports whether mode can be a connection's starting mode in a
+// rack.
+func startable(mode string) bool { return mode == ModeOff || mode == ModeDirect }
+
+// IncludeConnection puts one of a namespace's connections in a rack, with
+// the mode every tool of it has there until the tool is given its own. For
+// a connection already in the rack it sets that mode again, which is also
+// how its owner takes in the tools the server added since: they follow the
+// starting mode from now on. rackID zero is the default rack. A rack or a
+// connection that is not the namespace's is ErrNotFound.
+func (s *Service) IncludeConnection(ctx context.Context, nsID, rackID, connectionID int64, mode string) error {
+	if !startable(mode) {
+		return UserError("Choose a starting mode for the connection.")
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `INSERT INTO toolrack.rack_connections (rack_id, connection_id, mode, set_at)
+			SELECT `+rackSQL(3)+`, c.id, $4, $5 FROM toolrack.connections c
+			WHERE `+canUse+` AND c.id = $2 AND `+rackSQL(3)+` IS NOT NULL
+			ON CONFLICT (rack_id, connection_id) DO UPDATE SET mode = EXCLUDED.mode, set_at = EXCLUDED.set_at`,
+			nsID, connectionID, rackID, mode, s.clock.Now())
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		_, err = tx.Exec(ctx, settleTools, connectionID)
+		return err
+	})
+	if errors.Is(err, ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("gateway: include connection %d in a rack: %w", connectionID, err)
+	}
+	return nil
+}
+
+// ExcludeConnection takes a connection out of a rack, with the settings
+// its tools had there: none of them exists any more for an agent served
+// the rack. ErrNotFound is for a rack or a connection that is not the
+// namespace's, and for a connection the rack does not include.
+func (s *Service) ExcludeConnection(ctx context.Context, nsID, rackID, connectionID int64) error {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var rack int64
+		err := tx.QueryRow(ctx, `DELETE FROM toolrack.rack_connections rc USING toolrack.connections c
+			WHERE c.id = rc.connection_id AND `+canUse+` AND c.id = $2 AND rc.rack_id = `+rackSQL(3)+`
+			RETURNING rc.rack_id`, nsID, connectionID, rackID).Scan(&rack)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM toolrack.rack_tools rt USING toolrack.tools t
+			WHERE t.id = rt.tool_id AND t.connection_id = $1 AND rt.rack_id = $2`, connectionID, rack); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, settleTools, connectionID)
+		return err
+	})
+	if errors.Is(err, ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("gateway: take connection %d out of a rack: %w", connectionID, err)
+	}
+	return nil
+}
+
+// RacksIncluding returns the racks that include one of a namespace's
+// connections, by id, each with the connection's starting mode there.
+func (s *Service) RacksIncluding(ctx context.Context, nsID, connectionID int64) (map[int64]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT rc.rack_id, rc.mode FROM toolrack.rack_connections rc
+		JOIN toolrack.connections c ON c.id = rc.connection_id WHERE `+canUse+` AND c.id = $2`, nsID, connectionID)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: list the racks of connection %d: %w", connectionID, err)
+	}
+	out := map[int64]string{}
+	var rack int64
+	var mode string
+	if _, err := pgx.ForEachRow(rows, []any{&rack, &mode}, func() error {
+		out[rack] = mode
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("gateway: list the racks of connection %d: %w", connectionID, err)
 	}
 	return out, nil
 }

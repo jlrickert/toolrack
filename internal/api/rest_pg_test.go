@@ -67,7 +67,30 @@ func TestAProgramManagesANamespaceOverREST(t *testing.T) {
 	require.Equal(t, "test", added.Connection.Name)
 	require.True(t, added.Connection.HasCredential)
 	require.Positive(t, added.Connection.Tools)
-	require.Zero(t, added.Connection.Direct, "every tool starts hidden")
+	require.Zero(t, added.Connection.Direct, "no rack includes a new connection")
+
+	// A rack includes it with a starting mode, which every tool follows
+	// until it has its own. A mode that is not one is refused in words, and
+	// what a rack does not include is not found in it.
+	_, err = cli.RackConnection(ctx, "", "default", "test", api.ToolFilter{})
+	require.True(t, api.IsProblem(err, api.ProblemNotFound))
+	err = cli.IncludeConnection(ctx, "", "default", "test", "everything")
+	require.True(t, api.IsProblem(err, api.ProblemInvalid), "%v", err)
+	require.True(t, api.IsProblem(cli.IncludeConnection(ctx, "", "absent", "test", "off"), api.ProblemNotFound))
+	require.True(t, api.IsProblem(cli.IncludeConnection(ctx, "", "default", "absent", "off"), api.ProblemNotFound))
+	require.NoError(t, cli.IncludeConnection(ctx, "", "default", "test", "direct"))
+	in, err := cli.RackConnection(ctx, "pat", "default", "test", api.ToolFilter{Query: "Returns what"})
+	require.NoError(t, err)
+	require.Equal(t, "default", in.Rack)
+	require.Equal(t, "direct", in.Connection.Start)
+	require.Equal(t, in.Connection.Tools, in.Connection.Direct)
+	require.Equal(t, 1, in.Total)
+	require.Len(t, in.Tools, 1)
+	require.Equal(t, "direct", in.Tools[0].Mode)
+	require.Equal(t, "inherit", in.Tools[0].Setting)
+	require.True(t, in.Tools[0].Offered)
+	// Including again sets the starting mode again.
+	require.NoError(t, cli.IncludeConnection(ctx, "", "default", "test", "off"))
 
 	// One request shows the connection with its tools, and one decides.
 	shown, err := cli.Connection(ctx, "pat", "test", api.ToolFilter{Query: "Returns what"})
@@ -76,12 +99,13 @@ func TestAProgramManagesANamespaceOverREST(t *testing.T) {
 	echo := shown.Tools[0]
 	require.Equal(t, "test__echo", echo.FullName)
 	require.False(t, echo.Offered)
+	require.Equal(t, []api.InRack{{Rack: "default", Start: "off"}}, shown.Racks)
 	did, err := cli.ChangeTools(ctx, "", "test", api.ToolChanges{Modes: []api.ToolDecision{{Tool: echo.ID, Hash: echo.Hash, Mode: "direct"}}})
 	require.NoError(t, err)
 	require.Equal(t, api.ToolsChanged{Changed: 1}, did)
 
 	// A decision about a definition that is not the tool's is left alone.
-	did, err = cli.ChangeTools(ctx, "", "test", api.ToolChanges{Modes: []api.ToolDecision{{Tool: echo.ID, Hash: "stale", Mode: "hidden"}}})
+	did, err = cli.ChangeTools(ctx, "", "test", api.ToolChanges{Modes: []api.ToolDecision{{Tool: echo.ID, Hash: "stale", Mode: "off"}}})
 	require.NoError(t, err)
 	require.Equal(t, api.ToolsChanged{Stale: 1}, did)
 
@@ -109,6 +133,16 @@ func TestAProgramManagesANamespaceOverREST(t *testing.T) {
 	require.Equal(t, "pat", ns.Name)
 	require.Len(t, ns.Connections, 1)
 	require.Equal(t, 1, ns.Connections[0].Direct)
+
+	// Taken out of the rack, its tools are not an agent's there, and a
+	// tool's own setting is forgotten.
+	require.NoError(t, cli.ExcludeConnection(ctx, "", "default", "test"))
+	_, err = agent(t, server, token).CallTool(ctx, &mcp.CallToolParams{Name: "test__echo", Arguments: map[string]any{"text": "hi"}})
+	require.ErrorContains(t, err, "unknown tool")
+	require.NoError(t, cli.IncludeConnection(ctx, "", "default", "test", "off"))
+	in, err = cli.RackConnection(ctx, "", "default", "test", api.ToolFilter{State: "direct"})
+	require.NoError(t, err)
+	require.Zero(t, in.Total)
 	require.NoError(t, cli.RemoveConnection(ctx, "", "test"))
 	_, err = cli.Connection(ctx, "", "test", api.ToolFilter{})
 	require.True(t, api.IsProblem(err, api.ProblemNotFound))

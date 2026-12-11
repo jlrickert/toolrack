@@ -138,6 +138,31 @@ var workflows = []workflow{
 		page: &request{method: "GET", path: "/@{me}/racks/absent"},
 	},
 	{
+		name: "see a connection in a rack", kind: read, method: "RackConnection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.RackConnection(ctx, a, core.Own, "absent", core.ByName("absent"), core.ToolFilter{})
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent/connections/absent"},
+		page: &request{method: "GET", path: "/@{me}/racks/absent/connections/absent"},
+	},
+	{
+		name: "include a connection in a rack", kind: manage, method: "IncludeConnection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.IncludeConnection(ctx, a, core.Own, "absent", core.ByName("absent"), core.ModeOff)
+		},
+		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/racks/absent/connections/absent", json: `{"mode":"off"}`},
+		page: &request{method: "POST", path: "/@{me}/racks/absent/connections", form: form("connection", "absent", "mode", "off")},
+	},
+	{
+		name: "take a connection out of a rack", kind: manage, method: "ExcludeConnection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.ExcludeConnection(ctx, a, core.Own, "absent", core.ByName("absent"))
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/racks/absent/connections/absent"},
+		page: &request{method: "POST", path: "/@{me}/racks/absent/connections/absent/remove", form: none},
+	},
+	{
 		name: "make a rack", kind: manage, method: "AddRack",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
 			_, err := c.AddRack(ctx, a, core.Own, "")
@@ -231,7 +256,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/tools", json: `{}`},
-		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/modes", form: none},
+		page: &request{method: "POST", path: "/@{me}/racks/absent/connections/absent/modes", form: none},
 	},
 	{
 		name: "remove a connection", kind: manage, method: "RemoveConnection",

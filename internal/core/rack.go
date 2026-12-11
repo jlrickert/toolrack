@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"strings"
 )
@@ -194,4 +195,115 @@ func (s *Service) RemoveRack(ctx context.Context, a Actor, namespace, name strin
 	}
 	s.log.Info("rack removed", "by", a.Person.Username, "namespace", ns.Name, "rack", name)
 	return nil
+}
+
+// rackID finds one of a namespace's racks by name for the engine, which
+// knows the default rack as zero.
+func (s *Service) rackID(ctx context.Context, ns Namespace, name string) (int64, error) {
+	if name == "" || name == DefaultRack {
+		return 0, nil
+	}
+	r, err := s.gateway.Rack(ctx, ns.ID, name)
+	if err != nil {
+		return 0, found(err)
+	}
+	return r.ID, nil
+}
+
+// IncludeConnection puts one of a namespace's connections in a rack with a
+// starting mode: the mode every tool of it has there until the tool is
+// given its own. For a connection the rack already includes it sets the
+// starting mode again, which also takes in the tools the server added
+// since.
+func (s *Service) IncludeConnection(ctx context.Context, a Actor, namespace, rack string, ref ConnectionRef, mode string) error {
+	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return err
+	}
+	id, err := s.find(ctx, ns, ref)
+	if err != nil {
+		return err
+	}
+	rackID, err := s.rackID(ctx, ns, rack)
+	if err != nil {
+		return err
+	}
+	if err := s.gateway.IncludeConnection(ctx, ns.ID, rackID, id, mode); err != nil {
+		return found(err)
+	}
+	s.log.Info("connection included in a rack", "by", a.Person.Username, "namespace", ns.Name, "connection", id, "rack", cmp.Or(rack, DefaultRack), "mode", mode)
+	return nil
+}
+
+// ExcludeConnection takes a connection out of a rack, with the settings
+// its tools had there. An agent served the rack no longer sees any of
+// them.
+func (s *Service) ExcludeConnection(ctx context.Context, a Actor, namespace, rack string, ref ConnectionRef) error {
+	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return err
+	}
+	id, err := s.find(ctx, ns, ref)
+	if err != nil {
+		return err
+	}
+	rackID, err := s.rackID(ctx, ns, rack)
+	if err != nil {
+		return err
+	}
+	if err := s.gateway.ExcludeConnection(ctx, ns.ID, rackID, id); err != nil {
+		return found(err)
+	}
+	s.log.Info("connection taken out of a rack", "by", a.Person.Username, "namespace", ns.Name, "connection", id, "rack", cmp.Or(rack, DefaultRack))
+	return nil
+}
+
+// RackConnectionView is one connection as a rack has it: the tools a filter
+// chose, each with its setting and the mode a call to it meets there.
+type RackConnectionView struct {
+	Namespace  Namespace
+	Rack       Rack
+	Connection ConnectionState
+	// Tools are the tools the filter chose, and Total how many it matches.
+	Tools []Tool
+	Total int
+	// Allowed says which features of a hosted connection's connector the
+	// actor may use.
+	Allowed Access
+}
+
+// RackConnection returns one of a rack's connections with a page of its
+// tools. A connection the rack does not include is not found: it is
+// included first.
+func (s *Service) RackConnection(ctx context.Context, a Actor, namespace, rack string, ref ConnectionRef, f ToolFilter) (RackConnectionView, error) {
+	ns, err := s.tools(a, Read, namespace)
+	if err != nil {
+		return RackConnectionView{}, err
+	}
+	v := RackConnectionView{Namespace: ns}
+	if v.Rack, err = s.gateway.Rack(ctx, ns.ID, cmp.Or(rack, DefaultRack)); err != nil {
+		return RackConnectionView{}, found(err)
+	}
+	var c Connection
+	if ref.Name != "" {
+		c, err = s.gateway.ConnectionByNameInRack(ctx, ns.ID, v.Rack.ID, ref.Name)
+	} else {
+		c, err = s.gateway.ConnectionInRack(ctx, ns.ID, v.Rack.ID, ref.ID)
+	}
+	if err != nil {
+		return RackConnectionView{}, found(err)
+	}
+	if !c.Included() {
+		return RackConnectionView{}, ErrNotFound
+	}
+	v.Connection = s.stateOf(c)
+	if v.Tools, v.Total, err = s.gateway.Tools(ctx, ns.ID, c.ID, v.Rack.ID, f); err != nil {
+		return RackConnectionView{}, found(err)
+	}
+	if c.Kind == KindHosted {
+		if v.Allowed, err = s.gateway.AccessTo(ctx, a.Person.ID, c.Connector); err != nil {
+			return RackConnectionView{}, err
+		}
+	}
+	return v, nil
 }

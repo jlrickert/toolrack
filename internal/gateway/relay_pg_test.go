@@ -56,7 +56,7 @@ func TestRelayConnection(t *testing.T) {
 	// It has no credential to set.
 	require.ErrorAs(t, svc.SetCredential(ctx, pat.NamespaceID, c.ID, gateway.Credential{Kind: gateway.AuthBearer, Value: "x"}), &userErr)
 
-	// Its tools are listed and start hidden, like any connection's.
+	// Its tools are listed and start off, like any connection's.
 	listed, err := svc.Refresh(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.Equal(t, 1, listed.Tools)

@@ -1,0 +1,85 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    {{- template "crumbs" .}}
+    <h1>{{.Data.Name}}</h1>
+  </div>
+</header>
+{{- template "flashes" .}}
+<section class="unit" id="in-rack">
+  <div class="unit-label"><h2>In this rack</h2></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>Rack</dt><dd><a href="{{.Data.RackURL}}"><code>{{.Data.Rack}}</code></a></dd>
+      <dt>Connection</dt><dd><a href="{{.Data.ConnectionURL}}"><code>{{.Data.Name}}</code></a></dd>
+      <dt>Starting mode</dt><dd>{{.Data.StartLabel}}</dd>
+      <dt>Tools</dt><dd>{{.Data.Tools}}, of which agents given this rack can call {{.Data.Direct}}</dd>
+      {{- if .Data.Late}}
+      <dt>Added since</dt><dd><span class="state warn">{{.Data.Late}} to look at</span> The server added them after you set the starting mode, so none of them is direct by it.</dd>
+      {{- end}}
+    </dl>
+    <form method="post" action="{{.Data.URL}}/start" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{- template "select" .Data.Start}}
+      <button type="submit" class="button quiet">Set starting mode</button>
+    </form>
+    <p class="hint">Setting the starting mode, the same one included, takes in the tools the server added since.</p>
+    <div class="actions">
+      {{- template "confirm" (dict "ID" "exclude" "Class" "button quiet danger" "Open" "Remove from rack" "Title" (print "Remove " .Data.Name " from the rack " .Data.Rack "?") "Text" "Agents given this rack no longer see any of its tools, and the modes you set for them here are forgotten. The connection itself is kept." "Action" (print .Data.URL "/remove") "CSRF" .CSRF "Submit" "Remove from rack" "Danger" true)}}
+    </div>
+  </div>
+</section>
+
+{{template "part-tools" .}}
+{{end}}
+
+{{/* part-tools: the list alone, for a filter or a pager that changes
+     nothing else on the page. */}}
+{{define "part-tools"}}
+<section class="unit" id="tools">
+  <div class="unit-label"><h2>Tools</h2><span class="count">{{.Data.Pager.Total}}</span></div>
+  <div class="unit-body">
+    {{- template "filters" .Data.Filter}}
+    {{- if .Data.Rows}}
+    <form method="post" action="{{.Data.URL}}/modes">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="return" value="{{.Data.Return}}">
+      <div class="scroll" role="region" aria-label="Tools" tabindex="0">
+        <table class="data collapse">
+          <thead>
+            <tr><th scope="col">Tool</th><th scope="col">What the server says it does</th><th scope="col">Mode</th></tr>
+          </thead>
+          <tbody>
+            {{- range .Data.Rows}}
+            <tr>
+              <th scope="row" data-label="Tool"><code>{{.Name}}</code>{{if .Title}}<br>{{.Title}}{{end}}{{if .Late}}<br><span class="state warn">added since</span>{{end}}</th>
+              <td data-label="What the server says it does">{{.Description}}{{if .ReadOnly}} <span class="state">says it only reads</span>{{end}}</td>
+              <td data-label="Mode">
+                {{- if .Missing}}<span class="state">gone from the server</span>
+                {{- else if .Off}}<span class="state">turned off</span> Not turned on for you on this server.
+                {{- else if .Unusable}}<span class="state err">cannot be offered</span> {{.Unusable}}
+                {{- else}}
+                {{- if .Changed}}<span class="state warn">changed</span> <a href="{{$.Data.ConnectionURL}}#changed">Read the change</a>{{end}}
+                {{- template "select" .Mode}}
+                <input type="hidden" name="hash-{{.ID}}" value="{{.Hash}}">
+                {{- end -}}
+              </td>
+            </tr>
+            {{- end}}
+          </tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button type="submit" class="button">Save modes</button>
+      </div>
+    </form>
+    {{- template "pager" .Data.Pager}}
+    {{- else if .Data.Filter.Filtered}}
+    <p class="empty">No tool matches. <a href="{{.Data.URL}}">Show every tool</a>.</p>
+    {{- else}}
+    <p class="empty">No tools yet. When the server is reachable, <a href="{{.Data.ConnectionURL}}">list its tools again</a>.</p>
+    {{- end}}
+    <p class="hint">These are the modes in the rack <code>{{.Data.Rack}}</code>. <span class="mode direct">direct</span> lets an agent given the rack call the tool, and the call runs at once. A tool that is off is not shown to it. A tool set as the connection follows the starting mode. The description and the note that a tool only reads are the server's own claims.</p>
+  </div>
+</section>
+{{end}}
