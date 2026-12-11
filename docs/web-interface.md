@@ -7,8 +7,8 @@
 | `/` | Anyone | Not signed in: what toolrack is, and the way to sign in. Signed in: it takes you to your namespace, `/@you`. |
 | `/login` | Anyone | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured. |
 | `/@NAME` | Its owner | The namespace's overview: what needs your attention, its connections, and how to connect an agent. |
-| `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, and your [relays](relay.md) with the servers they offer. |
-| `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools and each tool's mode in one rack, tools that changed, and its credential, or the relay it is served through. |
+| `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, your [relays](relay.md) with the servers they offer, and the [hosted connections](connectors.md) this server offers. |
+| `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools and each tool's mode in one rack, tools that changed, and its credential, the relay it is served through, or, for a hosted connection, its account. |
 | `/@NAME/calls` | Its owner | The calls agents made through the namespace, newest first. |
 | `/@NAME/racks` | Its owner | Its [racks](connections.md#racks): each one's address, how many tools it offers, how many access tokens are for it, and the form that makes one. |
 | `/@NAME/racks/RACK` | Its owner | One rack: its tools counted by connection, how to give it to an agent, and its removal. |
@@ -89,6 +89,8 @@ An extension's page supplies its content, and toolrack puts it under the page's 
   </div>
 </section>
 ```
+
+A page is answered for a `GET` and changes nothing. A form on it posts to a route of the extension's own, placed behind `env.Auth.RequireAdmin` or `RequireSession`, and carries the session's token in a hidden field: `daemon.FormTokenField` names the field and `daemon.FormToken` gives its value. toolrackd refuses a browser's request that changes state without it, before the route is reached.
 
 Set `TOOLRACK_DEV_GALLERY=1` to serve a page of every part, in each of its states, at `/admin/components`. The class names shown there are stable.
 

@@ -4,6 +4,8 @@ A **connection** is an MCP server that toolrack reaches for you. You add it once
 
 A server that exists only on your own machine, such as a program an agent would start, is reached through [the relay](relay.md). Once added it is a connection like the ones described here, without an address or a credential of its own.
 
+A server's operator can also offer [hosted connections](connectors.md): you sign in to an account of yours on the connection's page, and its tools are then chosen like any others.
+
 A connection belongs to the person who added it. Nobody else sees it, uses its tools, or reads its credential, and that includes administrators. The administrator's status page shows only how many connections, tools, and calls there are in all.
 
 ## Adding a connection
@@ -17,7 +19,7 @@ Open **Connections** in the web interface and fill in **New connection**.
 | Credential    | How toolrack signs in to the server: not at all, with a bearer token, or with a value in a header you name. |
 | Token or value | The token or header value. It is stored encrypted, sent only to this server, and never shown again. |
 
-toolrack lists the server's tools as soon as the connection is added. You can have up to 50 connections, counting those added from a relay.
+toolrack lists the server's tools as soon as the connection is added. You can have up to 50 connections, counting those added from a relay and hosted ones.
 
 A credential is sent only over `https`. The one exception is a server at an address the administrator has allowed, such as one on the same machine.
 
@@ -25,13 +27,13 @@ If the page says the server cannot store credentials yet, its administrator has 
 
 ## Replacing a credential
 
-A connection added from a relay has no credential here: what its server needs is set in the relay's file. For any other, open the connection and fill in **Credential** at the foot of its page: choose how toolrack signs in, enter the new token or value, and press **Replace credential**. Choosing **None** removes the stored one. The old credential is never shown, so there is nothing to copy from the page.
+A connection added from a relay has no credential here: what its server needs is set in the relay's file. A hosted connection has none either: you sign in under **Account** on its page. For any other, open the connection and fill in **Credential** at the foot of its page: choose how toolrack signs in, enter the new token or value, and press **Replace credential**. Choosing **None** removes the stored one. The old credential is never shown, so there is nothing to copy from the page.
 
 Do this when a token expires or is rotated, and when the page says the credential can no longer be read. That happens when the server's key was replaced without the old one at hand.
 
 ## Removing a connection
 
-Open the connection and press **Remove**. You are asked to confirm. Its tools disappear from your agents at once, its credential is deleted, and the modes you set are gone with it. Adding the same server again starts with every tool hidden.
+Open the connection and press **Remove**. You are asked to confirm. Its tools disappear from your agents at once, its credential is deleted, and the modes you set are gone with it. Adding the same server again starts with every tool hidden. Removing a hosted connection also tells its service to sign the account out and to erase what it holds for you.
 
 ## Which addresses can be reached
 
@@ -77,7 +79,7 @@ Servers change their tools. A new description can change what an agent does with
 - A tool that is hidden in every rack takes a new definition as it comes. You read it when you turn the tool on.
 - A tool the server stops listing is kept, marked as gone from the server, and not offered. If it comes back unchanged, it is offered again.
 
-toolrack lists a server's tools again when the server announces a change, and when you press **List tools again**.
+toolrack lists a server's tools again when the server announces a change, and when you press **List tools again**. A listing that fails either way marks the connection **unreachable** until one works.
 
 ## What is recorded
 

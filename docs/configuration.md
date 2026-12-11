@@ -14,6 +14,8 @@
 | `TOOLRACK_SECRET_KEY`           | none             | The key that seals stored credentials: 32 random bytes in base64. Also has a `_FILE` form. See [below](#the-key-for-stored-credentials). |
 | `TOOLRACK_SECRET_KEY_OLD`       | none             | The key in use before, while it is being replaced. Also has a `_FILE` form. |
 | `TOOLRACK_UPSTREAM_ALLOW`       | none             | Private addresses or ranges a connection may reach, separated by commas. See [below](#private-addresses). |
+| `TOOLRACK_CONNECTOR_NAME_URL`   | none             | The address of a connector service, the program behind a hosted connection. `NAME` names the connector. See [Hosted connections](connectors.md#running-a-connector-service). |
+| `TOOLRACK_CONNECTOR_NAME_SECRET` | none            | The secret toolrackd presents to that service. Also has a `_FILE` form. |
 | `TOOLRACK_DEV_GALLERY`          | off              | Set to `1` to serve the page of interface components at `/admin/components`. For people working on the interface. |
 | `TOOLRACK_LOG_FORMAT`           | text             | Set to `json` for JSON log lines.                                     |
 | `TOOLRACK_LOG_LEVEL`            | info             | Least severe level to log: `debug`, `info`, `warn`, or `error`.       |
