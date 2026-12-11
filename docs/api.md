@@ -49,7 +49,7 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | `DELETE /api/v1/namespaces/~/drafts/ID` | Discards an open draft. Nothing in it runs. |
 | `GET /api/v1/namespaces/~/racks` | The namespace's racks, each with its address, the tools it offers, and the tokens made for it. |
 | `POST /api/v1/namespaces/~/racks` | Makes a rack: `{"name": "review"}`. It offers nothing until it includes a connection. |
-| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are direct and how many draft in the rack. |
+| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are `direct`, `draft` and `custom` in the rack. |
 | `PUT /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Includes a connection in the rack: `{"mode": "off"}`, `{"mode": "direct"}` or `{"mode": "draft"}`, the mode its tools start at. For a connection already in the rack it sets that mode again. |
 | `GET /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | A connection as the rack has it, with its tools and their modes there. `q`, `state`, `limit` and `offset` choose which tools. 404 when the rack does not include it. |
 | `DELETE /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Takes the connection out of the rack, and forgets the modes set for its tools there. |
@@ -90,7 +90,7 @@ Modes are set in the rack `"rack"` names, and in `default` without it:
 {"rack": "review", "modes": [{"tool": 12, "hash": "f644...", "mode": "direct"}]}
 ```
 
-A tool's `mode` is the mode a call to it meets in the rack: `off`, `direct` or `draft`. Its `setting` is what you set for the tool itself: one of those, or `inherit` when it follows its connection's starting mode. Send `"mode": "inherit"` to take a tool's own setting away. `late` is true for a tool the server added after the starting mode was set: it is off until you set it, or set the starting mode again. Setting a tool's mode in a rack that does not include its connection includes it, with every other tool off.
+A tool's `mode` is the mode a call to it meets in the rack: `off`, `direct`, `draft` or `custom`. A custom tool carries its `rule`. Set one with `{"tool": 12, "hash": "f644...", "mode": "custom", "rule": "args.environment == \"devel\""}`: see [rules](connections.md#rules). A rule that cannot be used is refused with 422 and says why. Its `setting` is what you set for the tool itself: one of those, or `inherit` when it follows its connection's starting mode. Send `"mode": "inherit"` to take a tool's own setting away. `late` is true for a tool the server added after the starting mode was set: it is off until you set it, or set the starting mode again. Setting a tool's mode in a rack that does not include its connection includes it, with every other tool off.
 
 Accepting a definition is of the tool, in every rack. The answer says how many modes were set and how many decisions were left alone as `stale`. A decision is stale when the tool's definition changed after you read it: what you read is not what would be turned on. Read the connection again and decide about what is there now.
 
