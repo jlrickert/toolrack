@@ -178,6 +178,9 @@ func (s *Service) sweep() {
 			if _, err := s.pruneDrafts(s.ctx); err != nil && s.ctx.Err() == nil {
 				s.log.Warn("gateway: removing old drafts failed", "error", err)
 			}
+			if _, err := s.pruneRaises(s.ctx); err != nil && s.ctx.Err() == nil {
+				s.log.Warn("gateway: removing ended raises failed", "error", err)
+			}
 		}
 	}
 }

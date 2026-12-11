@@ -84,11 +84,11 @@ func TestRequire(t *testing.T) {
 	require.ErrorContains(t, err, "toolrack update")
 
 	// An absent name means the server does not have the feature.
-	err = c.Require(t.Context(), "raises")
+	err = c.Require(t.Context(), "webhooks")
 	require.ErrorAs(t, err, &missing)
 	require.False(t, missing.Retired)
 	require.ErrorContains(t, err, "version 1.2.3")
-	require.ErrorContains(t, err, `"raises"`)
+	require.ErrorContains(t, err, `"webhooks"`)
 }
 
 func TestValidCapability(t *testing.T) {

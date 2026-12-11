@@ -49,9 +49,13 @@ func settable(mode string) bool {
 // a tool in a rack that did not have its connection includes it, with
 // every other tool off.
 var (
-	setTool = `INSERT INTO toolrack.rack_tools (rack_id, tool_id, mode, rule) VALUES ($1, $2, $3, $4)
+	// A tool whose own setting changes loses its raise: its person has
+	// decided again.
+	setTool = `WITH lowered AS (DELETE FROM toolrack.raises WHERE rack_id = $1 AND tool_id = $2)
+		INSERT INTO toolrack.rack_tools (rack_id, tool_id, mode, rule) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (rack_id, tool_id) DO UPDATE SET mode = EXCLUDED.mode, rule = EXCLUDED.rule`
-	unsetTool    = `DELETE FROM toolrack.rack_tools WHERE rack_id = $1 AND tool_id = $2`
+	unsetTool = `WITH lowered AS (DELETE FROM toolrack.raises WHERE rack_id = $1 AND tool_id = $2)
+		DELETE FROM toolrack.rack_tools WHERE rack_id = $1 AND tool_id = $2`
 	includeQuiet = `INSERT INTO toolrack.rack_connections (rack_id, connection_id, mode, set_at)
 		VALUES ($1, $2, '` + ModeOff + `', $3) ON CONFLICT DO NOTHING`
 )

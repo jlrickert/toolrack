@@ -47,7 +47,7 @@
       <div class="scroll" role="region" aria-label="Tools" tabindex="0">
         <table class="data collapse">
           <thead>
-            <tr><th scope="col">Tool</th><th scope="col">What the server says it does</th><th scope="col">Mode</th><th scope="col">Rule, when custom</th></tr>
+            <tr><th scope="col">Tool</th><th scope="col">What the server says it does</th><th scope="col">Mode</th><th scope="col">Rule, when custom</th><th scope="col">Raise</th></tr>
           </thead>
           <tbody>
             {{- range .Data.Rows}}
@@ -70,6 +70,11 @@
                 {{- template "field" .Rule}}
                 {{- end -}}
               </td>
+              <td data-label="Raise">
+                {{- if .RaisedUntil}}<span class="state warn">at once until {{.RaisedUntil}}</span> <button type="submit" form="f-lower" name="tool" value="{{.FullName}}" class="button quiet">End</button>
+                {{- else if .Raisable}}<div class="field check"><input type="checkbox" id="raise-{{.ID}}" name="tool" value="{{.FullName}}" form="f-raise"> <label for="raise-{{.ID}}">Raise<span class="visually-hidden"> {{.Name}}</span></label></div>
+                {{- end -}}
+              </td>
             </tr>
             {{- end}}
           </tbody>
@@ -79,6 +84,18 @@
         <button type="submit" class="button">Save modes</button>
       </div>
     </form>
+    <form method="post" action="{{.Data.URL}}/lower" id="f-lower">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="return" value="{{.Data.Return}}">
+    </form>
+    {{- if .Data.Raisable}}
+    <form method="post" action="{{.Data.URL}}/raise" id="f-raise" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="return" value="{{.Data.Return}}">
+      {{- template "select" .Data.For}}
+      <button type="submit" class="button quiet">Raise</button>
+    </form>
+    {{- end}}
     {{- template "pager" .Data.Pager}}
     {{- else if .Data.Filter.Filtered}}
     <p class="empty">No tool matches. <a href="{{.Data.URL}}">Show every tool</a>.</p>
@@ -86,6 +103,7 @@
     <p class="empty">No tools yet. When the server is reachable, <a href="{{.Data.ConnectionURL}}">list its tools again</a>.</p>
     {{- end}}
     <p class="hint">These are the modes in the rack <code>{{.Data.Rack}}</code>. <span class="mode direct">direct</span> lets an agent given the rack call the tool, and the call runs at once. <span class="mode draft">draft</span> lets the agent put the call in a draft, and it runs only when you apply the draft. Custom decides call by call: a call runs at once when the tool's rule is true of its arguments, and needs a draft otherwise. A tool that is off is not shown to it. A tool set as the connection follows the starting mode. The description and the note that a tool only reads are the server's own claims.</p>
+    <p class="hint">A raise makes calls to a draft or custom tool run at once for a while, without changing its mode: tick the tools, choose how long, and raise. It ends by itself, when you end it, or when you set the tool's mode. It never turns on a tool that is off.</p>
     <p class="hint">A rule is an expression on the call's arguments, written <code>args</code>: <code>args.environment == "devel"</code> lets a call through when its <code>environment</code> is <code>devel</code>. A call the rule is not true of needs a draft, and so does one whose argument is missing or the rule cannot read. A rule sees only what the agent sent: it is as good as the argument it reads.</p>
   </div>
 </section>

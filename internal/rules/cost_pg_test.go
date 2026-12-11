@@ -156,8 +156,17 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 			return err
 		}},
 		{"list the racks", 1, func() error { _, err := b.core.Racks(ctx, b.person.actor, core.Own); return err }},
-		// The rack, and the connections with what each offers in it.
-		{"see a rack", 2, func() error { _, err := b.core.Rack(ctx, b.person.actor, core.Own, "spare"); return err }},
+		// The rack, the connections with what each offers in it, and what is
+		// raised there now.
+		{"see a rack", 3, func() error { _, err := b.core.Rack(ctx, b.person.actor, core.Own, "spare"); return err }},
+		// The tools named, to say why one cannot be raised; their raises;
+		// and what is raised now, which is the answer.
+		{"raise a tool", 3, func() error {
+			_, err := b.core.Raise(ctx, b.person.actor, core.Own, "", []string{"test__fail"}, time.Hour)
+			return err
+		}},
+		{"see what is raised in a rack", 1, func() error { _, err := b.core.Raises(ctx, b.person.actor, core.Own, ""); return err }},
+		{"end the raises of a rack", 1, func() error { _, err := b.core.EndRaises(ctx, b.person.actor, core.Own, "", nil); return err }},
 		// The rack; the connection as the rack has it; its tools there and
 		// how many.
 		{"see a connection in a rack", 4, func() error {
@@ -318,7 +327,7 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 		{"/@pat/connections/test", 8},
 		{"/@pat/calls", 2},
 		{"/@pat/racks", 2},
-		{"/@pat/racks/spare", 3},
+		{"/@pat/racks/spare", 4},
 		{"/@pat/racks/default/connections/test", 5},
 		{"/@pat/drafts", 3},
 		{"/@pat/drafts/" + strconv.FormatInt(draft, 10), 3},

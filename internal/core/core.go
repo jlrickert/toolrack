@@ -60,6 +60,8 @@ type (
 	Seen = gateway.Seen
 	// ModeChange is a decision to give a tool a mode.
 	ModeChange = gateway.ModeChange
+	// Raise is a tool whose calls run at once in a rack until a time.
+	Raise = gateway.Raise
 	// Refreshed says what listing a connection's tools again found.
 	Refreshed = gateway.Refreshed
 	// RelayInfo is a connected relay and what it offers.

@@ -432,6 +432,8 @@ var (
 	noticeDraftDiscarded    = newNotice("draft-discarded", "The draft was discarded. Nothing in it ran.")
 	noticeExcluded          = newNotice("excluded", "The connection was taken out of the rack. Agents given the rack no longer see its tools.")
 	noticeToolAccepted      = newNotice("tool-accepted", "The tool's new definition was accepted. Agents can call it again.")
+	noticeRaised            = newNotice("raised", "The tools are raised. Until the time shown, a call to them runs at once.")
+	noticeLowered           = newNotice("lowered", "The raise was ended. The tool needs a draft again.")
 	noticeModesStale        = newWarning("modes-stale", "Some tools changed while you were looking and were left as they were. Read them again.")
 )
 

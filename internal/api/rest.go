@@ -49,6 +49,9 @@ const (
 	// toolrack's own tools to write a draft with, and a namespace's drafts
 	// are read and decided below NamespacesPath.
 	CapDrafts = "drafts"
+	// CapRaises: a draft or custom tool can be raised in a rack, so that
+	// calls to it run at once until a time, below a rack's path.
+	CapRaises = "raises"
 )
 
 // maxBodyBytes bounds a request's JSON body.
@@ -95,6 +98,9 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Get("/racks/{rack}/connections/{connection}", h.rackConnection)
 			r.Put("/racks/{rack}/connections/{connection}", h.includeConnection)
 			r.Delete("/racks/{rack}/connections/{connection}", h.excludeConnection)
+			r.Get("/racks/{rack}/raises", h.raises)
+			r.Post("/racks/{rack}/raises", h.raise)
+			r.Delete("/racks/{rack}/raises", h.endRaises)
 			r.Get("/drafts", h.drafts)
 			r.Get("/drafts/{draft}", h.draft)
 			r.Delete("/drafts/{draft}", h.discardDraft)
@@ -362,7 +368,7 @@ func (h *rest) rack(w http.ResponseWriter, r *http.Request) {
 	if h.fail(w, r, err) {
 		return
 	}
-	out := RackDetail{Rack: rackOf(v.Namespace, v.Rack), Connections: make([]Connection, 0, len(v.Connections))}
+	out := RackDetail{Rack: rackOf(v.Namespace, v.Rack), Connections: make([]Connection, 0, len(v.Connections)), Raises: raisesOf(v.Raises).Raises}
 	for _, c := range v.Connections {
 		out.Connections = append(out.Connections, connectionOf(c))
 	}
@@ -431,6 +437,40 @@ func (h *rest) excludeConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w)
+}
+
+func (h *rest) raises(w http.ResponseWriter, r *http.Request) {
+	live, err := h.core.Raises(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, raisesOf(live))
+}
+
+func (h *rest) raise(w http.ResponseWriter, r *http.Request) {
+	var in NewRaise
+	if !h.read(w, r, &in) {
+		return
+	}
+	// A number too large to be a time is as wrong as one a little too
+	// large, and is told so by the same rule.
+	seconds := min(in.For, int64(2*core.MaxRaise/time.Second))
+	live, err := h.core.Raise(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"), in.Tools, time.Duration(seconds)*time.Second)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, raisesOf(live))
+}
+
+// endRaises ends the raises of the tools the query names, all or none, or
+// every raise of the rack when it names no tool.
+func (h *rest) endRaises(w http.ResponseWriter, r *http.Request) {
+	tools := r.URL.Query()["tool"]
+	n, err := h.core.EndRaises(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"), tools)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, Ended{Ended: n})
 }
 
 func (h *rest) drafts(w http.ResponseWriter, r *http.Request) {

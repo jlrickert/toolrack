@@ -48,15 +48,22 @@ func (s *Service) Call(ctx context.Context, nsID, rackID int64, by Caller, fullN
 	// custom tool whose rule is true of these arguments. Every other is
 	// never run by a call. The agent is told how its call can run, and that
 	// it asked is recorded.
+	//
+	// A raise lifts that for a while: the call runs as a direct one would,
+	// and the record says a raise is why.
+	raised := false
 	if !s.direct(ctx, t, args) {
-		s.record(ctx, nsID, rackID, by, t, args, outcomeDrafted, 0, start, 0)
-		return told(draftOnly), nil
+		if !t.Raised(start) {
+			s.record(ctx, nsID, rackID, by, t, args, outcomeDrafted, 0, start, 0, false)
+			return told(draftOnly), nil
+		}
+		raised = true
 	}
 	result, outcome, err := s.run(ctx, t, args)
 	if err != nil {
 		return nil, err
 	}
-	s.record(ctx, nsID, rackID, by, t, args, outcome, s.clock.Now().Sub(start), start, 0)
+	s.record(ctx, nsID, rackID, by, t, args, outcome, s.clock.Now().Sub(start), start, 0, raised)
 	return result, nil
 }
 
@@ -198,9 +205,9 @@ func (s *Service) forward(ctx context.Context, t Tool, args json.RawMessage) (*m
 
 // record writes the row for a call. It keeps a hash of the arguments and
 // nothing else of them, and nothing of the result. draftID is the draft the
-// call was a step of, or zero. It trusts t: Call has
-// checked the namespace.
-func (s *Service) record(ctx context.Context, nsID, rackID int64, by Caller, t Tool, args json.RawMessage, outcome string, took time.Duration, at time.Time, draftID int64) {
+// call was a step of, or zero, and raised whether the call ran because of a
+// raise. It trusts t: Call has checked the namespace.
+func (s *Service) record(ctx context.Context, nsID, rackID int64, by Caller, t Tool, args json.RawMessage, outcome string, took time.Duration, at time.Time, draftID int64, raised bool) {
 	sum := sha256.Sum256(args)
 	// Zero means none, which the column holds as NULL.
 	id := func(v int64) any {
@@ -214,10 +221,10 @@ func (s *Service) record(ctx context.Context, nsID, rackID int64, by Caller, t T
 	defer cancel()
 	// A call through the default rack names it, whichever way it was asked
 	// for.
-	_, err := s.pool.Exec(ctx, `INSERT INTO toolrack.calls (namespace_id, user_id, token_id, cli_session_id, connection_id, tool, args_hash, outcome, duration_ms, called_at, rack_id, draft_id)
+	_, err := s.pool.Exec(ctx, `INSERT INTO toolrack.calls (namespace_id, user_id, token_id, cli_session_id, connection_id, tool, args_hash, outcome, duration_ms, called_at, rack_id, draft_id, raised)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-			COALESCE($11, (SELECT r.id FROM toolrack.racks r WHERE r.namespace_id = $1 AND r.name = '`+DefaultRack+`')), $12)`,
-		nsID, by.UserID, id(by.TokenID), id(by.CLISessionID), t.ConnectionID, t.Name, hex.EncodeToString(sum[:]), outcome, took.Milliseconds(), at, id(rackID), id(draftID))
+			COALESCE($11, (SELECT r.id FROM toolrack.racks r WHERE r.namespace_id = $1 AND r.name = '`+DefaultRack+`')), $12, $13)`,
+		nsID, by.UserID, id(by.TokenID), id(by.CLISessionID), t.ConnectionID, t.Name, hex.EncodeToString(sum[:]), outcome, took.Milliseconds(), at, id(rackID), id(draftID), raised)
 	if err != nil {
 		s.log.Error("gateway: recording a call failed", "connection", t.ConnectionID, "error", err)
 	}
