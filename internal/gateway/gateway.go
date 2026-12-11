@@ -85,6 +85,10 @@ const (
 	// ModeDraft: agents see the tool, and a call to it never runs by
 	// itself. It runs as a step of a draft, when a person applies the draft.
 	ModeDraft = "draft"
+	// ModeCustom: agents see the tool, and a rule on a call's arguments
+	// says whether that call runs at once. Every other call to it is as a
+	// call to a draft tool.
+	ModeCustom = "custom"
 	// ModeInherit is not a mode a call meets: it is the setting of a tool
 	// that has none of its own in a rack, and so follows its connection's
 	// starting mode there.

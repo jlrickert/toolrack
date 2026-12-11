@@ -92,6 +92,11 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 	echo := gatewaytest.Tool(t, b.gw, b.connection, "echo")
 	mode := core.ModeDirect
 	token := b.program(t, "an agent's token", b.token)
+	fail := gatewaytest.Tool(t, b.gw, b.connection, "fail")
+	_, err := b.core.ChangeTools(ctx, b.person.actor, core.Own, core.ByName("test"), core.ToolChanges{
+		Modes: []core.ModeChange{{Seen: core.Seen{ToolID: fail.ID, Hash: fail.Hash}, Mode: core.ModeCustom, Rule: `args.environment == "devel"`}},
+	})
+	require.NoError(t, err)
 	step := `"tool":"test__echo","arguments":{"text":"hi"}`
 	draft := b.drafted(t, b.agent.actor, "Say hi", step, step, step)
 	spare := b.drafted(t, b.agent.actor, "Say hi again", step)
@@ -127,6 +132,18 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 		// Find the tool, and record the call.
 		{"call a tool", 2, func() error {
 			_, err := b.core.CallTool(ctx, b.agent.actor, "test__echo", json.RawMessage(`{"text":"hi"}`))
+			return err
+		}},
+
+		// A rule is evaluated in memory: a call it lets through costs what a
+		// direct call costs, and so does one it holds back, which is found
+		// and recorded and not sent.
+		{"call a custom tool its rule lets through", 2, func() error {
+			_, err := b.core.CallTool(ctx, b.agent.actor, "test__fail", json.RawMessage(`{"environment":"devel"}`))
+			return err
+		}},
+		{"call a custom tool its rule holds back", 2, func() error {
+			_, err := b.core.CallTool(ctx, b.agent.actor, "test__fail", json.RawMessage(`{"environment":"production"}`))
 			return err
 		}},
 
@@ -204,7 +221,6 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 	// time: find the connection, find the rack, take it out, forget what was
 	// set for its tools there, and take the new definition of any tool that
 	// is now off in every rack.
-	var err error
 	got := b.sent(func() {
 		err = b.core.ExcludeConnection(ctx, b.person.actor, core.Own, "spare", core.ByName("test"))
 	})

@@ -123,11 +123,13 @@ const (
 	ModeDirect  = gateway.ModeDirect
 	ModeInherit = gateway.ModeInherit
 	ModeDraft   = gateway.ModeDraft
+	ModeCustom  = gateway.ModeCustom
 
 	StateDirect  = gateway.StateDirect
 	StateOff     = gateway.StateOff
 	StateLate    = gateway.StateLate
 	StateDraft   = gateway.StateDraft
+	StateCustom  = gateway.StateCustom
 	StateChanged = gateway.StateChanged
 	StateMissing = gateway.StateMissing
 

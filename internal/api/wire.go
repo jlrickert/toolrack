@@ -189,10 +189,13 @@ type Connection struct {
 	Online     bool       `json:"online"`
 	ListedAt   *time.Time `json:"listed_at,omitempty"`
 	ListFailed bool       `json:"list_failed"`
-	// Tools counts the tools the server offers; Direct, those an agent is
-	// offered; Changed, those held until their new definition is accepted.
+	// Tools counts the tools the server offers; Direct, Draft and Custom,
+	// those an agent is offered, by their mode; Changed, those held until
+	// their new definition is accepted.
 	Tools   int `json:"tools"`
 	Direct  int `json:"direct"`
+	Draft   int `json:"draft"`
+	Custom  int `json:"custom"`
 	Changed int `json:"changed"`
 	// Start and Late are filled when the connection is read as one rack has
 	// it. Start is its starting mode there, "off" or "direct", and empty
@@ -207,7 +210,7 @@ func connectionOf(c core.ConnectionState) Connection {
 		Name: c.Name, Kind: c.Kind, Address: c.Address, Relay: c.RelayName, RelayServer: c.RelayServer,
 		Connector: c.Connector,
 		Auth:      c.AuthKind, AuthHeader: c.AuthHeader, HasCredential: c.HasCredential, Online: c.Online,
-		ListedAt: c.ListedAt, ListFailed: c.ListFailed, Tools: c.Tools, Direct: c.Direct, Changed: c.Changed,
+		ListedAt: c.ListedAt, ListFailed: c.ListFailed, Tools: c.Tools, Direct: c.Direct, Draft: c.Draft, Custom: c.Custom, Changed: c.Changed,
 		Start: c.Start, Late: c.Late,
 	}
 }
@@ -425,15 +428,18 @@ type Tool struct {
 	// Hash names this definition. A decision about the tool sends it back,
 	// and is left alone when the definition has changed since.
 	Hash string `json:"hash"`
-	// Mode is the mode a call to the tool meets in the rack: "off" or
-	// "direct". Setting is the tool's own setting there: one of those, or
-	// "inherit" when it has none and follows its connection's starting
-	// mode. Late is true for a tool the server added after that starting
-	// mode was set, which is not direct by it. Offered is whether an agent
-	// is offered the tool right now, which also needs it neither changed
-	// nor missing.
+	// Mode is the mode a call to the tool meets in the rack: "off",
+	// "direct", "draft" or "custom". Setting is the tool's own setting
+	// there: one of those, or "inherit" when it has none and follows its
+	// connection's starting mode. Rule is the rule of a custom tool: a call
+	// runs at once when it is true of the call's arguments, and needs a
+	// draft otherwise. Late is true for a tool the server added after that
+	// starting mode was set, which is off until it is set. Offered is
+	// whether an agent is offered the tool right now, which also needs it
+	// neither changed nor missing.
 	Mode    string `json:"mode"`
 	Setting string `json:"setting"`
+	Rule    string `json:"rule,omitempty"`
 	Late    bool   `json:"late"`
 	Offered bool   `json:"offered"`
 	Changed bool   `json:"changed"`
@@ -465,7 +471,7 @@ func toolsOf(in []core.Tool, allowed core.Access) []Tool {
 		tool := Tool{
 			Feature: t.Feature, Allowed: may,
 			ID: t.ID, Name: t.Name, FullName: t.FullName, Title: t.Title, Description: t.Description,
-			Schema: t.Schema, ReadOnly: t.ReadOnly, Hash: t.Hash, Mode: t.Mode, Setting: t.Own, Late: t.Late,
+			Schema: t.Schema, ReadOnly: t.ReadOnly, Hash: t.Hash, Mode: t.Mode, Setting: t.Own, Rule: t.Rule, Late: t.Late,
 			Offered: t.Offered() && may, Changed: t.Changed(), Missing: t.Missing(),
 		}
 		if t.Changed() {
@@ -521,10 +527,13 @@ type ToolFilter struct {
 type ToolDecision struct {
 	Tool int64  `json:"tool"`
 	Hash string `json:"hash"`
-	// Mode is "off" or "direct", or "inherit" to take the tool's own
-	// setting away so that it follows its connection's starting mode. It is
-	// not used when accepting.
+	// Mode is "off", "direct", "draft" or "custom", or "inherit" to take
+	// the tool's own setting away so that it follows its connection's
+	// starting mode. It is not used when accepting.
 	Mode string `json:"mode,omitempty"`
+	// Rule goes with "custom": an expression on the call's arguments, as
+	// args, that is true when the call may run at once.
+	Rule string `json:"rule,omitempty"`
 }
 
 // ToolChanges is one batch of decisions about a connection's tools: modes

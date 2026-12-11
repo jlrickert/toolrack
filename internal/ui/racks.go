@@ -114,11 +114,15 @@ func (h *handler) postRack(w http.ResponseWriter, r *http.Request) {
 }
 
 // modeLabels are the words for a mode on a page.
-var modeLabels = map[string]string{core.ModeOff: "off", core.ModeDirect: "direct", core.ModeDraft: "draft"}
+var modeLabels = map[string]string{core.ModeOff: "off", core.ModeDirect: "direct", core.ModeDraft: "draft", core.ModeCustom: "custom"}
 
-// modeChoices are the modes a tool or a connection can be given, as the
-// pairs options takes.
-var modeChoices = []string{core.ModeOff, "off", core.ModeDirect, "direct", core.ModeDraft, "draft"}
+// modeChoices are the modes a connection can start at, as the pairs
+// options takes, and toolChoices those a tool can be given: the same, and
+// custom, which needs a rule on one tool's arguments.
+var (
+	modeChoices = []string{core.ModeOff, "off", core.ModeDirect, "direct", core.ModeDraft, "draft"}
+	toolChoices = append(append([]string{}, modeChoices...), core.ModeCustom, "custom, by its rule")
+)
 
 // startField is the select of a connection's starting mode in a rack.
 func startField(id, selected string) selectField {
@@ -137,7 +141,7 @@ type rackConnection struct {
 	// Direct and Draft are how many of its tools an agent served the rack
 	// sees in each mode, of Tools the server has. Late is how many the
 	// server added since the starting mode was set.
-	Direct, Draft, Tools, Late int
+	Direct, Draft, Custom, Tools, Late int
 }
 
 type rackData struct {
@@ -181,7 +185,7 @@ func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, 
 		}
 		data.Connections = append(data.Connections, rackConnection{
 			Name: c.Name, URL: connectionInRackURL(ns, c.Name, view.Rack.Name), Start: modeLabels[c.Start],
-			Direct: c.Direct, Draft: c.Draft, Tools: c.Tools, Late: c.Late,
+			Direct: c.Direct, Draft: c.Draft, Custom: c.Custom, Tools: c.Tools, Late: c.Late,
 		})
 	}
 	v := h.userView(r, view.Rack.Name, ns, racksURL(ns))
@@ -257,8 +261,10 @@ type toolRow struct {
 	Description string
 	ReadOnly    bool
 	Hash        string
-	// Mode is the select that sets the tool's mode.
+	// Mode is the select that sets the tool's mode, and Rule the field for
+	// the rule of a tool set to custom.
 	Mode    selectField
+	Rule    map[string]any
 	Changed bool
 	Missing bool
 	// Late says the server added the tool after the connection's starting
@@ -281,12 +287,12 @@ func toolRowOf(t core.Tool, allowed core.Access) toolRow {
 		follows = "as the connection"
 	}
 	changed := t.Changed() && !t.Missing()
-	choices := append([]string{core.ModeInherit, follows}, modeChoices...)
+	choices := append([]string{core.ModeInherit, follows}, toolChoices...)
 	if changed {
 		// Until its new definition is read a changed tool can be left as
 		// it is or turned off here, and nothing else.
 		choices = []string{core.ModeInherit, follows, core.ModeOff, "off"}
-		if t.Own == core.ModeDirect || t.Own == core.ModeDraft {
+		if t.Own == core.ModeDirect || t.Own == core.ModeDraft || t.Own == core.ModeCustom {
 			choices = []string{t.Own, t.Own + ", once the change is accepted", core.ModeOff, "off"}
 		}
 	}
@@ -298,6 +304,10 @@ func toolRowOf(t core.Tool, allowed core.Access) toolRow {
 			ID: modeField + id, Name: modeField + id, Label: "Mode of " + t.Name, LabelHidden: true,
 			Options: options(t.Own, choices...),
 		},
+		Rule: map[string]any{
+			"ID": ruleField + id, "Name": ruleField + id, "Label": "Rule of " + t.Name, "LabelHidden": true,
+			"Value": t.Rule, "MaxLength": core.MaxRule,
+		},
 	}
 }
 
@@ -306,6 +316,7 @@ func toolRowOf(t core.Tool, allowed core.Access) toolRow {
 const (
 	modeField = "mode-"
 	hashField = "hash-"
+	ruleField = "rule-"
 )
 
 type rackConnectionData struct {
@@ -318,10 +329,10 @@ type rackConnectionData struct {
 	// Direct and Draft are how many tools an agent served the rack sees in
 	// each mode, of Tools, and Late how many the server added since the
 	// starting mode was set.
-	Direct, Draft, Tools, Late int
-	Rows                       []toolRow
-	Filter                     filterForm
-	Pager                      pager
+	Direct, Draft, Custom, Tools, Late int
+	Rows                               []toolRow
+	Filter                             filterForm
+	Pager                              pager
 	// Return is the address of this page of the list, for the form on it.
 	Return string
 }
@@ -330,7 +341,7 @@ type rackConnectionData struct {
 // replaces alone.
 const toolsPart = "tools"
 
-var rackToolStates = []string{core.StateDirect, core.StateDraft, core.StateOff, core.StateLate, core.StateChanged, core.StateMissing}
+var rackToolStates = []string{core.StateDirect, core.StateDraft, core.StateCustom, core.StateOff, core.StateLate, core.StateChanged, core.StateMissing}
 
 // renderRackConnection shows one connection of a rack: its starting mode
 // and each tool's mode there.
@@ -359,11 +370,11 @@ func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, n
 		Name: c.Name, URL: here, ConnectionURL: connectionURL(ns, c.Name),
 		Rack: view.Rack.Name, RackURL: rackURL(ns, view.Rack.Name),
 		Start: startField("f-start", c.Start), StartLabel: modeLabels[c.Start],
-		Direct: c.Direct, Draft: c.Draft, Tools: c.Tools, Late: c.Late,
+		Direct: c.Direct, Draft: c.Draft, Custom: c.Custom, Tools: c.Tools, Late: c.Late,
 		Filter: filterForm{
 			Action: here, Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
 			Select: selectField{Name: "state", Label: "Show", Options: options(state,
-				"", "All", core.StateDirect, "Direct", core.StateDraft, "Draft", core.StateOff, "Off", core.StateLate, "Added since",
+				"", "All", core.StateDirect, "Direct", core.StateDraft, "Draft", core.StateCustom, "Custom", core.StateOff, "Off", core.StateLate, "Added since",
 				core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
 		},
 		Pager:  newPager(here, filter, page, toolsPerPage, total),
@@ -371,7 +382,13 @@ func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, n
 	}
 	data.Pager.Target = toolsPart
 	for _, t := range tools {
-		data.Rows = append(data.Rows, toolRowOf(t, view.Allowed))
+		row := toolRowOf(t, view.Allowed)
+		// A form that was refused is shown as the person filled it in: a
+		// rule they wrote is theirs to mend, not to write again.
+		if problem != "" {
+			row.keep(r.PostForm)
+		}
+		data.Rows = append(data.Rows, row)
 	}
 	v := h.userView(r, c.Name, ns, racksURL(ns))
 	v.Crumb, v.Error = &crumb{Title: view.Rack.Name, URL: data.RackURL}, problem
@@ -385,6 +402,20 @@ func (h *handler) serveRackConnection(w http.ResponseWriter, r *http.Request) {
 
 // modeChanges reads the modes form: the mode of every tool on the page that
 // was posted, each with the hash of the definition its owner was shown.
+// keep shows a row with the mode and the rule a refused form held for it,
+// when it held any.
+func (row *toolRow) keep(form url.Values) {
+	id := strconv.FormatInt(row.ID, 10)
+	if posted, ok := form[modeField+id]; ok && len(posted) == 1 {
+		for i := range row.Mode.Options {
+			row.Mode.Options[i].Selected = row.Mode.Options[i].Value == posted[0]
+		}
+	}
+	if posted, ok := form[ruleField+id]; ok && len(posted) == 1 {
+		row.Rule["Value"] = posted[0]
+	}
+}
+
 func modeChanges(form url.Values) []core.ModeChange {
 	var changes []core.ModeChange
 	for name, values := range form {
@@ -395,7 +426,7 @@ func modeChanges(form url.Values) []core.ModeChange {
 		}
 		changes = append(changes, core.ModeChange{
 			Seen: core.Seen{ToolID: toolID, Hash: form.Get(hashField + id)},
-			Mode: values[0],
+			Mode: values[0], Rule: form.Get(ruleField + id),
 		})
 	}
 	return changes

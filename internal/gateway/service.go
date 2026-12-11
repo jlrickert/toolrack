@@ -12,6 +12,7 @@ import (
 
 	"github.com/jlrickert/toolrack/internal/netguard"
 	"github.com/jlrickert/toolrack/internal/secretbox"
+	"github.com/jlrickert/toolrack/internal/shape"
 )
 
 // Options configures a Service.
@@ -45,6 +46,8 @@ type Service struct {
 	guard netguard.Guard
 	log   *slog.Logger
 	clock clock.Clock
+	// rules evaluates the rules of custom tools.
+	rules *shape.Rules
 
 	listTimeout, callTimeout time.Duration
 	// noticeGap is the least time between two listings a server asked for.
@@ -90,6 +93,7 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 		upstreams: map[int64]*upstream{}, relisting: map[int64]bool{}, relays: map[int64]map[string]*attached{},
 		connectors: map[string]*connectorService{}, access: opts.Access,
 		setupPoll: opts.SetupPoll, awaiting: map[int64]struct{}{},
+		rules: shape.New(),
 	}
 	if s.setupPoll <= 0 {
 		s.setupPoll = DefaultSetupPoll

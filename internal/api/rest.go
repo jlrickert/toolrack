@@ -638,7 +638,7 @@ func (h *rest) changeTools(w http.ResponseWriter, r *http.Request) {
 	}
 	ch := core.ToolChanges{Rack: in.Rack}
 	for _, d := range in.Modes {
-		ch.Modes = append(ch.Modes, core.ModeChange{Seen: core.Seen{ToolID: d.Tool, Hash: d.Hash}, Mode: d.Mode})
+		ch.Modes = append(ch.Modes, core.ModeChange{Seen: core.Seen{ToolID: d.Tool, Hash: d.Hash}, Mode: d.Mode, Rule: d.Rule})
 	}
 	for _, d := range in.Accept {
 		ch.Accept = append(ch.Accept, core.Seen{ToolID: d.Tool, Hash: d.Hash})

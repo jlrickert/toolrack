@@ -45,6 +45,10 @@ type Tool struct {
 	// until a person looks.
 	Mode, Own string
 	Late      bool
+	// Rule is the rule of a tool whose mode is ModeCustom: when it is true
+	// of a call's arguments the call runs at once. It is the tool's
+	// owner's to read, and never an agent's.
+	Rule string
 	// MissingAt is when the server stopped offering the tool, or nil.
 	MissingAt *time.Time
 	// Connection is the name of the tool's connection, and FullName the
@@ -79,10 +83,15 @@ func (t Tool) Unusable() string {
 }
 
 // Offered reports whether an agent served the rack the tool was read for
-// sees it: the tool is direct or draft there, and is the definition its
-// owner accepted.
+// sees it: the tool is not off there, and is the definition its owner
+// accepted.
 func (t Tool) Offered() bool {
-	return (t.Mode == ModeDirect || t.Mode == ModeDraft) && !t.Changed() && !t.Missing() && t.Unusable() == ""
+	return shown(t.Mode) && !t.Changed() && !t.Missing() && t.Unusable() == ""
+}
+
+// shown reports whether mode is one in which agents see a tool.
+func shown(mode string) bool {
+	return mode == ModeDirect || mode == ModeDraft || mode == ModeCustom
 }
 
 // The rules above as conditions on toolrack.tools aliased t, joined to
@@ -103,7 +112,7 @@ var (
 		AND (c.name || '` + separator + `' || t.name) ~ '` + agentName + `'
 		AND length(c.name || '` + separator + `' || t.name) <= 128
 		AND jsonb_typeof(t.input_schema) = 'object' AND t.input_schema->>'type' = 'object'`
-	sqlOffered = sqlMode + ` IN ('` + ModeDirect + `', '` + ModeDraft + `') AND ` + sqlUsable
+	sqlOffered = sqlMode + ` IN ('` + ModeDirect + `', '` + ModeDraft + `', '` + ModeCustom + `') AND ` + sqlUsable
 )
 
 // modeSQL is the mode a call to a tool, aliased t, meets in a rack, given
@@ -496,7 +505,7 @@ func rackSQL(n int) string {
 func selectTools(rack int) string {
 	return `SELECT t.id, t.connection_id, t.name, t.title, t.description, t.input_schema, t.read_only,
 		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
-		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `,
+		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `, COALESCE(rt.rule, ''),
 		t.missing_at, c.name, c.connector, t.feature` + fromTools(rack)
 }
 
@@ -522,7 +531,7 @@ func scanTool(row pgx.CollectableRow) (Tool, error) {
 	var schema, accepted []byte
 	err := row.Scan(&t.ID, &t.ConnectionID, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
 		&t.Hash, &t.AcceptedHash, &t.AcceptedTitle, &t.AcceptedDescription, &accepted,
-		&t.Mode, &t.Own, &t.Late, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature)
+		&t.Mode, &t.Own, &t.Late, &t.Rule, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature)
 	t.Schema, t.AcceptedSchema = schema, accepted
 	t.FullName = t.Connection + separator + t.Name
 	return t, err
@@ -548,6 +557,7 @@ func (s *Service) oneTool(ctx context.Context, sql string, args ...any) (Tool, e
 const (
 	StateDirect  = "direct"
 	StateDraft   = "draft"
+	StateCustom  = "custom"
 	StateOff     = "off"
 	StateLate    = "late"
 	StateChanged = "changed"
@@ -558,6 +568,7 @@ const (
 var stateSQL = map[string]string{
 	StateDirect:  sqlMode + ` = '` + ModeDirect + `' AND ` + sqlPresent,
 	StateDraft:   sqlMode + ` = '` + ModeDraft + `' AND ` + sqlPresent,
+	StateCustom:  sqlMode + ` = '` + ModeCustom + `' AND ` + sqlPresent,
 	StateOff:     sqlMode + ` = '` + ModeOff + `' AND ` + sqlPresent,
 	StateLate:    sqlLate + ` AND ` + sqlPresent,
 	StateChanged: sqlChanged,

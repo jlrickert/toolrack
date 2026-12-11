@@ -44,9 +44,11 @@ func (s *Service) Call(ctx context.Context, nsID, rackID int64, by Caller, fullN
 		return nil, err
 	}
 	start := s.clock.Now()
-	// A draft-only tool is never run by a call. The agent is told how its
-	// call can run, and that it asked is recorded.
-	if t.Mode != ModeDirect {
+	// Only a direct call runs here: one to a direct tool, or one to a
+	// custom tool whose rule is true of these arguments. Every other is
+	// never run by a call. The agent is told how its call can run, and that
+	// it asked is recorded.
+	if !s.direct(ctx, t, args) {
 		s.record(ctx, nsID, rackID, by, t, args, outcomeDrafted, 0, start, 0)
 		return told(draftOnly), nil
 	}
@@ -58,9 +60,28 @@ func (s *Service) Call(ctx context.Context, nsID, rackID int64, by Caller, fullN
 	return result, nil
 }
 
-// draftOnly is what an agent is told when it calls a tool that is draft in
-// its rack.
-const draftOnly = "This tool is draft-only in this rack, so the call was not run. Add it as a step to a draft with " +
+// direct reports whether a call to t with these arguments runs at once. A
+// rule that is not true, for any reason, is not direct: why goes to the
+// log, and the agent is told nothing of the rule.
+func (s *Service) direct(ctx context.Context, t Tool, args json.RawMessage) bool {
+	switch t.Mode {
+	case ModeDirect:
+		return true
+	case ModeCustom:
+		ok, err := s.rules.Direct(ctx, t.Rule, args)
+		if err != nil {
+			s.log.Debug("gateway: a rule did not answer, so the call needs a draft", "connection", t.ConnectionID, "tool", t.ID, "error", err)
+		}
+		return ok
+	}
+	return false
+}
+
+// draftOnly is what an agent is told when it makes a call that needs a
+// draft in its rack: one to a draft tool, or one a custom tool's rule did
+// not let through. It says the same for both, so that it tells nothing of
+// the rule.
+const draftOnly = "This call needs a draft in this rack, so it was not run. Add it as a step to a draft with " +
 	ReservedName + separator + builtinAddStep + " (open one with " + ReservedName + separator + builtinOpen +
 	" first). A person reads the draft and applies it, and then the step runs."
 

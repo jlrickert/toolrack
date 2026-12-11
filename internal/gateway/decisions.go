@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/jlrickert/toolrack/internal/shape"
 )
 
 // A person's decisions about their tools: which a rack offers, and
@@ -23,14 +26,22 @@ type Seen struct {
 // ModeChange is a decision to give a tool a setting in a rack.
 type ModeChange struct {
 	Seen
-	// Mode is ModeOff or ModeDirect, or ModeInherit to take the tool's own
-	// setting away, so that it follows its connection's starting mode.
+	// Mode is ModeOff, ModeDirect, ModeDraft or ModeCustom, or ModeInherit
+	// to take the tool's own setting away, so that it follows its
+	// connection's starting mode.
 	Mode string
+	// Rule is the rule of a tool set to ModeCustom: an expression on a
+	// call's arguments that is true when the call may run at once. It is
+	// left out for every other mode.
+	Rule string
 }
+
+// MaxRule bounds the rule of a custom tool, in characters.
+const MaxRule = shape.MaxRule
 
 // settable reports whether mode is a setting a tool can be given.
 func settable(mode string) bool {
-	return mode == ModeOff || mode == ModeDirect || mode == ModeDraft || mode == ModeInherit
+	return mode == ModeOff || mode == ModeDirect || mode == ModeDraft || mode == ModeCustom || mode == ModeInherit
 }
 
 // The statements that give a tool a setting of its own in a rack, and take
@@ -38,8 +49,8 @@ func settable(mode string) bool {
 // a tool in a rack that did not have its connection includes it, with
 // every other tool off.
 var (
-	setTool = `INSERT INTO toolrack.rack_tools (rack_id, tool_id, mode) VALUES ($1, $2, $3)
-		ON CONFLICT (rack_id, tool_id) DO UPDATE SET mode = EXCLUDED.mode`
+	setTool = `INSERT INTO toolrack.rack_tools (rack_id, tool_id, mode, rule) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (rack_id, tool_id) DO UPDATE SET mode = EXCLUDED.mode, rule = EXCLUDED.rule`
 	unsetTool    = `DELETE FROM toolrack.rack_tools WHERE rack_id = $1 AND tool_id = $2`
 	includeQuiet = `INSERT INTO toolrack.rack_connections (rack_id, connection_id, mode, set_at)
 		VALUES ($1, $2, '` + ModeOff + `', $3) ON CONFLICT DO NOTHING`
@@ -51,9 +62,26 @@ var (
 // looking at is left as it was; stale counts those. A tool that ends up off
 // in every rack takes its newest definition.
 func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID int64, changes []ModeChange) (changed, stale int, err error) {
-	for _, m := range changes {
+	for i, m := range changes {
 		if !settable(m.Mode) {
 			return 0, 0, UserError("Choose a mode for each tool.")
+		}
+		// A rule belongs to a custom tool and to no other, and one that
+		// cannot be evaluated is not stored.
+		if m.Mode != ModeCustom {
+			changes[i].Rule = ""
+			continue
+		}
+		changes[i].Rule = strings.TrimSpace(m.Rule)
+		if changes[i].Rule == "" {
+			return 0, 0, UserError(`A tool set to custom needs a rule: an expression that is true when the call may run at once, such as args.environment == "devel".`)
+		}
+		if err := s.rules.Check(changes[i].Rule); err != nil {
+			var problem shape.Problem
+			if errors.As(err, &problem) {
+				return 0, 0, UserError(string(problem))
+			}
+			return 0, 0, fmt.Errorf("gateway: check a rule: %w", err)
 		}
 	}
 	fail := func(err error) (int, int, error) {
@@ -66,11 +94,11 @@ func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID int64
 	defer func() { _ = tx.Rollback(ctx) }()
 	included := false
 	for _, m := range changes {
-		var current, own string
+		var current, own, rule string
 		var rack *int64
 		var in bool
-		err := tx.QueryRow(ctx, `SELECT t.hash, COALESCE(rt.mode, '`+ModeInherit+`'), `+rackSQL(4)+`, rc.rack_id IS NOT NULL`+fromTools(4)+`
-			WHERE `+canUse+` AND c.id = $2 AND t.id = $3 FOR UPDATE OF t`, nsID, connectionID, m.ToolID, rackID).Scan(&current, &own, &rack, &in)
+		err := tx.QueryRow(ctx, `SELECT t.hash, COALESCE(rt.mode, '`+ModeInherit+`'), COALESCE(rt.rule, ''), `+rackSQL(4)+`, rc.rack_id IS NOT NULL`+fromTools(4)+`
+			WHERE `+canUse+` AND c.id = $2 AND t.id = $3 FOR UPDATE OF t`, nsID, connectionID, m.ToolID, rackID).Scan(&current, &own, &rule, &rack, &in)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && rack == nil) {
 			return 0, 0, ErrNotFound
 		}
@@ -78,7 +106,7 @@ func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID int64
 			return fail(err)
 		}
 		switch {
-		case own == m.Mode:
+		case own == m.Mode && rule == m.Rule:
 			continue
 		case current != m.Hash:
 			stale++
@@ -94,7 +122,7 @@ func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID int64
 				}
 				included = true
 			}
-			if _, err := tx.Exec(ctx, setTool, *rack, m.ToolID, m.Mode); err != nil {
+			if _, err := tx.Exec(ctx, setTool, *rack, m.ToolID, m.Mode, nullText(m.Rule)); err != nil {
 				return fail(err)
 			}
 		}
