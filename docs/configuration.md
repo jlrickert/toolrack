@@ -123,7 +123,7 @@ The repository's `compose.yml` runs a complete local instance in containers: Pos
 
 ```sh
 mise run stack         # build the images and start everything
-mise run shell         # a shell with an agent harness, signed in to the stack
+mise run shell         # a shell signed in to the stack as you, with an agent harness
 mise run stack:logs    # follow toolrackd's logs
 mise run down          # stop the containers; the volumes are kept
 ```
@@ -139,7 +139,7 @@ This setup is meant for trying toolrack out and for development. Its default dat
 | The relay `dev` | Runs in its own container and offers the servers listed in `dev/relay.yaml`: three copies of a test server with the tools `echo`, `fail`, `hang` and `change`. |
 | The connections `notes`, `tickets`, `deploy` | One for each of those servers. |
 | The [rack](connections.md#racks) `dev` | Includes all three. `notes` starts direct and `tickets` starts draft. `deploy` starts draft, with `echo` set to custom under the rule `args.text == "devel"` and `hang` turned off. |
-| An access token for the rack `dev` | What `mise run shell` signs in with. It reads and calls, and cannot manage. |
+| An access token named `dev shell` | What `mise run shell` signs in with. It may manage, so the shell does what you do: `toolrack racks`, `toolrack use dev`, `toolrack raise`. The harness in the shell is set up to reach toolrack through MCP only. |
 
 These belong to one person: the first administrator, unless `TOOLRACK_DEV_USER` in `.env` names someone else. That person must already exist, so someone who signs in through a provider signs in once first. Sign in to the web interface as that person to see the rack and to apply the [drafts](drafts.md) an agent in the shell writes.
 

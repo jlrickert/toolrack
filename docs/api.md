@@ -24,7 +24,7 @@ Managing a namespace is adding, changing and removing its connections and choosi
 
 An agent is a different matter. What an agent asks through the MCP endpoint (`/api/v1/mcp`) lists and calls tools and does nothing else, whatever its token may do here.
 
-A request to the MCP endpoint is served one [rack](connections.md#racks). A token is served the rack it was made for. Any other credential names one in the `Toolrack-Rack` header, as `@NAME/RACK` or a rack's name alone, and is served `default` without it. A token that names a rack other than its own is refused with status 403, a rack that is not there or not yours is 404, and a header sent twice or empty is 400.
+A request to the MCP endpoint is served one [rack](connections.md#racks). A token that cannot manage is served the rack it was made for. Any other credential, a token made to manage included, names one in the `Toolrack-Rack` header, as `@NAME/RACK` or a rack's name alone, and is served `default` without it. A token that cannot manage and names a rack other than its own is refused with status 403, a rack that is not there or not yours is 404, and a header sent twice or empty is 400.
 
 ## Namespaces
 
