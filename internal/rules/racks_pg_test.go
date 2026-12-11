@@ -60,10 +60,10 @@ func (r *racked) offered(t *testing.T, a core.Actor) []string {
 	return out
 }
 
-// Rule: an agent is served exactly one rack. An access token is served the
-// rack it was made for, and naming another is refused, not ignored. A CLI
-// sign-in or a browser is served the rack it names, and the default when
-// it names none. A rack that does not exist and one in a namespace the
+// Rule: an agent is served exactly one rack. An access token that cannot
+// manage is served the rack it was made for, and naming another is
+// refused, not ignored. A CLI sign-in, a browser, or a token made to
+// manage is served the rack it names, and the default when it names none. A rack that does not exist and one in a namespace the
 // asker is not in get the same answer.
 func TestAnAgentIsServedOneRack(t *testing.T) {
 	r := newRacked(t)
@@ -98,9 +98,20 @@ func TestAnAgentIsServedOneRack(t *testing.T) {
 	_, err := r.core.Serve(ctx, forDefault, "review")
 	require.ErrorIs(t, err, core.ErrRefused)
 
-	// A person's own sign-in is served what it names.
+	// A person's own sign-in is served what it names, and so is a token
+	// made to manage. Such a token is made for no rack: one cannot be
+	// made that names a rack it would not be held to.
 	browser := r.browser(t, "a person's browser", "pat")
-	for _, who := range []core.Actor{r.person.actor, browser.actor} {
+	managing := func(name, rack string) core.Actor {
+		secret, _, err := r.core.CreateToken(ctx, r.person.actor, core.NewToken{Name: name, Manage: true, Rack: rack})
+		require.NoError(t, err)
+		a, err := r.core.Authenticate(ctx, secret)
+		require.NoError(t, err)
+		return a
+	}
+	_, _, err = r.core.CreateToken(ctx, r.person.actor, core.NewToken{Name: "manages from review", Manage: true, Rack: "review"})
+	require.Contains(t, core.UserText(err), "not held to one rack")
+	for _, who := range []core.Actor{r.person.actor, browser.actor, managing("manages", ""), managing("manages by name", "default")} {
 		require.Equal(t, []string{"test__echo"}, r.offered(t, serve(who, "")))
 		require.Equal(t, []string{"test__echo"}, r.offered(t, serve(who, "default")))
 		require.Equal(t, []string{"test__fail"}, r.offered(t, serve(who, "review")))
@@ -113,6 +124,13 @@ func TestAnAgentIsServedOneRack(t *testing.T) {
 			require.ErrorIs(t, err, core.ErrNotFound, address)
 		}
 	}
+	// Served a rack, a token made to manage is an agent like any other:
+	// it manages nothing through the agent endpoint.
+	through := serve(managing("manages and serves", ""), "review")
+	require.False(t, through.May(core.Manage))
+	_, err = r.core.AddRack(ctx, through, core.Own, "another")
+	require.ErrorIs(t, err, core.ErrRefused)
+
 	// A token learns no more than a person does about another's racks.
 	_, err = r.core.Serve(ctx, forReview, "@sam/default")
 	require.ErrorIs(t, err, core.ErrNotFound)

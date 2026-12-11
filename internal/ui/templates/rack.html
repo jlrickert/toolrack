@@ -108,7 +108,7 @@
       <dt>As a program</dt><dd>Have the agent start <code>{{.Data.Command}}</code></dd>
       <dt>Over HTTP</dt><dd>Make an <a href="{{.Data.AccountURL}}">access token</a> for this rack, and give the agent the token and this MCP address: <code>{{.Data.AgentAddress}}</code></dd>
     </dl>
-    <p class="hint">An access token is made for one rack and is never served another. Whoever starts the agent chooses its rack: nothing the agent says changes it.</p>
+    <p class="hint">An access token is made for one rack and is never served another, unless you made it to manage. Whoever starts the agent chooses its rack: no message the agent sends changes it.</p>
   </div>
 </section>
 {{end}}

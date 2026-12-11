@@ -128,7 +128,7 @@ Reading drafts needs a credential that reads. Applying, sending back and discard
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/account` | Who you are, where you are signed in, and your tokens. |
-| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it. |
+| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it. A token that manages is held to no rack, so one with a `"rack"` other than `default` is refused with status 400. |
 | `DELETE /api/v1/account/tokens/ID` | Revokes a token. |
 | `POST /api/v1/account/sign-ins` | Approves or denies a `toolrack login` that shows a code: `{"user_code": "ABCD-EFGH", "approve": true}`. |
 | `DELETE /api/v1/account/sign-ins/ID` | Signs a machine out. |

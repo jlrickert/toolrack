@@ -43,11 +43,14 @@ func rackAddress(address string) (namespace, rack string, ok bool) {
 // Serve returns the actor as the agent endpoint sees it, with the one rack
 // its request is served. It is the only place that chooses that rack:
 //
-//   - An access token is served the rack it was made for. An address that
-//     names another is ErrRefused, never ignored: the token's holder asked
-//     for something it was not given.
-//   - A CLI sign-in or a browser session is served the rack the address
-//     names, and its own default rack when the address is empty.
+//   - An access token that cannot manage is served the rack it was made
+//     for. An address that names another is ErrRefused, never ignored: the
+//     token's holder asked for something it was not given.
+//   - A CLI sign-in, a browser session, or an access token made to manage
+//     is served the rack the address names, and the person's default rack
+//     when the address is empty. A token that manages can already change
+//     any of the person's racks, so holding it to one would keep nothing
+//     from it.
 //
 // A rack that does not exist and one in a namespace the actor is not in
 // get the same answer, ErrNotFound. The address comes from the request
@@ -65,7 +68,7 @@ func (s *Service) Serve(ctx context.Context, a Actor, address string) (Actor, er
 		}
 		return Actor{}, ErrNotFound
 	}
-	if a.Via == ViaToken && a.Token != nil {
+	if a.Via == ViaToken && a.Token != nil && !a.Token.Manage {
 		return s.serveToken(a, namespace, name)
 	}
 	ns, err := s.authorize(a, Read, namespace)
@@ -84,8 +87,8 @@ func (s *Service) Serve(ctx context.Context, a Actor, address string) (Actor, er
 	return a, nil
 }
 
-// serveToken is Serve for an access token: its rack came with it when it
-// was authenticated, so nothing more is read.
+// serveToken is Serve for an access token that cannot manage: its rack
+// came with it when it was authenticated, so nothing more is read.
 func (s *Service) serveToken(a Actor, namespace, name string) (Actor, error) {
 	t := a.Token
 	if name == "" {

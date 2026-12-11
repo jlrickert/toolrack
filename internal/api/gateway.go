@@ -25,8 +25,8 @@ const CapGateway = "gateway"
 
 // RackHeader names the rack a request to MCPPath asks to be served, as
 // @namespace/rack or, for one of the caller's own, the rack's name alone.
-// Without it a request is served the rack its access token was made for,
-// or the caller's default rack.
+// Without it a request is served the rack an access token that cannot
+// manage was made for, or the caller's default rack.
 //
 // It is a header of the HTTP request and not part of an MCP message, so
 // nothing an agent says changes the rack it is served: whoever starts the
