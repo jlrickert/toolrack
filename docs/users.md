@@ -82,7 +82,9 @@ The code is never part of an address. You type it, and the page sends it in a fo
 
 `toolrack` opens a browser only for an address on the server you are signing in to. If the server names any other address, it is shown for you to judge and never opened.
 
-Where nobody is at a terminal (a pipe, a script, some SSH sessions), the command prints the address and the code and waits, with no prompt. `--no-browser` does the same at a terminal.
+With `--no-browser` the command prints the address and the code and waits, with no prompt.
+
+`toolrack login` is for a person at a terminal. Where nobody is at one (a pipe, a script, an agent's shell), it refuses to start; sign in there [with a token](#without-a-browser).
 
 ### Without a browser
 
@@ -104,7 +106,7 @@ toolrack login --name "build server"
 
 ```sh
 toolrack whoami           # who the CLI is signed in as
-toolrack whoami --json    # the same as JSON, for a script
+toolrack whoami --json    # the same as JSON
 toolrack logout           # end the sign-in on the server and forget it here
 ```
 

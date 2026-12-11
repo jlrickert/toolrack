@@ -7,6 +7,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"time"
 
@@ -29,6 +30,11 @@ const (
 // notice: its output is a protocol, or the notice would be noise.
 const quietAnnotation = "toolrack.quiet"
 
+// unattendedAnnotation marks a command that runs with nobody at a terminal:
+// one an agent or a service starts, or one that only reads this build. A
+// command's subcommands share it. Every other command is for a person.
+const unattendedAnnotation = "toolrack.unattended"
+
 // Options are the parts of the CLI a test replaces.
 type Options struct {
 	// Releases is where `update` and the update notice look for releases.
@@ -47,9 +53,8 @@ type Options struct {
 	// PollInterval overrides how often `login` asks whether the sign-in was
 	// approved. Zero means what the server says.
 	PollInterval time.Duration
-	// Interactive reports whether a person is at the terminal to answer
-	// `login`. Nil means that standard input and standard error are both
-	// terminals.
+	// Interactive reports whether a person is at the terminal. Nil means
+	// that standard input and standard error are both terminals.
 	Interactive func() bool
 	// OpenBrowser opens an address in the person's browser. Nil means
 	// asking the operating system.
@@ -81,6 +86,9 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 		Short:        "CLI and stdio MCP server for toolrack",
 		Version:      version,
 		SilenceUsage: true,
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			return a.forPeople(cmd)
+		},
 		PersistentPostRun: func(cmd *cobra.Command, _ []string) {
 			a.notice(cmd)
 		},
@@ -93,9 +101,40 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 		"address of the toolrack server (overrides "+EnvServer+", the config file, and the server last signed in to; default "+api.DefaultServer+")")
 
 	versionCmd := boot.VersionCmd("toolrack", version)
-	versionCmd.Annotations = map[string]string{quietAnnotation: "true"}
+	versionCmd.Annotations = map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"}
 	root.AddCommand(a.mcpCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.trustCmd(), a.updateCmd(), versionCmd)
 	return root
+}
+
+// forPeople refuses a command that is a person's to run when nobody is at
+// a terminal. It is the one place that decides so: a command is a person's
+// unless it, or a command above it, is marked unattended.
+//
+// What the CLI does for a person (signing in, approving a project's rack)
+// an agent given a shell must not do for them by running the same command.
+// This keeps honest programs out. It does not confine a program that can
+// make itself a terminal.
+func (a *app) forPeople(cmd *cobra.Command) error {
+	for c := cmd; c != nil; c = c.Parent() {
+		switch {
+		case c.Annotations[unattendedAnnotation] != "":
+			return nil
+		case !c.HasParent() && c != cmd:
+			// The root is above every command, and marks none of them.
+		case !c.HasParent(), c.Name() == "help", c.Name() == "completion",
+			c.Name() == cobra.ShellCompRequestCmd, c.Name() == cobra.ShellCompNoDescRequestCmd:
+			// cobra's own: usage, and what a shell runs to complete a line.
+			return nil
+		}
+	}
+	// A token on standard input is how a setup with nobody there signs in.
+	if with, err := cmd.Flags().GetBool(withTokenFlag); cmd.Name() == "login" && err == nil && with {
+		return nil
+	}
+	if a.interactive(cmd) {
+		return nil
+	}
+	return fmt.Errorf("`%s` is for a person at a terminal, and nobody is at one. An agent runs `toolrack mcp`; a script uses an access token with the server's API", cmd.CommandPath())
 }
 
 // client returns a client for the server resolveServer names, and where
