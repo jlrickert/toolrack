@@ -145,6 +145,8 @@ type accountData struct {
 	// where the person's overview says how to connect an agent.
 	HasTools  bool
 	AgentsURL string
+	// More are the pages extensions add to the account.
+	More []navItem
 }
 
 func (h *handler) serveAccount(w http.ResponseWriter, r *http.Request) {
@@ -168,6 +170,9 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		NewToken:      newToken,
 		HasTools:      h.hasTools(),
 		AgentsURL:     namespaceURL(actor(r).Person.Username) + "#agents",
+	}
+	for _, p := range h.accountExt {
+		data.More = append(data.More, navItem{Title: p.Title, URL: p.URL(), Planned: p.Planned})
 	}
 	if user.HasPassword {
 		data.PasswordLabel = "Change password"

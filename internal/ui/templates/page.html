@@ -3,7 +3,10 @@
   <div>
     {{- template "crumbs" .}}
     <h1>{{.Title}}</h1>
+    {{- if .Data.Planned}}
+    <p class="planned">Planned. This page is not built yet.</p>
+    {{- end}}
   </div>
 </header>
-{{.Data}}
+{{.Data.Body}}
 {{end}}

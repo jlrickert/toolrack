@@ -47,23 +47,29 @@ type adminRegistry struct {
 // the extension's name. Call it from Init; later calls fail, because the
 // interface is built once Init has returned.
 func (a *Admin) AddPage(p AdminPage) error {
-	switch {
-	case a == nil || a.reg == nil:
+	if a == nil || a.reg == nil {
 		return errors.New("admin: no admin interface to add a page to")
-	case a.reg.sealed:
-		return errors.New("admin: pages can only be added from Init")
-	case !ui.ValidPagePath(p.Path):
-		return fmt.Errorf("admin: page path %q is invalid: want lower-case letters and digits in groups joined by single hyphens, or empty", p.Path)
-	case p.Title == "":
-		return errors.New("admin: a page needs a title")
-	case p.Body == nil:
-		return errors.New("admin: a page needs a Body function")
 	}
-	for _, have := range a.reg.pages {
-		if have.Extension == a.ext && have.Path == p.Path {
-			return fmt.Errorf("admin: page path %q is already registered", p.Path)
+	return a.reg.add("admin", ui.Page{Extension: a.ext, Place: ui.InAdmin, Path: p.Path, Title: p.Title, Body: p.Body})
+}
+
+// add checks a page and keeps it. what starts the error's text.
+func (reg *adminRegistry) add(what string, p ui.Page) error {
+	switch {
+	case reg.sealed:
+		return fmt.Errorf("%s: pages can only be added from Init", what)
+	case !ui.ValidPagePath(p.Path):
+		return fmt.Errorf("%s: page path %q is invalid: want lower-case letters and digits in groups joined by single hyphens, or empty", what, p.Path)
+	case p.Title == "":
+		return fmt.Errorf("%s: a page needs a title", what)
+	case p.Body == nil:
+		return fmt.Errorf("%s: a page needs a Body function", what)
+	}
+	for _, have := range reg.pages {
+		if have.Extension == p.Extension && have.Place == p.Place && have.Path == p.Path {
+			return fmt.Errorf("%s: page path %q is already registered", what, p.Path)
 		}
 	}
-	a.reg.pages = append(a.reg.pages, ui.Page{Extension: a.ext, Path: p.Path, Title: p.Title, Body: p.Body})
+	reg.pages = append(reg.pages, p)
 	return nil
 }

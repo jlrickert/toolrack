@@ -181,6 +181,14 @@ func (h *handler) userView(r *http.Request, title, namespace, active string) vie
 		}
 		v.Nav = append(v.Nav, navGroup{Title: p.Group, Items: []navItem{item}})
 	}
+	for _, p := range h.nsExt {
+		item := navItem{Title: p.Title, URL: p.In(namespace), Planned: p.Planned}
+		if n := len(v.Nav); n > 0 && v.Nav[n-1].Title == p.heading() {
+			v.Nav[n-1].Items = append(v.Nav[n-1].Items, item)
+			continue
+		}
+		v.Nav = append(v.Nav, navGroup{Title: p.heading(), Items: []navItem{item}})
+	}
 	if h.core != nil {
 		v.Foot, v.FootLabel = append(v.Foot, navItem{Title: "Account", URL: accountPath}), "Your account"
 	}

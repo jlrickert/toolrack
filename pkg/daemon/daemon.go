@@ -72,6 +72,9 @@ type Env struct {
 	Logger *slog.Logger
 	// Admin adds the extension's pages to the admin interface at /admin.
 	Admin *Admin
+	// Pages adds the extension's pages to a person's account and to every
+	// namespace.
+	Pages *Pages
 	// Capabilities declares what the extension lets the toolrack CLI do.
 	Capabilities *Capabilities
 	// Auth guards the extension's own routes. UserFrom tells a handler who
@@ -244,6 +247,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 					DB:           pool,
 					Logger:       log.With("extension", ext.Name()),
 					Admin:        &Admin{ext: ext.Name(), reg: admin},
+					Pages:        &Pages{ext: ext.Name(), reg: admin},
 					Capabilities: &Capabilities{ext: ext.Name(), reg: caps},
 					Auth:         &Auth{},
 				}

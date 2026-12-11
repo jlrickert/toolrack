@@ -84,4 +84,15 @@
     {{- end}}
   </div>
 </section>
+{{- if .Data.More}}
+
+<section class="unit" id="more">
+  <div class="unit-label"><h2>More</h2></div>
+  <div class="unit-body">
+    {{- range .Data.More}}
+    <p><a href="{{.URL}}">{{.Title}}</a>{{if .Planned}} <span class="planned">planned</span>{{end}}</p>
+    {{- end}}
+  </div>
+</section>
+{{- end}}
 {{end}}
