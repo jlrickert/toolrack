@@ -6,6 +6,8 @@ import (
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
 	"github.com/stretchr/testify/require"
+
+	"github.com/jlrickert/toolrack/internal/api"
 )
 
 const (
@@ -29,24 +31,10 @@ func write(t *testing.T, a *app, path, content string) {
 	require.NoError(t, a.rt.WriteFile(path, []byte(content), 0o600))
 }
 
-// approve records a project file as its person would with `toolrack trust`.
-func approve(t *testing.T, a *app) {
-	t.Helper()
-	wd, err := a.workingDir()
-	require.NoError(t, err)
-	p, err := a.findProject(wd)
-	require.NoError(t, err)
-	require.NotNil(t, p)
-	trust, err := a.loadTrust()
-	require.NoError(t, err)
-	trust.Files[p.Path] = p.Sum
-	require.NoError(t, a.saveTrust(trust))
-}
-
 // Rule: one function decides which rack `toolrack mcp` asks for, and the
 // first of these that names one wins: the flag, the environment, a
-// directory in the person's config, an approved project file, the person's
-// config, and then the server's choice.
+// directory in the person's config, the project file, the person's config,
+// and then the server's choice.
 func TestTheRackIsChosenWhereTheHarnessIsOpened(t *testing.T) {
 	a := rackApp(t)
 	resolved := func() (string, string) {
@@ -68,9 +56,8 @@ func TestTheRackIsChosenWhereTheHarnessIsOpened(t *testing.T) {
 	require.Equal(t, "everyday", rack)
 	require.Equal(t, rackFromConfig, source)
 
-	// An approved project file is above it, found from a directory below.
+	// The project file is above it, found from a directory below.
 	write(t, a, testProject+"/"+ProjectFile, "rack: \"@pat/review\"\n")
-	approve(t, a)
 	rack, source = resolved()
 	require.Equal(t, "@pat/review", rack)
 	require.Contains(t, source, testProject+"/"+ProjectFile)
@@ -104,51 +91,36 @@ func TestTheRackIsChosenWhereTheHarnessIsOpened(t *testing.T) {
 	}
 }
 
-// Rule: a project file is used only while its content is what its person
-// approved. One that was never approved, or has changed since, stops
-// `toolrack mcp`: it never falls back to another rack. It holds a rack and
-// nothing else, and can never name a server.
-func TestAProjectFileIsUsedOnlyWhileApproved(t *testing.T) {
+// Rule: a project file is followed as it is written, with nobody's
+// approval, and a change to it is followed too. The nearest one is the
+// project's. One that cannot be read as a project file stops `toolrack
+// mcp`: it never falls back to another rack. It holds a rack and nothing
+// else, and can never name a server. What an older CLI kept of approvals
+// and pins is not read.
+func TestAProjectFileIsFollowedAsWritten(t *testing.T) {
 	a := rackApp(t)
 	file := testProject + "/" + ProjectFile
 	// The config has a rack to fall back to, which must not be used.
 	write(t, a, testConfig, "rack: everyday\n")
 
-	write(t, a, file, "rack: review\n")
-	_, err := a.resolveRack()
-	require.ErrorContains(t, err, file)
-	require.ErrorContains(t, err, "you have not approved it")
-	require.ErrorContains(t, err, "toolrack trust")
-
-	approve(t, a)
-	rack, err := a.resolveRack()
-	require.NoError(t, err)
-	require.Equal(t, "review", rack.Rack)
-
-	// A change, even one that names the same rack, needs approving again.
-	write(t, a, file, "rack: review # the same rack\n")
-	_, err = a.resolveRack()
-	require.ErrorContains(t, err, "has changed since you approved it")
-	write(t, a, file, "rack: everything\n")
-	_, err = a.resolveRack()
-	require.ErrorContains(t, err, "now names the rack everything")
-	approve(t, a)
-	rack, err = a.resolveRack()
-	require.NoError(t, err)
-	require.Equal(t, "everything", rack.Rack)
+	for _, rack := range []string{"review", "everything"} {
+		write(t, a, file, "rack: "+rack+"\n")
+		got, err := a.resolveRack()
+		require.NoError(t, err)
+		require.Equal(t, chosen{Rack: rack, Source: "from " + file}, got)
+	}
 
 	// The nearest file is the project's: one further up is not looked at.
 	write(t, a, "/home/tester/work/"+ProjectFile, "rack: above\n")
-	rack, err = a.resolveRack()
+	got, err := a.resolveRack()
 	require.NoError(t, err)
-	require.Equal(t, "everything", rack.Rack)
+	require.Equal(t, "everything", got.Rack)
 
-	// The person overrules an unapproved file without approving it.
-	write(t, a, file, "rack: unread\n")
+	// The person overrules the file.
 	a.rack = "mine"
-	rack, err = a.resolveRack()
+	got, err = a.resolveRack()
 	require.NoError(t, err)
-	require.Equal(t, "mine", rack.Rack)
+	require.Equal(t, "mine", got.Rack)
 	a.rack = ""
 
 	// It names a rack and nothing else.
@@ -165,15 +137,17 @@ func TestAProjectFileIsUsedOnlyWhileApproved(t *testing.T) {
 		require.ErrorContains(t, err, file, content)
 	}
 
-	// A trust record that cannot be read approves nothing.
+	// Records an older CLI left beside the sign-ins decide nothing: not a
+	// pin for this directory, and not a missing approval.
 	write(t, a, file, "rack: review\n")
-	approve(t, a)
-	path, err := a.statePath(trustFile)
+	state, err := a.statePath("")
 	require.NoError(t, err)
-	require.Equal(t, "/home/tester/.local/state/foldwise/toolrack/trust.json", path)
-	write(t, a, path, "not json")
-	_, err = a.resolveRack()
-	require.ErrorContains(t, err, "you have not approved it")
+	require.NoError(t, a.rt.Mkdir(state, 0o700, true))
+	write(t, a, state+"/pins.json", `{"servers":{"`+api.DefaultServer+`":{"`+testProject+`":{"rack":"pinned","token":1,"secret":"trk_pinned"}}}}`)
+	write(t, a, state+"/trust.json", `{"files":{}}`)
+	got, err = a.resolveRack()
+	require.NoError(t, err)
+	require.Equal(t, "review", got.Rack)
 }
 
 // Rule: the person's config file is read strictly, with its new keys.
@@ -186,77 +160,4 @@ func TestTheConfigFileNamesARackAndDirectories(t *testing.T) {
 	write(t, a, testConfig, "racks: everyday\n")
 	_, err = a.resolveRack()
 	require.Error(t, err)
-}
-
-// pinned records a pin as `toolrack use` would, for the server the CLI
-// talks to when nothing names one.
-func pinned(t *testing.T, a *app, server, dir, rack string) {
-	t.Helper()
-	all, err := a.loadPins()
-	require.NoError(t, err)
-	if all.Servers[server] == nil {
-		all.Servers[server] = map[string]pin{}
-	}
-	all.Servers[server][dir] = pin{Rack: rack, Token: 1, Secret: "trk_" + rack}
-	require.NoError(t, a.savePins(all))
-}
-
-// Rule: a pin made with `toolrack use` is above the person's files and the
-// project's, and below the flag and the environment. It comes with the
-// token to serve it on. The nearest pin at or above the directory applies;
-// a pin made for another server is not this one's; a token in the
-// environment sets pins aside; and a record that cannot be read pins
-// nothing.
-func TestAPinIsAboveTheFilesAndBelowTheFlag(t *testing.T) {
-	a := rackApp(t)
-	const server = "https://toolrack.foldwise.ai"
-	write(t, a, testConfig, "rack: everyday\ndirectories:\n  /home/tester/work/app: mapped\n")
-	write(t, a, testProject+"/"+ProjectFile, "rack: project\n")
-	approve(t, a)
-
-	pinned(t, a, "https://other.example.com", testProject, "elsewhere")
-	got, err := a.resolveRack()
-	require.NoError(t, err)
-	require.Equal(t, "mapped", got.Rack, "another server's pin")
-	require.Empty(t, got.Token)
-
-	pinned(t, a, server, "/home/tester/work", "wide")
-	pinned(t, a, server, "/home/tester/work/app-two", "lookalike")
-	got, err = a.resolveRack()
-	require.NoError(t, err)
-	require.Equal(t, chosen{Rack: "wide", Source: "pinned with `toolrack use`, for /home/tester/work", Token: "trk_wide", PinnedAt: "/home/tester/work"}, got)
-
-	pinned(t, a, server, testProject, "review")
-	got, err = a.resolveRack()
-	require.NoError(t, err)
-	require.Equal(t, "review", got.Rack, "the nearest pin")
-	require.Equal(t, "trk_review", got.Token)
-
-	// The environment and the flag are above it, and bring no token.
-	require.NoError(t, a.rt.Set(EnvRack, "fromenv"))
-	got, err = a.resolveRack()
-	require.NoError(t, err)
-	require.Equal(t, chosen{Rack: "fromenv", Source: rackFromEnv}, got)
-	a.rt.Unset(EnvRack)
-	a.rack = "flagged"
-	got, err = a.resolveRack()
-	require.NoError(t, err)
-	require.Equal(t, chosen{Rack: "flagged", Source: rackFromFlag}, got)
-	a.rack = ""
-
-	// A token in the environment is the credential, and no pin replaces it.
-	require.NoError(t, a.rt.Set(EnvToken, "trk_given"))
-	got, err = a.resolveRack()
-	require.NoError(t, err)
-	require.Equal(t, "mapped", got.Rack)
-	require.Empty(t, got.Token)
-	a.rt.Unset(EnvToken)
-
-	path, err := a.statePath(pinsFile)
-	require.NoError(t, err)
-	require.Equal(t, "/home/tester/.local/state/foldwise/toolrack/pins.json", path)
-	write(t, a, path, "not json")
-	got, err = a.resolveRack()
-	require.NoError(t, err)
-	require.Equal(t, "mapped", got.Rack, "a record that cannot be read pins nothing")
 }

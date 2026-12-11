@@ -1,238 +1,249 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
+	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/jlrickert/toolrack/internal/api"
 )
 
-// pinsFile holds the racks a person pinned with `toolrack use`, beside the
-// saved sign-ins.
-const pinsFile = "pins.json"
-
-// pins is what the CLI keeps of them: for each server, by address, the
-// directories pinned there.
-type pins struct {
-	Servers map[string]map[string]pin `json:"servers"`
-}
-
-// pin is one directory's rack, and the access token the server made for
-// it. `toolrack mcp` in that directory or below runs on the token, so the
-// server gives the agent that rack and refuses it any other.
-type pin struct {
-	Rack string `json:"rack"`
-	// Token is the token's id, to revoke it by.
-	Token  int64  `json:"token"`
-	Secret string `json:"secret"`
-}
-
-func (a *app) loadPins() (pins, error) {
-	var p pins
-	// A record this CLI cannot read pins nothing.
-	if ok, err := a.readState(pinsFile, &p); err != nil || !ok || p.Servers == nil {
-		return pins{Servers: map[string]map[string]pin{}}, err
-	}
-	return p, nil
-}
-
-func (a *app) savePins(p pins) error {
-	return a.writeState(pinsFile, p)
-}
-
-// pinFor returns the pin that applies in wd on the server the CLI talks
-// to: the one for wd or for the nearest directory above it. An empty dir
-// means there is none.
-func (a *app) pinFor(wd string) (dir string, found pin, err error) {
-	server, _, err := a.resolveServer()
-	if err != nil {
-		return "", pin{}, err
-	}
-	all, err := a.loadPins()
-	if err != nil {
-		return "", pin{}, err
-	}
-	for d, p := range all.Servers[server] {
-		if p.Rack == "" || p.Secret == "" || !within(wd, d) {
-			continue
-		}
-		if len(d) > len(dir) {
-			dir, found = d, p
-		}
-	}
-	return dir, found, nil
-}
-
 func (a *app) useCmd() *cobra.Command {
 	var none bool
 	cmd := &cobra.Command{
 		Use:   "use [rack]",
-		Short: "Pin the rack agents are given in this directory",
-		Long: `Pin the rack agents are given in this directory.
+		Short: "Choose the rack agents are given in this directory",
+		Long: `Choose the rack agents are given in this directory.
 
-"toolrack use review" pins your rack "review" for the directory you are in
-and every directory below it. "toolrack mcp" started there gives its agent
-that rack, on an access token the server made for it: the server gives that
-token the one rack and refuses it any other. An agent that is already
-running follows within a few seconds, with no restart.
+"toolrack use review" writes your rack "review" into ` + ProjectFile + ` in the
+directory you are in. "toolrack mcp" started there or below gives its agent
+that rack. An agent that is already running follows within a few seconds,
+with no restart.
 
-A pin is above a directories: entry in your config file and above the
-project's ` + ProjectFile + `, and below --rack and ` + EnvRack + `.
+The file is below what you say for yourself: --rack, ` + EnvRack + `, and a
+directories: entry in your config file each outrank it. It is above rack: in
+your config file.
 
-Without a rack, it says what is pinned here. With --none, it removes the pin
-and revokes its token.
+Without a rack, it says which rack applies here and why. With --none, it
+removes the file from this directory.
 
-Run it yourself, at a terminal. It needs the sign-in "toolrack login" makes.`,
-		Args: cobra.MaximumNArgs(1),
+Anyone who can write in the directory can write the file, an agent working
+there included. Give an agent that must stay in one rack an access token
+made for that rack: the server holds such a token to it.`,
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: a.completeRacks,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// Pinning is a person's decision, and the root command has seen
-			// that one is at the terminal.
 			switch {
 			case none && len(args) > 0:
 				return errors.New("name a rack, or pass --none, not both")
 			case none:
-				return a.unpin(cmd)
+				return a.useNone(cmd)
 			case len(args) == 0:
-				return a.showPin(cmd)
+				return a.useShow(cmd)
 			}
-			return a.pin(cmd, args[0])
+			return a.use(cmd, args[0])
 		},
 	}
-	cmd.Flags().BoolVar(&none, "none", false, "remove this directory's pin and revoke its token")
+	cmd.Flags().BoolVar(&none, "none", false, "remove "+ProjectFile+" from this directory")
 	return cmd
 }
 
-// signedIn returns a client that acts with the person's saved sign-in,
-// which is what makes and revokes tokens. A token in the environment was
-// made for an agent and does neither.
-func (a *app) signedIn() (*api.Client, error) {
-	if a.rt.Get(EnvToken) != "" {
-		return nil, fmt.Errorf("%s is set, and an access token cannot pin a rack. Unset it and sign in with `toolrack login`", EnvToken)
-	}
-	c, _, err := a.client()
-	if err != nil {
-		return nil, err
-	}
-	if c.Credential == "" {
-		return nil, fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
-	}
-	return c, nil
-}
-
-func (a *app) pin(cmd *cobra.Command, rack string) error {
-	ctx := cmd.Context()
+// use writes the rack into the working directory's project file. It makes
+// nothing on the server, so it needs no more than the credential that
+// lists racks, and works without one.
+func (a *app) use(cmd *cobra.Command, rack string) error {
 	if err := checkRack(rack, "as given"); err != nil {
-		return err
-	}
-	if strings.HasPrefix(rack, "@") {
-		return errors.New("`toolrack use` takes one of your own racks, by its name alone")
-	}
-	c, err := a.signedIn()
-	if err != nil {
 		return err
 	}
 	wd, err := a.workingDir()
 	if err != nil {
 		return err
 	}
-	name := "use: " + filepath.Base(wd)
-	if len(name) > 100 {
-		name = name[:100]
-	}
-	made, err := c.CreateToken(ctx, api.NewToken{Name: name, Rack: rack})
-	if err != nil {
-		// Only a failure asks what the server offers: it may be why.
-		err = c.Explain(ctx, api.CapRacks, err)
-		if errors.Is(err, api.ErrNotSignedIn) {
-			return fmt.Errorf("the sign-in to %s has ended. Run `toolrack login`", c.Server)
+	// A name the server does not know would leave the agent with nothing.
+	// When the server cannot be asked, the file is written all the same:
+	// `toolrack mcp` says so when the rack is not there.
+	if !strings.HasPrefix(rack, "@") {
+		if names, ok := a.rackNames(cmd.Context()); ok && !contains(names, rack) {
+			return fmt.Errorf("you have no rack %q. `toolrack racks` lists yours", rack)
 		}
-		return fmt.Errorf("pin the rack %s: %w", rack, err)
 	}
-	all, err := a.loadPins()
-	if err != nil {
-		return err
-	}
-	if all.Servers[c.Server] == nil {
-		all.Servers[c.Server] = map[string]pin{}
-	}
-	old, had := all.Servers[c.Server][wd]
-	all.Servers[c.Server][wd] = pin{Rack: rack, Token: made.ID, Secret: made.Secret}
-	if err := a.savePins(all); err != nil {
-		// The token is of no use to anyone without the pin.
-		_ = c.RevokeToken(ctx, made.ID)
-		return err
+	path := filepath.Join(wd, ProjectFile)
+	if err := a.rt.AtomicWriteFile(path, []byte("rack: "+rack+"\n"), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	out := cmd.OutOrStdout()
-	if _, err := fmt.Fprintf(out, "Pinned. `toolrack mcp` in %s and below gives its agent the rack %s.\nAn agent already running there follows within a few seconds.\n", wd, rack); err != nil {
+	if _, err := fmt.Fprintf(out, "Wrote %s. `toolrack mcp` here and below gives its agent the rack %s.\nAn agent already running there follows within a few seconds.\n", path, rack); err != nil {
 		return err
 	}
-	if had && old.Token != 0 {
-		if err := c.RevokeToken(ctx, old.Token); err != nil && !gone(err) {
-			return fmt.Errorf("pinned, but the token of the pin before it could not be revoked (revoke %q on your account page): %w", name, err)
-		}
+	// Something the person said for themselves may still decide.
+	now, err := a.resolveRack()
+	if err != nil {
+		return err
 	}
-	return nil
+	if now.Source != rackFromProject(path) {
+		_, err = fmt.Fprintf(out, "Here, though, the rack is %s (%s), which outranks the file.\n", now.Rack, now.Source)
+	}
+	return err
 }
 
-func (a *app) showPin(cmd *cobra.Command) error {
+func (a *app) useShow(cmd *cobra.Command) error {
 	rack, err := a.resolveRack()
 	if err != nil {
 		return err
 	}
 	out := cmd.OutOrStdout()
-	switch {
-	case rack.PinnedAt != "":
-		_, err = fmt.Fprintf(out, "%s is pinned to the rack %s.\n", rack.PinnedAt, rack.Rack)
-	case rack.Rack != "":
-		_, err = fmt.Fprintf(out, "Nothing is pinned here. An agent started here is given the rack %s (%s).\n", rack.Rack, rack.Source)
-	default:
-		_, err = fmt.Fprintln(out, "Nothing is pinned here. An agent started here is given your default rack.")
+	if rack.Rack == "" {
+		_, err = fmt.Fprintln(out, "Nothing names a rack here. An agent started here is given your default rack, or the rack its token was made for.")
+		return err
 	}
+	_, err = fmt.Fprintf(out, "An agent started here is given the rack %s (%s).\n", rack.Rack, rack.Source)
 	return err
 }
 
-func (a *app) unpin(cmd *cobra.Command) error {
-	ctx := cmd.Context()
+func (a *app) useNone(cmd *cobra.Command) error {
 	wd, err := a.workingDir()
 	if err != nil {
 		return err
 	}
-	dir, old, err := a.pinFor(wd)
-	if err != nil {
+	out := cmd.OutOrStdout()
+	path := filepath.Join(wd, ProjectFile)
+	switch err := a.rt.Remove(path, false); {
+	case errors.Is(err, fs.ErrNotExist):
+		// One above still applies, and is not this directory's to remove.
+		if above, err := a.findProject(wd); err == nil && above != nil {
+			_, err = fmt.Fprintf(out, "There is no %s in %s. The one at %s applies here: run this there to remove it.\n", ProjectFile, wd, above.Path)
+			return err
+		}
+		_, err = fmt.Fprintf(out, "There is no %s here.\n", ProjectFile)
+		return err
+	case err != nil:
+		return fmt.Errorf("remove %s: %w", path, err)
+	}
+	if _, err := fmt.Fprintf(out, "Removed %s.\n", path); err != nil {
 		return err
 	}
-	if dir == "" {
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), "Nothing is pinned here.")
-		return err
-	}
-	c, err := a.signedIn()
-	if err != nil {
-		return err
-	}
-	all, err := a.loadPins()
-	if err != nil {
-		return err
-	}
-	delete(all.Servers[c.Server], dir)
-	if err := a.savePins(all); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s is no longer pinned to the rack %s.\n", dir, old.Rack); err != nil {
-		return err
-	}
-	if err := c.RevokeToken(ctx, old.Token); err != nil && !gone(err) {
-		return fmt.Errorf("the pin is removed, but its token could not be revoked (revoke it on your account page): %w", err)
-	}
-	return nil
+	return a.useShow(cmd)
 }
 
-// gone reports whether the server said the thing asked about is not there,
-// which for a token to revoke is as good as done.
-func gone(err error) bool {
-	var problem *api.Error
-	return errors.As(err, &problem) && problem.Status == 404
+func (a *app) racksCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "racks",
+		Short: "List your racks",
+		Long: `List your racks: each one's name, how many tools it offers an agent, and
+its address. The rack an agent started in this directory is given is marked.
+
+"toolrack use <rack>" chooses one for a directory.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, _, err := a.client()
+			if err != nil {
+				return err
+			}
+			if c.Credential == "" {
+				return fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
+			}
+			ctx := cmd.Context()
+			list, err := c.Racks(ctx, "")
+			if err != nil {
+				// Only a failure asks what the server offers: it may be why.
+				err = c.Explain(ctx, api.CapRacks, err)
+				if errors.Is(err, api.ErrNotSignedIn) {
+					return fmt.Errorf("not signed in to %s, or the sign-in has ended. Run `toolrack login`", c.Server)
+				}
+				return err
+			}
+			here, source := a.rackHere(ctx, c)
+			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+			_, _ = fmt.Fprintln(w, "\tRACK\tTOOLS\tADDRESS")
+			for _, r := range list.Racks {
+				mark := ""
+				if r.Name == here || r.Address == here {
+					mark = "*"
+				}
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%d\t%s\n", mark, r.Name, r.Tools, r.Address)
+			}
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			if source != "" {
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "\n* an agent started here is given this rack (%s)\n", source)
+			}
+			return err
+		},
+	}
+}
+
+// rackHere returns the rack an agent started in the working directory is
+// given, and why, for marking it in a list. Empty means it cannot be told.
+func (a *app) rackHere(ctx context.Context, c *api.Client) (rack, source string) {
+	chosen, err := a.resolveRack()
+	if err != nil {
+		return "", ""
+	}
+	if chosen.Rack != "" {
+		return chosen.Rack, chosen.Source
+	}
+	// Nothing here names one: a token that cannot manage has its own, and
+	// anyone else is given the default.
+	if who, err := c.Whoami(ctx); err == nil && who.Credential != nil && who.Credential.Rack != "" && !who.Manage {
+		return who.Credential.Rack, "the rack this token was made for"
+	}
+	return defaultRack, "your default rack"
+}
+
+// completionTimeout bounds what a shell waits for when it completes a
+// rack's name.
+const completionTimeout = 3 * time.Second
+
+// rackNames asks the server for the names of the person's racks. It
+// reports false when the server could not be asked or did not say.
+func (a *app) rackNames(ctx context.Context) ([]string, bool) {
+	c, _, err := a.client()
+	if err != nil || c.Credential == "" {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, completionTimeout)
+	defer cancel()
+	list, err := c.Racks(ctx, "")
+	if err != nil {
+		return nil, false
+	}
+	names := make([]string, 0, len(list.Racks))
+	for _, r := range list.Racks {
+		names = append(names, r.Name)
+	}
+	return names, true
+}
+
+// completeRacks completes a rack's name from the server, for a shell. It
+// offers nothing, and says nothing, when nobody is signed in or the server
+// does not answer.
+func (a *app) completeRacks(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+	if len(args) > 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	names, _ := a.rackNames(cmd.Context())
+	return names, cobra.ShellCompDirectiveNoFileComp
+}
+
+// completeRackFlag is completeRacks for a --rack flag.
+func (a *app) completeRackFlag(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+	names, _ := a.rackNames(cmd.Context())
+	return names, cobra.ShellCompDirectiveNoFileComp
+}
+
+func contains(all []string, s string) bool {
+	for _, v := range all {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }

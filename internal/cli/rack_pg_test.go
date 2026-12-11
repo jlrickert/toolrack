@@ -1,11 +1,9 @@
 package cli_test
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -115,9 +113,9 @@ func newSite(t *testing.T, rest bool) site {
 }
 
 // Rule: `toolrack mcp` gives the agent the rack chosen where it was
-// started. An unapproved project file stops it, and `toolrack trust`, run
-// by a person, approves one. A token is given its own
-// rack and told when it asks for another.
+// started. A project file is followed as written, and one that cannot be
+// read stops it. A token that cannot manage is given its own rack and told
+// when it asks for another.
 func TestMCPServesTheRackChosenWhereItStarts(t *testing.T) {
 	site := newSite(t, false)
 	env, gw, lib, srv := site.env, site.gw, site.lib, site.srv
@@ -158,61 +156,28 @@ func TestMCPServesTheRackChosenWhereItStarts(t *testing.T) {
 	_, err = startAgent(t, h, "--rack", "absent")
 	require.ErrorContains(t, err, "There is no such rack here.")
 
-	// A project file that nobody approved stops the command before it
-	// serves anything, and says what to do. It does not fall back.
+	// The project's file names the rack, and whoami says which rack an
+	// agent started here is given, and why.
 	file := project + "/" + cli.ProjectFile
 	require.NoError(t, h.rt.WriteFile(file, []byte("rack: review\n"), 0o644))
-	out, _, err := h.run("mcp")
-	require.ErrorContains(t, err, file)
-	require.ErrorContains(t, err, "toolrack trust")
-	require.Empty(t, out, "nothing but MCP goes to standard output")
-
-	// Approving is for a person at a terminal, who says yes.
-	agent := *h
-	_, _, err = agent.unattended().run("trust")
-	require.ErrorContains(t, err, "a person at a terminal")
-	trust := func(answer string) (string, string, error) {
-		t.Helper()
-		root := cli.NewRootCmd(h.rt, h.version, h.opts)
-		var stdout, stderr bytes.Buffer
-		root.SetIn(strings.NewReader(answer))
-		root.SetOut(&stdout)
-		root.SetErr(&stderr)
-		root.SetArgs([]string{"trust"})
-		err := root.ExecuteContext(ctx)
-		return stdout.String(), stderr.String(), err
-	}
-	_, shown, err := trust("\n")
-	require.ErrorContains(t, err, "not approved")
-	require.Contains(t, shown, file)
-	require.Contains(t, shown, "names the rack review")
-	_, _, err = h.run("mcp")
-	require.ErrorContains(t, err, "toolrack trust")
-	out, _, err = trust("y\n")
-	require.NoError(t, err)
-	require.Contains(t, out, "Approved.")
-	out, _, err = trust("")
-	require.NoError(t, err)
-	require.Contains(t, out, "already approved")
 	require.Equal(t, []string{"test__fail"}, offered(t, agentOver(t, h)))
-
-	// whoami says which rack an agent started here is given, and why.
-	out, _, err = h.run("whoami")
+	out, _, err := h.run("whoami")
 	require.NoError(t, err)
 	require.Contains(t, out, "rack:     review (from "+file+")")
 
-	// The file changes, by a pull or an agent's edit: nothing is served
-	// until its person reads it again.
-	require.NoError(t, h.rt.WriteFile(file, []byte("rack: default\n"), 0o644))
-	_, _, err = h.run("mcp")
-	require.ErrorContains(t, err, "has changed since you approved it")
+	// A file that cannot be read as one stops the command before it serves
+	// anything. It does not fall back.
+	require.NoError(t, h.rt.WriteFile(file, []byte("server: https://mcp.example.com\n"), 0o644))
+	out, _, err = h.run("mcp")
+	require.ErrorContains(t, err, file)
+	require.Empty(t, out, "nothing but MCP goes to standard output")
 	out, _, err = h.run("whoami")
 	require.NoError(t, err)
 	require.Contains(t, out, "rack:     none: ")
 	require.NoError(t, h.rt.Remove(file, false))
 
-	// An access token is given the rack it was made for, and is told when
-	// what started it asks for another.
+	// An access token that cannot manage is given the rack it was made
+	// for, and is told when what started it asks for another.
 	person, err := lib.Authenticate(ctx, secret)
 	require.NoError(t, err)
 	token, _, err := lib.CreateToken(ctx, person, core.NewToken{Name: "reviewer", Rack: "review"})

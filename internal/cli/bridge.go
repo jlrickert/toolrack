@@ -45,15 +45,17 @@ answer, so the agent sees the tools you turned on there. Sign in first with
 "toolrack login", or set ` + EnvToken + `.
 
 The agent is given one rack at a time. The first of these that names one
-decides: --rack, ` + EnvRack + `, a pin made with "toolrack use", a
-directories: entry in your config file, this project's ` + ProjectFile + ` once
-you approved it with "toolrack trust", and rack: in your config file. When
-none does, the server gives the rack an access token was made for, or your
-default rack.
+decides: --rack, ` + EnvRack + `, a directories: entry in your config file,
+this project's ` + ProjectFile + `, and rack: in your config file. When none
+does, the server gives your default rack, or the rack an access token that
+cannot manage was made for.
 
 When you change which rack that is, with "toolrack use" or in a file, the
 agent is told its tools changed and is given the new rack's, with no
-restart. Nothing the agent sends changes it.`,
+restart. No message the agent sends changes it. An agent that can write
+files where it runs can write ` + ProjectFile + `: to hold one to a rack,
+give it an access token made for that rack, which the server serves no
+other.`,
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -79,7 +81,8 @@ restart. Nothing the agent sends changes it.`,
 		},
 	}
 	cmd.Flags().StringVar(&a.rack, "rack", "",
-		"the rack to give the agent, as @namespace/rack or a rack of your own by name (overrides "+EnvRack+", a pin, the config file, and the project's "+ProjectFile+")")
+		"the rack to give the agent, as @namespace/rack or a rack of your own by name (overrides "+EnvRack+", the config file, and the project's "+ProjectFile+")")
+	_ = cmd.RegisterFlagCompletionFunc("rack", a.completeRackFlag)
 	return cmd
 }
 
@@ -87,16 +90,14 @@ restart. Nothing the agent sends changes it.`,
 // credential and names the rack, as they are now.
 type served struct {
 	c *api.Client
-	// pinnedAt is the directory whose pin chose the rack, when one did.
-	pinnedAt string
 }
 
 // key names what an agent is being served, to tell when it changes.
 func (s served) key() string { return s.c.Server + "\x00" + s.c.ServeRack + "\x00" + s.c.Credential }
 
 // serving returns the function `toolrack mcp` asks, for every message,
-// what to send it with. The rack is resolved each time, so a pin or a file
-// the person changes is followed while the agent runs.
+// what to send it with. The rack is resolved each time, so a file or a
+// sign-in that changes is followed while the agent runs.
 func (a *app) serving() func(context.Context) (served, error) {
 	var (
 		mu    sync.Mutex
@@ -110,9 +111,6 @@ func (a *app) serving() func(context.Context) (served, error) {
 		rack, err := a.resolveRack()
 		if err != nil {
 			return served{}, err
-		}
-		if rack.Token != "" {
-			c.Credential = rack.Token
 		}
 		if c.Credential == "" {
 			return served{}, fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
@@ -132,7 +130,7 @@ func (a *app) serving() func(context.Context) (served, error) {
 			}
 			c.ServeRack = rack.Rack
 		}
-		return served{c: c, pinnedAt: rack.PinnedAt}, nil
+		return served{c: c}, nil
 	}
 }
 
@@ -347,10 +345,6 @@ func failure(id json.RawMessage, with served, status int, err error) []byte {
 	server := with.c.Server
 	var text string
 	switch {
-	case errors.Is(err, api.ErrNotSignedIn) && with.pinnedAt != "":
-		// Never the sign-in in its place: quietly serving another rack is
-		// worse than serving none.
-		text = fmt.Sprintf("toolrack: the rack %s pinned for %s can no longer be served: its token was revoked, or the rack is gone. Run `toolrack use` there to pin a rack again, or `toolrack use --none`.", with.c.ServeRack, with.pinnedAt)
 	case errors.Is(err, api.ErrNotSignedIn):
 		text = fmt.Sprintf("toolrack is not signed in to %s, or its sign-in has ended. Run `toolrack login`.", server)
 	case err != nil:
