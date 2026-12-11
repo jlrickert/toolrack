@@ -77,8 +77,8 @@ description = "Start the throwaway test database"
 run = "podman compose --profile test up -d --wait postgres-test"
 
 [tasks.down]
-description = "Stop every container of this project: both databases and the stack (the database volumes are kept)"
-run = "podman compose --profile test --profile stack down"
+description = "Stop every container of this project: both databases and the stack (the volumes are kept)"
+run = "podman compose --profile test --profile stack --profile seed --profile shell down"
 
 [tasks.migrate]
 description = "Apply database migrations to the development database"
@@ -86,20 +86,30 @@ depends = ["db:up"]
 run = "go run ./cmd/toolrackd migrate up"
 
 [tasks.stack]
-description = "Run everything in containers: PostgreSQL, migrations, and toolrackd"
+description = "Run everything in containers: PostgreSQL, migrations, toolrackd, and a relay with test MCP servers in the rack `dev`"
 depends = ["image"]
 run = [
   "podman compose --profile stack up -d --wait",
+  "podman compose --profile stack --profile seed run --rm seed-rack",
   'echo "toolrackd is running in a container on http://127.0.0.1:${TOOLRACK_PORT:-8080} (logs: mise run stack:logs)"',
 ]
+
+[tasks.shell]
+description = "Open a shell in a container with Claude Code, signed in to the stack with a token for the rack `dev`"
+depends = ["stack"]
+raw = true
+run = "podman compose --profile stack --profile shell run --rm shell"
 
 [tasks."stack:logs"]
 description = "Follow the containerized toolrackd's logs"
 run = "podman compose --profile stack logs -f toolrackd"
 
 [tasks.image]
-description = "Build the container image with Podman"
-run = "podman build --file Containerfile --tag localhost/toolrack:dev ."
+description = "Build the container images with Podman: toolrackd, and the development image the stack's relay and shell run"
+run = [
+  "podman build --file Containerfile --tag localhost/toolrack:dev .",
+  "podman build --file Containerfile --target dev --tag localhost/toolrack-dev:dev .",
+]
 
 [tasks."release:keygen"]
 description = "Create the release signing key: writes the public half to internal/update/release.pub and prints the private half once"

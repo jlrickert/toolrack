@@ -1,0 +1,266 @@
+// Package devseed fills a development server with something to try: an
+// access token for one person that a relay runs on, the connections that
+// relay offers, a rack that includes them, and an access token an agent is
+// given for that rack.
+//
+// It is development tooling. Account makes a token nobody asked for, which
+// only something holding the database can do, so nothing here is part of
+// toolrackd or of the release image.
+package devseed
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jlrickert/toolrack/internal/api"
+	"github.com/jlrickert/toolrack/internal/auth"
+)
+
+const (
+	// RelayTokenName is what the relay's access token is called on the
+	// person's account page, and TokenName the one the shell is given.
+	RelayTokenName = "dev relay"
+	TokenName      = "dev shell"
+)
+
+// Account makes an access token that may manage for the person named
+// username and writes it to path, for a relay to run on and for Rack to act
+// with. A token already there that still works for that person is kept, and
+// an older one of the same name is revoked, so there is one.
+func Account(ctx context.Context, svc *auth.Service, username, path string) error {
+	who, err := svc.UserByUsername(ctx, username)
+	if errors.Is(err, auth.ErrNotFound) {
+		return fmt.Errorf("there is no user %q here. Sign in once as that person, or name a user that exists", username)
+	}
+	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(path); err == nil { //nolint:gosec // the path is the operator's own setting
+		if t, owner, err := svc.AuthenticateToken(ctx, strings.TrimSpace(string(old))); err == nil && owner.ID == who.ID && t.Manage {
+			return nil
+		}
+	}
+	had, err := svc.Tokens(ctx, who.ID)
+	if err != nil {
+		return err
+	}
+	for _, t := range had {
+		if t.Name == RelayTokenName {
+			if err := svc.RevokeToken(ctx, who.ID, t.ID); err != nil {
+				return err
+			}
+		}
+	}
+	secret, _, err := svc.MakeToken(ctx, who.ID, auth.NewToken{Name: RelayTokenName, Manage: true})
+	if err != nil {
+		return err
+	}
+	return keep(path, secret)
+}
+
+// keep writes a secret where only its owner reads it.
+func keep(path, secret string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(secret+"\n"), 0o600)
+}
+
+// Plan is what Rack makes.
+type Plan struct {
+	// Relay names the relay whose servers become connections, and Rack the
+	// rack that includes them.
+	Relay, Rack string
+	// Connections are the relay's servers to add. Each connection is named
+	// as its server is.
+	Connections []Connection
+	// Wait is how long the relay is given to connect and offer them.
+	Wait time.Duration
+}
+
+// Connection is one of the relay's servers, and how the rack includes it.
+type Connection struct {
+	Server string
+	// Start is the starting mode: "direct" or "draft".
+	Start string
+	// Tools are the tools given a mode of their own, by name.
+	Tools map[string]Tool
+}
+
+// Tool is a tool's own setting in the rack. Rule goes with the mode
+// "custom".
+type Tool struct{ Mode, Rule string }
+
+// Default is a rack with every mode in it: a direct connection, a draft
+// one, and one with a custom tool and a tool that is off.
+func Default() Plan {
+	return Plan{
+		Relay: "dev", Rack: "dev", Wait: 2 * time.Minute,
+		Connections: []Connection{
+			{Server: "notes", Start: "direct"},
+			{Server: "tickets", Start: "draft"},
+			{Server: "deploy", Start: "draft", Tools: map[string]Tool{
+				"echo": {Mode: "custom", Rule: `args.text == "devel"`},
+				"hang": {Mode: "off"},
+			}},
+		},
+	}
+}
+
+// Rack makes the plan as the person c acts for, and writes an access
+// token for the rack to tokenPath. The token reads and calls and cannot
+// manage. What is already there is left as it is, so running it again
+// changes nothing a person has since set.
+func Rack(ctx context.Context, c *api.Client, p Plan, tokenPath string) error {
+	ns, err := offered(ctx, c, p)
+	if err != nil {
+		return err
+	}
+	for _, want := range p.Connections {
+		if err := connect(ctx, c, ns, p.Relay, want.Server); err != nil {
+			return err
+		}
+	}
+
+	racks, err := c.Racks(ctx, "")
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(racks.Racks, func(r api.Rack) bool { return r.Name == p.Rack }) {
+		if _, err := c.AddRack(ctx, "", p.Rack); err != nil {
+			return err
+		}
+	}
+	rack, err := c.Rack(ctx, "", p.Rack)
+	if err != nil {
+		return err
+	}
+	for _, want := range p.Connections {
+		// A connection the rack already includes is the person's to change.
+		if slices.ContainsFunc(rack.Connections, func(have api.Connection) bool { return have.Name == want.Server && have.Start != "" }) {
+			continue
+		}
+		if err := include(ctx, c, p.Rack, want); err != nil {
+			return err
+		}
+	}
+	return token(ctx, c, p.Rack, tokenPath)
+}
+
+// offered waits until the relay offers every server of the plan, and
+// returns the namespace as it then is.
+func offered(ctx context.Context, c *api.Client, p Plan) (api.Namespace, error) {
+	deadline := time.Now().Add(p.Wait)
+	for {
+		ns, err := c.Namespace(ctx, "")
+		if err != nil {
+			return ns, err
+		}
+		missing := ""
+		for _, want := range p.Connections {
+			if _, ok := offer(ns, p.Relay, want.Server); !ok {
+				missing = want.Server
+				break
+			}
+		}
+		if missing == "" {
+			return ns, nil
+		}
+		if time.Now().After(deadline) {
+			return ns, fmt.Errorf("the relay %q does not offer the server %q. Is it running and signed in as this person?", p.Relay, missing)
+		}
+		select {
+		case <-ctx.Done():
+			return ns, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+func offer(ns api.Namespace, relay, server string) (api.RelayOffer, bool) {
+	for _, r := range ns.Relays {
+		if r.Name != relay {
+			continue
+		}
+		for _, o := range r.Offers {
+			if o.Server == server {
+				return o, true
+			}
+		}
+	}
+	return api.RelayOffer{}, false
+}
+
+// connect adds a connection for one of the relay's servers, named as the
+// server is, unless it is there.
+func connect(ctx context.Context, c *api.Client, ns api.Namespace, relay, server string) error {
+	if o, _ := offer(ns, relay, server); o.Connection != "" {
+		return nil
+	}
+	if slices.ContainsFunc(ns.Connections, func(have api.Connection) bool { return have.Name == server }) {
+		return fmt.Errorf("a connection named %q is already there and is not the relay's. Remove or rename it", server)
+	}
+	added, err := c.AddConnection(ctx, "", api.NewConnection{Name: server, Relay: relay, Server: server})
+	if err != nil {
+		return err
+	}
+	if added.ListError != "" {
+		return fmt.Errorf("the connection %q was added, but its tools could not be listed: %s", server, added.ListError)
+	}
+	return nil
+}
+
+// include puts a connection in the rack with its starting mode, and gives
+// the tools the plan names their own.
+func include(ctx context.Context, c *api.Client, rack string, want Connection) error {
+	if err := c.IncludeConnection(ctx, "", rack, want.Server, want.Start); err != nil {
+		return err
+	}
+	if len(want.Tools) == 0 {
+		return nil
+	}
+	have, err := c.RackConnection(ctx, "", rack, want.Server, api.ToolFilter{Limit: 100})
+	if err != nil {
+		return err
+	}
+	changes := api.ToolChanges{Rack: rack}
+	for _, t := range have.Tools {
+		if set, ok := want.Tools[t.Name]; ok {
+			changes.Modes = append(changes.Modes, api.ToolDecision{Tool: t.ID, Hash: t.Hash, Mode: set.Mode, Rule: set.Rule})
+		}
+	}
+	if len(changes.Modes) != len(want.Tools) {
+		return fmt.Errorf("the connection %q does not offer every tool the plan sets", want.Server)
+	}
+	_, err = c.ChangeTools(ctx, "", want.Server, changes)
+	return err
+}
+
+// token writes an access token for the rack to path, unless the one there
+// still works for the person c acts for: a token left from seeding someone
+// else is replaced. An earlier one is left where it is, since a managing
+// token may make tokens and may not read or revoke its owner's.
+func token(ctx context.Context, c *api.Client, rack, path string) error {
+	who, err := c.Whoami(ctx)
+	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(path); err == nil { //nolint:gosec // the path is the operator's own setting
+		with := *c
+		with.Credential = strings.TrimSpace(string(old))
+		if have, err := with.Whoami(ctx); err == nil && have.Username == who.Username {
+			return nil
+		}
+	}
+	made, err := c.CreateToken(ctx, api.NewToken{Name: TokenName, Rack: rack})
+	if err != nil {
+		return err
+	}
+	return keep(path, made.Secret)
+}

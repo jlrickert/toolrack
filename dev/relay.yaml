@@ -1,0 +1,15 @@
+# The relay `mise run stack` runs: three copies of the test MCP server, each
+# started by the relay and spoken to on its standard input and output. Add a
+# server of your own here to try it through toolrack; `toolrack relay --help`
+# shows what an entry can say.
+name: dev
+servers:
+  notes:
+    command: mcptest
+    args: [-stdio]
+  tickets:
+    command: mcptest
+    args: [-stdio]
+  deploy:
+    command: mcptest
+    args: [-stdio]

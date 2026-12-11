@@ -3,6 +3,9 @@
 #   postgres                the development database (`mise run dev`, `mise run stack`)
 #   postgres-test           throwaway database for `mise run test:pg` (profile `test`)
 #   migrate, toolrackd      toolrackd itself in containers (profile `stack`, `mise run stack`)
+#   seed-account, relay,    something to try in that stack: a relay offering three test MCP
+#   seed-rack               servers, their connections, and the rack `dev` (profiles `stack`, `seed`)
+#   shell                   a shell with an agent harness, given that rack (`mise run shell`)
 #
 # The defaults here are throwaway development values for containers bound to
 # loopback. Never reuse them anywhere else. To change one, copy .env.example to
@@ -86,5 +89,78 @@ services:
       interval: 2s
       retries: 30
 
+  # Makes the access token the relay runs on, straight in the database, for
+  # the person TOOLRACK_DEV_USER names: by default the first administrator.
+  # Development only: nothing else makes a token its owner did not ask for.
+  seed-account:
+    profiles: [stack]
+    image: localhost/toolrack-dev:dev
+    pull_policy: never
+    command: ["devseed", "account"]
+    restart: "no"
+    env_file: *env_file
+    environment:
+      <<: *environment
+      TOOLRACK_DEV_USER: ${TOOLRACK_DEV_USER:-}
+    volumes: [relay-token:/run/devseed/relay]
+    depends_on:
+      toolrackd:
+        condition: service_healthy
+
+  # A relay that offers the test MCP servers of dev/relay.yaml.
+  relay:
+    profiles: [stack]
+    image: localhost/toolrack-dev:dev
+    pull_policy: never
+    command: ["dev-relay"]
+    # It redials by itself when toolrackd restarts. Disconnecting it on the
+    # Connections page ends it, and so does revoking its token, after a few
+    # tries: `mise run stack` brings it back.
+    restart: on-failure:3
+    environment: &client
+      TOOLRACK_SERVER: http://toolrackd:8080
+    volumes: [relay-token:/run/devseed/relay]
+    depends_on:
+      seed-account:
+        condition: service_completed_successfully
+
+  # Adds the relay's servers as connections, makes the rack `dev` with every
+  # mode in it, and writes the shell an access token for that rack. What is
+  # already there is left alone.
+  # `mise run stack` runs it once the rest is up, so what it says is shown.
+  seed-rack:
+    profiles: [seed]
+    image: localhost/toolrack-dev:dev
+    pull_policy: never
+    command: ["devseed", "rack"]
+    restart: "no"
+    environment: *client
+    volumes:
+      - relay-token:/run/devseed/relay
+      - shell-token:/run/devseed/shell
+    depends_on:
+      relay:
+        condition: service_started
+
+  # `mise run shell`. It holds the rack's token and nothing that manages:
+  # the relay's token, which manages, is not mounted here.
+  shell:
+    profiles: [shell]
+    image: localhost/toolrack-dev:dev
+    pull_policy: never
+    # Signs in with the rack's token, then runs what it is given, or a shell.
+    entrypoint: ["dev-shell"]
+    command: []
+    stdin_open: true
+    tty: true
+    environment: *client
+    volumes:
+      - shell-token:/run/devseed/shell:ro
+      # The harness's own sign-in and settings, kept between shells.
+      - harness-home:/var/lib/harness
+
 volumes:
   pgdata: {}
+  relay-token: {}
+  shell-token: {}
+  harness-home: {}
