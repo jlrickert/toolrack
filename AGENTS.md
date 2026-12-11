@@ -86,7 +86,8 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | `internal/server`       | HTTP handler (chi). Surfaces mount here.                                                      |
 | `internal/ui`           | Web interface: home, sign-in, account, a namespace's pages (`pages.go` lists them), and admin pages, one file per group; `view.go` holds what they share; embedded templates and static files. |
 | `internal/testutil`     | `NewDB(t)` and `NewPool(t)`: a fresh database per test, copied from one migrated once per run; `TraceOf(pool)` says which statements a test sent. `internal/auth/authtest` adds users, and `internal/auth/oidctest` is a sign-in provider for tests. |
-| `compose.yml`           | Development and test PostgreSQL containers, and toolrackd in containers (profile `stack`).    |
+| `compose.yml`           | Development and test PostgreSQL containers; toolrackd, a relay with test servers and the seeding in containers (profile `stack`); the shell (profile `shell`). |
+| `dev`, `internal/devseed`, `scripts/devseed` | What the stack's relay and shell run, and the program that seeds them. Development only. |
 | `.env.example`          | Template for the optional, git-ignored `.env` that compose and mise read.                     |
 | `docs`                  | User-facing documentation only.                                                               |
 | `scripts/leak-check.sh` | The leak check behind `mise run lint:leak`.                                                   |
@@ -123,3 +124,4 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 - New code goes under `internal/` unless a downstream build has to import it.
 - `mise run dev` runs toolrackd on the host; `mise run stack` runs it from the container image. A new setting needs no compose change: the stack passes every `TOOLRACK_*` variable in `.env` to toolrackd.
 - Container files are named `Containerfile`, build with Podman, and use fully qualified base image names.
+- `devseed` makes an access token for a person who did not ask for one, by writing to the database. It is the only thing that does, and it stays in the `dev` stage of the `Containerfile`: never in toolrackd, the `toolrack` command, or the release image. The shell's container is given only a rack's token that cannot manage, and never the relay's token, which can.
