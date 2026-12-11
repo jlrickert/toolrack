@@ -1,7 +1,11 @@
 {{define "content"}}
 <main class="solo" id="main" tabindex="-1">
   <h1>Sign in the CLI</h1>
-  {{- template "flashes" .}}
+  {{- /* What was decided is this page's whole content, so it is said on
+       the page and stays there: a toast would fade and leave it empty. */}}
+  {{- if .Error}}
+  <p class="flash err" role="alert">{{.Error}}</p>
+  {{- end}}
   {{- if .Data.Pending}}
   <p>A <code>toolrack</code> command{{if .Data.Pending.ClientName}} on <strong>{{.Data.Pending.ClientName}}</strong>{{end}} is asking to sign in as <strong>{{.User.Username}}</strong>.</p>
   <p class="secret">{{.Data.Pending.UserCode}}</p>
@@ -13,7 +17,14 @@
     <button type="submit" name="decision" value="approve" class="button">Approve</button>
     <button type="submit" name="decision" value="deny" class="button quiet">Deny</button>
   </form>
-  {{- else if not .Notice}}
+  {{- else if or .Notice .Warning}}
+  {{- if .Notice}}
+  <p class="flash ok" role="status">{{.Notice}}</p>
+  {{- else}}
+  <p class="flash warn" role="status">{{.Warning}}</p>
+  {{- end}}
+  <p>Go back to your terminal. To sign in another command, <a href="{{.Data.EnterURL}}">enter its code</a>.</p>
+  {{- else}}
   <p>Enter the code <code>toolrack login</code> shows in your terminal.</p>
   <form method="post" action="{{.Data.CheckURL}}" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

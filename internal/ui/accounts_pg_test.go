@@ -488,7 +488,12 @@ func TestApprovingACLISignIn(t *testing.T) {
 	resp, _ = b.post("/device", "csrf", b.csrf("/account"), "user_code", start.UserCode, "decision", "approve")
 	require.Equal(t, "/device?notice=cli-approved", resp.header.Get("Location"))
 	_, body = b.get("/device?notice=cli-approved")
-	require.Contains(t, body, "The CLI is signed in.")
+	// Said on the page, where it stays: a toast would fade and leave the
+	// page with nothing on it.
+	require.Contains(t, body, `<p class="flash ok" role="status">The CLI is signed in.`)
+	require.NotContains(t, body, `class="toast`)
+	require.Contains(t, body, `<a href="/device">enter its code</a>`)
+	require.NotContains(t, body, `name="user_code"`)
 
 	env.Clock.Advance(auth.DefaultDeviceInterval)
 	_, tok, err := env.Auth.PollDevice(t.Context(), start.DeviceCode)
