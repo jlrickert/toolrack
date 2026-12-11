@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
@@ -55,6 +56,23 @@ const (
 	// addresses or CIDR ranges, separated by commas.
 	EnvUpstreamAllow = "TOOLRACK_UPSTREAM_ALLOW"
 )
+
+// EnvConnectorPrefix begins the settings that name a connector service, the
+// program behind a hosted connection. A connector called my-service has
+// TOOLRACK_CONNECTOR_MY_SERVICE_URL, the service's address, and
+// TOOLRACK_CONNECTOR_MY_SERVICE_SECRET, which toolrackd presents to it. The
+// secret also has a _FILE form.
+const EnvConnectorPrefix = "TOOLRACK_CONNECTOR_"
+
+// Connector names one connector service.
+type Connector struct {
+	// Name is the connector's name, from the variables' own: lower case,
+	// with a hyphen for each underscore.
+	Name string
+	// URL is the service's address, as it was written.
+	URL    string
+	Secret Secret
+}
 
 // Names of the settings for sign-in through an OpenID Connect provider. It
 // is on when the issuer and the client id are both set.
@@ -119,6 +137,8 @@ type Config struct {
 	// UpstreamAllow lists the private addresses a connection may reach.
 	// Every other private, loopback, or link-local address is refused.
 	UpstreamAllow []netip.Prefix
+	// Connectors are the connector services, by name.
+	Connectors []Connector
 }
 
 // Load reads the configuration from rt's environment. Secret variables are
@@ -155,7 +175,12 @@ func Load(rt *toolkit.Runtime) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	connectors, err := loadConnectors(rt)
+	if err != nil {
+		return nil, err
+	}
 	return &Config{
+		Connectors:         connectors,
 		OIDC:               oidc,
 		Listen:             toolkit.GetDefault(rt.Env(), "TOOLRACK_LISTEN", DefaultListen),
 		DatabaseURL:        database.URL,
@@ -219,6 +244,64 @@ func LoadDatabase(rt *toolkit.Runtime) (Database, error) {
 		migrateURL = dbURL
 	}
 	return Database{URL: dbURL, MigrateURL: migrateURL}, nil
+}
+
+// loadConnectors reads the connector services. Each is named by the
+// variable that gives its address. A secret with no address, or an address
+// with no secret, is an error: half a connector would look like one.
+func loadConnectors(rt *toolkit.Runtime) ([]Connector, error) {
+	const urlEnd, secretEnd = "_URL", "_SECRET"
+	// The middle of each variable's name, and which of the two it had.
+	type parts struct{ url, secret bool }
+	found := map[string]*parts{}
+	note := func(middle string) *parts {
+		if found[middle] == nil {
+			found[middle] = &parts{}
+		}
+		return found[middle]
+	}
+	for _, pair := range rt.Environ() {
+		name, value, _ := strings.Cut(pair, "=")
+		rest, ok := strings.CutPrefix(name, EnvConnectorPrefix)
+		if !ok || strings.TrimSpace(value) == "" {
+			continue
+		}
+		if middle, ok := strings.CutSuffix(rest, urlEnd); ok {
+			note(middle).url = true
+		} else if middle, ok := strings.CutSuffix(strings.TrimSuffix(rest, "_FILE"), secretEnd); ok {
+			note(middle).secret = true
+		} else {
+			return nil, fmt.Errorf("config: %s is not a setting: a connector has %sNAME%s and %sNAME%s", name, EnvConnectorPrefix, urlEnd, EnvConnectorPrefix, secretEnd)
+		}
+	}
+	middles := make([]string, 0, len(found))
+	for middle := range found {
+		middles = append(middles, middle)
+	}
+	slices.Sort(middles)
+	out := make([]Connector, 0, len(middles))
+	for _, middle := range middles {
+		urlKey, secretKey := EnvConnectorPrefix+middle+urlEnd, EnvConnectorPrefix+middle+secretEnd
+		// Read first, so the secret leaves the environment whatever follows.
+		secret, err := loadSecret(rt, secretKey)
+		if err != nil {
+			return nil, err
+		}
+		switch p := found[middle]; {
+		case middle == "":
+			return nil, fmt.Errorf("config: %s names no connector", urlKey)
+		case !p.url:
+			return nil, fmt.Errorf("config: %s is set without %s", secretKey, urlKey)
+		case !p.secret || secret.Empty():
+			return nil, fmt.Errorf("config: %s is set without %s (or its _FILE form): toolrackd presents it to the service", urlKey, secretKey)
+		}
+		out = append(out, Connector{
+			Name:   strings.ToLower(strings.ReplaceAll(middle, "_", "-")),
+			URL:    strings.TrimSpace(rt.Get(urlKey)),
+			Secret: secret,
+		})
+	}
+	return out, nil
 }
 
 // parseAddresses reads the setting called name: a comma-separated list of addresses and CIDR ranges.

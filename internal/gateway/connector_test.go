@@ -38,8 +38,9 @@ func (f *fakeSession) ListTools(ctx context.Context) ([]*mcp.Tool, error) {
 		case <-ctx.Done():
 		}
 	}
-	// An error, so that nothing goes on to the database.
-	return nil, errors.New("fake: no tools")
+	// An error, so that nothing goes on to the database, and one that marks
+	// nothing: these tests have no database.
+	return nil, ErrRelayOffline
 }
 
 func (f *fakeSession) CallTool(context.Context, string, json.RawMessage) (*mcp.CallToolResult, error) {

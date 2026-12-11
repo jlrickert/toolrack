@@ -50,6 +50,13 @@ func (s *Service) Call(ctx context.Context, nsID, rackID int64, by Caller, fullN
 	if err != nil {
 		return nil, err
 	}
+	// A connector's tool the caller is not allowed is no tool at all, as
+	// in the list.
+	if allowed, err := s.permitted(ctx, by.UserID, []Tool{t}); err != nil {
+		return nil, err
+	} else if len(allowed) == 0 {
+		return nil, ErrNoSuchTool
+	}
 
 	start := s.clock.Now()
 	result, callErr := s.forward(ctx, t, args)

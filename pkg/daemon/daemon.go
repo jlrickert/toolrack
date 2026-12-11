@@ -231,9 +231,19 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 			if !box.HasKey() {
 				log.Warn("connections cannot store credentials: set " + config.EnvSecretKey + " (or its _FILE form) to " + keyAdvice)
 			}
+			connectors := make([]gateway.ConnectorConfig, 0, len(cfg.Connectors))
+			for _, c := range cfg.Connectors {
+				one := gateway.ConnectorConfig{Name: c.Name, URL: c.URL, Secret: c.Secret.Reveal()}
+				if err := gateway.CheckConnector(one); err != nil {
+					return fmt.Errorf("%s%s: %w", config.EnvConnectorPrefix, strings.ToUpper(strings.ReplaceAll(c.Name, "-", "_")), err)
+				}
+				connectors = append(connectors, one)
+				log.Info("a connector service is configured", "connector", c.Name)
+			}
 			tools := gateway.New(pool, gateway.Options{
 				Box: box, Guard: netguard.Guard{Allow: cfg.UpstreamAllow},
 				Logger: log, Clock: rt.Clock(), Version: version,
+				Connectors: connectors,
 			})
 			// Deferred after the pool, so it runs before the pool closes.
 			defer tools.Close()

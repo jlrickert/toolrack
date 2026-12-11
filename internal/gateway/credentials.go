@@ -129,6 +129,9 @@ func (s *Service) SetCredential(ctx context.Context, nsID, connectionID int64, c
 	if c.Kind == KindRelay {
 		return UserError("A relay connection has no credential: what its server needs is set on the machine the relay runs on.")
 	}
+	if c.Kind == KindHosted {
+		return UserError("This connection has no credential here: it is set up on its own page.")
+	}
 	if cred, err = s.checkCredential(cred, c.Address); err != nil {
 		return err
 	}

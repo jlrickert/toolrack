@@ -68,6 +68,21 @@ type (
 	RelayLink = gateway.RelayLink
 	// Relay is the handle a connected relay is driven through.
 	Relay = gateway.Relay
+	// ConnectorOffer is a connector service a person may add a connection
+	// to, as the service describes itself.
+	ConnectorOffer = gateway.ConnectorOffer
+	// ConnectorInfo is what a connector service says it is, and Feature a
+	// part of one that is allowed apart from the rest.
+	ConnectorInfo = gateway.ConnectorInfo
+	Feature       = gateway.Feature
+	// Access is what a person may do with a connector.
+	Access = gateway.Access
+	// Setup is where a hosted connection's account stands, with its parts.
+	Setup       = gateway.Setup
+	SetupItem   = gateway.SetupItem
+	SetupForm   = gateway.SetupForm
+	SetupField  = gateway.SetupField
+	SetupAction = gateway.SetupAction
 	// Rack is a named set of a namespace's tools, each with a mode.
 	Rack = gateway.Rack
 	// Counts are the service's totals.
@@ -82,7 +97,19 @@ const (
 	MethodProvider = auth.MethodOIDC
 	MinPasswordLen = auth.MinPasswordLen
 
-	KindRelay = gateway.KindRelay
+	KindRelay  = gateway.KindRelay
+	KindHosted = gateway.KindHosted
+
+	SetupNeeded      = gateway.SetupNeeded
+	SetupWaiting     = gateway.SetupWaiting
+	SetupReady       = gateway.SetupReady
+	SetupFailed      = gateway.SetupFailed
+	SetupOff         = gateway.SetupOff
+	SetupUnreachable = gateway.SetupUnreachable
+
+	ShowText  = gateway.ShowText
+	ShowCode  = gateway.ShowCode
+	ShowImage = gateway.ShowImage
 
 	AuthNone   = gateway.AuthNone
 	AuthBearer = gateway.AuthBearer

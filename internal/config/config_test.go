@@ -211,3 +211,38 @@ func TestKeys(t *testing.T) {
 	require.ErrorContains(t, err, config.EnvSecretKey)
 	require.NotContains(t, err.Error(), "the-one-before")
 }
+
+func TestConnectors(t *testing.T) {
+	rt := newRuntime(t)
+	cfg, err := config.Load(rt)
+	require.NoError(t, err)
+	require.Empty(t, cfg.Connectors)
+
+	const secret = "a secret made for this test"
+	require.NoError(t, rt.Set("TOOLRACK_CONNECTOR_MY_SERVICE_URL", " http://connector.example.internal:8700 "))
+	require.NoError(t, rt.Set("TOOLRACK_CONNECTOR_MY_SERVICE_SECRET", secret))
+	require.NoError(t, rt.Set("TOOLRACK_CONNECTOR_ALPHA_URL", "https://alpha.example.internal"))
+	require.NoError(t, rt.WriteFile("alpha-secret", []byte(secret+"\n"), 0o600))
+	require.NoError(t, rt.Set("TOOLRACK_CONNECTOR_ALPHA_SECRET_FILE", "alpha-secret"))
+	cfg, err = config.Load(rt)
+	require.NoError(t, err)
+	require.Len(t, cfg.Connectors, 2)
+	require.Equal(t, "alpha", cfg.Connectors[0].Name)
+	require.Equal(t, secret, cfg.Connectors[0].Secret.Reveal())
+	require.Equal(t, "my-service", cfg.Connectors[1].Name)
+	require.Equal(t, "http://connector.example.internal:8700", cfg.Connectors[1].URL)
+	require.Empty(t, rt.Get("TOOLRACK_CONNECTOR_MY_SERVICE_SECRET"), "a secret leaves the environment once read")
+
+	// Half a connector is a mistake, and so is a setting with another name.
+	for name, value := range map[string]string{
+		"TOOLRACK_CONNECTOR_BETA_URL":    "https://beta.example.internal",
+		"TOOLRACK_CONNECTOR_BETA_SECRET": secret,
+		"TOOLRACK_CONNECTOR_BETA_TOKEN":  secret,
+	} {
+		rt := newRuntime(t)
+		require.NoError(t, rt.Set(name, value))
+		_, err := config.Load(rt)
+		require.ErrorContains(t, err, "TOOLRACK_CONNECTOR_BETA", name)
+		require.NotContains(t, err.Error(), secret)
+	}
+}

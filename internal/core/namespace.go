@@ -33,6 +33,9 @@ type NamespaceView struct {
 	// Relays are the actor's own connected relays and what they offer. A
 	// relay is a person's, whichever namespace is being looked at.
 	Relays []RelayInfo
+	// Connectors are the connector services the actor may add a hosted
+	// connection to, each with the connection that already uses it.
+	Connectors []ConnectorOffer
 	// CanStoreCredentials is false when the server has no key to seal a
 	// credential with.
 	CanStoreCredentials bool
@@ -54,6 +57,9 @@ func (s *Service) Namespace(ctx context.Context, a Actor, namespace string) (Nam
 		v.Connections = append(v.Connections, s.stateOf(c))
 	}
 	if v.Relays, err = s.gateway.Relays(ctx, a.Person.ID); err != nil {
+		return NamespaceView{}, err
+	}
+	if v.Connectors, err = s.gateway.ConnectorOffers(ctx, a.Person.ID); err != nil {
 		return NamespaceView{}, err
 	}
 	return v, nil
@@ -114,6 +120,11 @@ type ConnectionView struct {
 	// first.
 	Rack  Rack
 	Racks []Rack
+	// Setup is where a hosted connection's account stands, and nil for any
+	// other connection. Allowed says which of its tools' features the
+	// actor may use.
+	Setup   *Setup
+	Allowed Access
 }
 
 // ChangedShown is how many changed tools a ConnectionView carries.
@@ -156,6 +167,16 @@ func (s *Service) Connection(ctx context.Context, a Actor, namespace string, ref
 	if v.Changed, _, err = s.gateway.Tools(ctx, ns.ID, c.ID, v.Rack.ID, ToolFilter{State: StateChanged, Limit: ChangedShown}); err != nil {
 		return ConnectionView{}, found(err)
 	}
+	if c.Kind == KindHosted {
+		setup, err := s.gateway.ConnectionSetup(ctx, ns.ID, c.ID, a.Person.ID)
+		if err != nil {
+			return ConnectionView{}, found(err)
+		}
+		v.Setup = &setup
+		if v.Allowed, err = s.gateway.AccessTo(ctx, a.Person.ID, c.Connector); err != nil {
+			return ConnectionView{}, err
+		}
+	}
 	return v, nil
 }
 
@@ -195,6 +216,61 @@ func (s *Service) AddRelayConnection(ctx context.Context, a Actor, namespace, na
 	}
 	s.log.Info("connection added", "by", a.Person.Username, "namespace", ns.Name, "connection", c.ID, "relay", relay)
 	return s.listed(ctx, ns, c), nil
+}
+
+// AddHostedConnection adds a connection to a connector service the
+// operator runs, for an actor allowed that connector. What a connector
+// reaches is a person's own account somewhere, so the namespace it is added
+// to is their own. Its account is set up afterwards (SetUpConnection), and
+// its tools are listed once that is done.
+func (s *Service) AddHostedConnection(ctx context.Context, a Actor, namespace, name, connector string) (Added, error) {
+	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return Added{}, err
+	}
+	c, err := s.gateway.AddHostedConnection(ctx, a.Person.ID, name, connector)
+	if err != nil {
+		return Added{}, found(err)
+	}
+	s.log.Info("connection added", "by", a.Person.Username, "namespace", ns.Name, "connection", c.ID, "connector", connector)
+	return Added{Connection: c}, nil
+}
+
+// ConnectionSetup returns where a hosted connection's account stands: what
+// its person is shown and can do next, in the connector service's words.
+// A connection that is not a hosted one is ErrNotFound.
+func (s *Service) ConnectionSetup(ctx context.Context, a Actor, namespace string, ref ConnectionRef) (Setup, error) {
+	ns, err := s.tools(a, Read, namespace)
+	if err != nil {
+		return Setup{}, err
+	}
+	id, err := s.find(ctx, ns, ref)
+	if err != nil {
+		return Setup{}, err
+	}
+	out, err := s.gateway.ConnectionSetup(ctx, ns.ID, id, a.Person.ID)
+	return out, found(err)
+}
+
+// SetUpConnection takes one step of a hosted connection's setup, such as
+// starting a sign-in or ending one, and returns where the account stands
+// afterwards. The step is one the connector service offered.
+func (s *Service) SetUpConnection(ctx context.Context, a Actor, namespace string, ref ConnectionRef, action string, fields map[string]string) (Setup, error) {
+	ns, err := s.tools(a, Manage, namespace)
+	if err != nil {
+		return Setup{}, err
+	}
+	id, err := s.find(ctx, ns, ref)
+	if err != nil {
+		return Setup{}, err
+	}
+	out, err := s.gateway.SetUpConnection(ctx, ns.ID, id, a.Person.ID, action, fields)
+	if err != nil {
+		return Setup{}, found(err)
+	}
+	// The action is logged; what was typed into the form is not.
+	s.log.Info("connection set up", "by", a.Person.Username, "namespace", ns.Name, "connection", id, "action", action, "state", out.State)
+	return out, nil
 }
 
 func (s *Service) listed(ctx context.Context, ns Namespace, c Connection) Added {
@@ -319,7 +395,7 @@ func (s *Service) OfferedTools(ctx context.Context, a Actor) ([]Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.gateway.OfferedTools(ctx, r.Namespace.ID, r.id)
+	return s.gateway.OfferedTools(ctx, r.Namespace.ID, r.id, a.Person.ID)
 }
 
 // CallTool runs the tool that the rack the actor is served knows as

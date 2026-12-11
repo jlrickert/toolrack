@@ -129,7 +129,7 @@ func TestToolsStartHiddenAndCallsAreTheOwners(t *testing.T) {
 	require.False(t, c.ListFailed)
 
 	// Nothing is offered until its owner says so.
-	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0)
+	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0, pat.ID)
 	require.NoError(t, err)
 	require.Empty(t, offered)
 	_, err = svc.Call(ctx, pat.NamespaceID, 0, gateway.Caller{UserID: pat.ID}, "test__echo", json.RawMessage(`{"text":"hi"}`))
@@ -137,7 +137,7 @@ func TestToolsStartHiddenAndCallsAreTheOwners(t *testing.T) {
 	require.Empty(t, upstream.Calls())
 
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo", "fail", "hang")
-	offered, err = svc.OfferedTools(ctx, pat.NamespaceID, 0)
+	offered, err = svc.OfferedTools(ctx, pat.NamespaceID, 0, pat.ID)
 	require.NoError(t, err)
 	require.Len(t, offered, 3)
 	require.Equal(t, "test__echo", offered[0].FullName)
@@ -148,7 +148,7 @@ func TestToolsStartHiddenAndCallsAreTheOwners(t *testing.T) {
 	require.JSONEq(t, `{"text":"hi"}`, text(t, res))
 
 	// Another user, administrator or not, has no such tool.
-	offered, err = svc.OfferedTools(ctx, sam.NamespaceID, 0)
+	offered, err = svc.OfferedTools(ctx, sam.NamespaceID, 0, sam.ID)
 	require.NoError(t, err)
 	require.Empty(t, offered)
 	_, err = svc.Call(ctx, sam.NamespaceID, 0, gateway.Caller{UserID: sam.ID}, "test__echo", nil)
@@ -241,7 +241,7 @@ func TestAChangedToolIsHeldUntilAccepted(t *testing.T) {
 	require.Equal(t, "Returns what it is given.", held.AcceptedDescription)
 	require.Equal(t, gateway.ModeDirect, held.Mode)
 	require.False(t, held.Offered())
-	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0)
+	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0, pat.ID)
 	require.NoError(t, err)
 	require.Len(t, offered, 1)
 	_, err = svc.Call(ctx, pat.NamespaceID, 0, gateway.Caller{UserID: pat.ID}, "test__echo", nil)
@@ -467,7 +467,7 @@ func TestDirectCountsWhatAgentsAreOffered(t *testing.T) {
 	// "notes__" and 121 letters is the longest name an agent may be given.
 	require.ElementsMatch(t, []string{"notes__search.v2-beta", "notes__" + strings.Repeat("a", 121)}, want)
 
-	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0)
+	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0, pat.ID)
 	require.NoError(t, err)
 	var got []string
 	for _, tool := range offered {
