@@ -170,17 +170,33 @@ type NewToken struct {
 	// Manage lets the token change what a namespace holds. Without it the
 	// token reads and calls.
 	Manage bool
+	// Rack names the rack of the maker's own namespace an agent holding
+	// the token is served. Empty is the default.
+	Rack string
 }
 
 // CreateToken makes an access token for the actor and returns its secret,
 // which is shown this once. Making a credential is a widening: a person
 // does it, or a token they let manage, and nothing that came through a
-// rack.
+// rack. The token is for one rack, and is served no other.
 func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string, Token, error) {
-	if err := s.allow(a, Widen); err != nil {
+	ns, err := s.authorize(a, Widen, Own)
+	if err != nil {
 		return "", Token{}, err
 	}
-	return s.accounts.MakeToken(ctx, a.Person.ID, auth.NewToken{Name: n.Name, Lifetime: n.Lifetime, Manage: n.Manage})
+	// Zero is the maker's default rack, which the engine finds itself.
+	var rack int64
+	if n.Rack != "" && n.Rack != DefaultRack {
+		if s.gateway == nil {
+			return "", Token{}, ErrNoGateway
+		}
+		r, err := s.gateway.Rack(ctx, ns.ID, n.Rack)
+		if err != nil {
+			return "", Token{}, found(err)
+		}
+		rack = r.ID
+	}
+	return s.accounts.MakeToken(ctx, a.Person.ID, auth.NewToken{Name: n.Name, Lifetime: n.Lifetime, Manage: n.Manage, RackID: rack})
 }
 
 // RevokeToken ends one of the actor's access tokens. One that is not theirs

@@ -116,9 +116,13 @@ func (w *world) program(t *testing.T, name, credential string) asker {
 	return asker{name: name, actor: a, credential: credential}
 }
 
-// throughRack is an asker as the agent endpoint sees it.
-func throughRack(a asker) asker {
-	return asker{name: a.name + ", through the agent endpoint", actor: a.actor.ThroughRack(), rack: true}
+// throughRack is an asker as the agent endpoint sees it: served the rack
+// it gets when nothing names another.
+func (w *world) throughRack(t *testing.T, a asker) asker {
+	t.Helper()
+	served, err := w.core.Serve(t.Context(), a.actor, "")
+	require.NoError(t, err)
+	return asker{name: a.name + ", through the agent endpoint", actor: served, rack: true}
 }
 
 // answer is what a request came back with.

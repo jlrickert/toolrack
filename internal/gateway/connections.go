@@ -39,8 +39,9 @@ type Connection struct {
 	ListedAt   *time.Time
 	ListFailed bool
 	// Tools counts the tools the server offers; Direct, those of them an
-	// agent sees (Tool.Offered); Changed, those held until their owner
-	// accepts a new definition.
+	// agent served the rack the connection was read for sees
+	// (Tool.Offered); Changed, those held until their owner accepts a new
+	// definition.
 	Tools, Direct, Changed int
 }
 
@@ -58,8 +59,10 @@ type NewConnection struct {
 // is the caller's to have settled.
 const canUse = `c.namespace_id = $1`
 
-// selectConnections reads connections, aliased c, with their tools counted.
-const selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c.name, c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header,
+// selectConnections reads connections, aliased c, with their tools counted:
+// those offered are counted for the rack whose id is parameter $2, or for
+// the default rack when that is zero.
+var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c.name, c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header,
 		c.credential IS NOT NULL, c.listed_at, c.list_failed, n.tools, n.direct, n.changed
 	FROM toolrack.connections c
 	JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
@@ -67,7 +70,7 @@ const selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0),
 			count(*) FILTER (WHERE ` + sqlPresent + `) AS tools,
 			count(*) FILTER (WHERE ` + sqlOffered + `) AS direct,
 			count(*) FILTER (WHERE ` + sqlChanged + `) AS changed
-		FROM toolrack.tools t WHERE t.connection_id = c.id) n`
+		FROM toolrack.tools t` + inRack(rackSQL(2)) + `WHERE t.connection_id = c.id) n`
 
 func scanConnection(row pgx.CollectableRow) (Connection, error) {
 	var c Connection
@@ -76,22 +79,21 @@ func scanConnection(row pgx.CollectableRow) (Connection, error) {
 	return c, err
 }
 
-// Connections lists a namespace's connections by name.
+// Connections lists a namespace's connections by name. Their offered tools
+// are counted for the default rack.
 func (s *Service) Connections(ctx context.Context, nsID int64) ([]Connection, error) {
-	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` ORDER BY c.name`, nsID)
-	if err != nil {
-		return nil, fmt.Errorf("gateway: list connections: %w", err)
-	}
-	out, err := pgx.CollectRows(rows, scanConnection)
-	if err != nil {
-		return nil, fmt.Errorf("gateway: list connections: %w", err)
-	}
-	return out, nil
+	return s.ConnectionsInRack(ctx, nsID, 0)
 }
 
-// Connection returns one of a namespace's connections, or ErrNotFound.
+// Connection returns one of a namespace's connections, or ErrNotFound. Its
+// offered tools are counted for the default rack.
 func (s *Service) Connection(ctx context.Context, nsID, connectionID int64) (Connection, error) {
-	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` AND c.id = $2`, nsID, connectionID)
+	return s.ConnectionInRack(ctx, nsID, 0, connectionID)
+}
+
+// ConnectionInRack is Connection with the offered tools counted for a rack.
+func (s *Service) ConnectionInRack(ctx context.Context, nsID, rackID, connectionID int64) (Connection, error) {
+	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` AND c.id = $3`, nsID, rackID, connectionID)
 	if err != nil {
 		return Connection{}, fmt.Errorf("gateway: read connection %d: %w", connectionID, err)
 	}
@@ -106,9 +108,15 @@ func (s *Service) Connection(ctx context.Context, nsID, connectionID int64) (Con
 }
 
 // ConnectionByName returns the connection a namespace knows by name, or
-// ErrNotFound.
+// ErrNotFound. Its offered tools are counted for the default rack.
 func (s *Service) ConnectionByName(ctx context.Context, nsID int64, name string) (Connection, error) {
-	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` AND c.name = $2`, nsID, name)
+	return s.ConnectionByNameInRack(ctx, nsID, 0, name)
+}
+
+// ConnectionByNameInRack is ConnectionByName with the offered tools counted
+// for a rack.
+func (s *Service) ConnectionByNameInRack(ctx context.Context, nsID, rackID int64, name string) (Connection, error) {
+	rows, err := s.pool.Query(ctx, selectConnections+` WHERE `+canUse+` AND c.name = $3`, nsID, rackID, name)
 	if err != nil {
 		return Connection{}, fmt.Errorf("gateway: read the connection %q: %w", name, err)
 	}

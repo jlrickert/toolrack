@@ -69,9 +69,11 @@ func newBusy(t *testing.T, calls int) *busy {
 	var err error
 	b.token, _, err = b.core.CreateToken(ctx, b.person.actor, core.NewToken{Name: "agent"})
 	require.NoError(t, err)
-	b.agent = throughRack(b.program(t, "an agent", b.token))
+	_, err = b.core.AddRack(ctx, b.person.actor, core.Own, "spare")
+	require.NoError(t, err)
+	b.agent = b.throughRack(t, b.program(t, "an agent", b.token))
 	for range calls {
-		_, err = b.core.CallTool(ctx, b.agent.actor, core.Own, "test__echo", json.RawMessage(`{"text":"hi"}`))
+		_, err = b.core.CallTool(ctx, b.agent.actor, "test__echo", json.RawMessage(`{"text":"hi"}`))
 		require.NoError(t, err)
 	}
 	return b
@@ -86,6 +88,7 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 	browser := b.browser(t, "a person's browser", "pat")
 	echo := gatewaytest.Tool(t, b.gw, b.connection, "echo")
 	mode := core.ModeDirect
+	token := b.program(t, "an agent's token", b.token)
 
 	costs := []struct {
 		name string
@@ -97,25 +100,32 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 		{"who a CLI sign-in is", 1, func() error { _, err := b.core.Authenticate(ctx, b.secret); return err }},
 		{"who a browser is", 1, func() error { _, err := b.core.Browser(ctx, browser.cookie.Value); return err }},
 
-		// What an agent does all day.
+		// What an agent does all day. Its token's rack came with the token,
+		// so being served it reads nothing; a rack that is named is looked
+		// up once.
+		{"serve a token its rack", 0, func() error { _, err := b.core.Serve(ctx, token.actor, ""); return err }},
+		{"serve a person a rack they name", 1, func() error { _, err := b.core.Serve(ctx, b.person.actor, "spare"); return err }},
 		{"list the tools an agent is offered", 1, func() error {
-			_, err := b.core.OfferedTools(ctx, b.agent.actor, core.Own)
+			_, err := b.core.OfferedTools(ctx, b.agent.actor)
 			return err
 		}},
 		// Find the tool, and record the call.
 		{"call a tool", 2, func() error {
-			_, err := b.core.CallTool(ctx, b.agent.actor, core.Own, "test__echo", json.RawMessage(`{"text":"hi"}`))
+			_, err := b.core.CallTool(ctx, b.agent.actor, "test__echo", json.RawMessage(`{"text":"hi"}`))
 			return err
 		}},
 
 		// What a page or a program shows.
 		{"see a namespace", 1, func() error { _, err := b.core.Namespace(ctx, b.person.actor, core.Own); return err }},
-		// The connection; its tools and how many; those that changed and
-		// how many.
-		{"see a connection", 5, func() error {
-			_, err := b.core.Connection(ctx, b.person.actor, core.Own, core.ByName("test"), core.ToolFilter{})
+		// The racks; the connection; its tools and how many; those that
+		// changed and how many.
+		{"see a connection", 6, func() error {
+			_, err := b.core.Connection(ctx, b.person.actor, core.Own, core.ByName("test"), "", core.ToolFilter{})
 			return err
 		}},
+		{"list the racks", 1, func() error { _, err := b.core.Racks(ctx, b.person.actor, core.Own); return err }},
+		// The rack, and the connections with what each offers in it.
+		{"see a rack", 2, func() error { _, err := b.core.Rack(ctx, b.person.actor, core.Own, "spare"); return err }},
 		{"list the calls", 1, func() error { _, err := b.core.Calls(ctx, b.person.actor, core.Own, core.CallFilter{}); return err }},
 		// Sessions, tokens and CLI sign-ins.
 		{"see their own account", 3, func() error { _, err := b.core.Account(ctx, b.person.actor); return err }},
@@ -166,7 +176,7 @@ func TestListingToolsCostsTheSameHoweverManyThereAre(t *testing.T) {
 		big.SetTool(fmt.Sprintf("tool_%02d", i), "One more tool.")
 	}
 	many := add("many", big)
-	view, err := b.core.Connection(ctx, b.person.actor, core.Own, core.ByName("many"), core.ToolFilter{})
+	view, err := b.core.Connection(ctx, b.person.actor, core.Own, core.ByName("many"), "", core.ToolFilter{})
 	require.NoError(t, err)
 	require.Greater(t, view.Connection.Tools, 60)
 	require.Equal(t, few, many, "the statements to add a connection and list its tools")
@@ -187,7 +197,7 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 	}{
 		{"/@pat", 2},
 		{"/@pat/connections", 2},
-		{"/@pat/connections/test", 6},
+		{"/@pat/connections/test", 7},
 		{"/@pat/calls", 2},
 		// A planned page reads nothing: opening the namespace is no statement.
 		{"/@pat/racks", 1},

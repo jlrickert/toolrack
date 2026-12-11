@@ -22,15 +22,16 @@ type Caller struct {
 	TokenID, CLISessionID int64
 }
 
-// Call runs the tool an agent knows as fullName, of the namespace nsID, and
-// records that it did, for whom, and which credential the agent used.
+// Call runs the tool an agent served a rack knows as fullName, of the
+// namespace nsID, and records that it did, for whom, through which rack,
+// and which credential the agent used. rackID zero is the default rack.
 //
 // The result is the server's own, passed on as it came. When the server
 // could not be reached, did not answer in time, or refused the call, or the
 // relay it is behind is not connected, the result is a tool error in
 // toolrack's words, and the cause goes to the log. A failed call is not
 // tried again: nothing says whether the server ran it.
-func (s *Service) Call(ctx context.Context, nsID int64, by Caller, fullName string, args json.RawMessage) (*mcp.CallToolResult, error) {
+func (s *Service) Call(ctx context.Context, nsID, rackID int64, by Caller, fullName string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	args = bytes.TrimSpace(args)
 	if len(args) == 0 || bytes.Equal(args, []byte("null")) {
 		args = json.RawMessage(`{}`)
@@ -42,7 +43,7 @@ func (s *Service) Call(ctx context.Context, nsID int64, by Caller, fullName stri
 	if !ok {
 		return nil, ErrNoSuchTool
 	}
-	t, err := s.oneTool(ctx, selectTools+`WHERE `+canUse+` AND c.name = $2 AND t.name = $3`, nsID, connection, name)
+	t, err := s.oneTool(ctx, selectTools(4)+`WHERE `+canUse+` AND c.name = $2 AND t.name = $3`, nsID, connection, name, rackID)
 	if errors.Is(err, ErrNotFound) || (err == nil && !t.Offered()) {
 		return nil, ErrNoSuchTool
 	}
@@ -74,7 +75,7 @@ func (s *Service) Call(ctx context.Context, nsID int64, by Caller, fullName stri
 	case result.IsError:
 		outcome = outcomeToolError
 	}
-	s.record(ctx, nsID, by, t, args, outcome, s.clock.Now().Sub(start), start)
+	s.record(ctx, nsID, rackID, by, t, args, outcome, s.clock.Now().Sub(start), start)
 	return result, nil
 }
 
@@ -107,7 +108,7 @@ func (s *Service) forward(ctx context.Context, t Tool, args json.RawMessage) (*m
 // record writes the row for a call. It keeps a hash of the arguments and
 // nothing else of them, and nothing of the result. It trusts t: Call has
 // checked the namespace.
-func (s *Service) record(ctx context.Context, nsID int64, by Caller, t Tool, args json.RawMessage, outcome string, took time.Duration, at time.Time) {
+func (s *Service) record(ctx context.Context, nsID, rackID int64, by Caller, t Tool, args json.RawMessage, outcome string, took time.Duration, at time.Time) {
 	sum := sha256.Sum256(args)
 	// Zero means none, which the column holds as NULL.
 	id := func(v int64) any {
@@ -119,9 +120,12 @@ func (s *Service) record(ctx context.Context, nsID int64, by Caller, t Tool, arg
 	// The caller's context may already be done; the record is still owed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), owedTimeout)
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `INSERT INTO toolrack.calls (namespace_id, user_id, token_id, cli_session_id, connection_id, tool, args_hash, outcome, duration_ms, called_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		nsID, by.UserID, id(by.TokenID), id(by.CLISessionID), t.ConnectionID, t.Name, hex.EncodeToString(sum[:]), outcome, took.Milliseconds(), at)
+	// A call through the default rack names it, whichever way it was asked
+	// for.
+	_, err := s.pool.Exec(ctx, `INSERT INTO toolrack.calls (namespace_id, user_id, token_id, cli_session_id, connection_id, tool, args_hash, outcome, duration_ms, called_at, rack_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+			COALESCE($11, (SELECT r.id FROM toolrack.racks r WHERE r.namespace_id = $1 AND r.name = '`+DefaultRack+`')))`,
+		nsID, by.UserID, id(by.TokenID), id(by.CLISessionID), t.ConnectionID, t.Name, hex.EncodeToString(sum[:]), outcome, took.Milliseconds(), at, id(rackID))
 	if err != nil {
 		s.log.Error("gateway: recording a call failed", "connection", t.ConnectionID, "error", err)
 	}

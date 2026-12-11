@@ -90,7 +90,7 @@ var workflows = []workflow{
 	{
 		name: "see a connection", kind: read, method: "Connection",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Connection(ctx, a, core.Own, core.ByName("absent"), core.ToolFilter{})
+			_, err := c.Connection(ctx, a, core.Own, core.ByName("absent"), "", core.ToolFilter{})
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/connections/absent"},
@@ -108,15 +108,42 @@ var workflows = []workflow{
 	{
 		name: "list the tools an agent is offered", kind: read, method: "OfferedTools",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.OfferedTools(ctx, a, core.Own)
+			_, err := c.OfferedTools(ctx, a)
 			return err
 		},
 	},
 	{
 		name: "call a tool", kind: read, method: "CallTool",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.CallTool(ctx, a, core.Own, "absent__tool", nil)
+			_, err := c.CallTool(ctx, a, "absent__tool", nil)
 			return err
+		},
+	},
+	{
+		name: "list the racks", kind: read, method: "Racks",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Racks(ctx, a, core.Own)
+			return err
+		},
+	},
+	{
+		name: "see a rack", kind: read, method: "Rack",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Rack(ctx, a, core.Own, "absent")
+			return err
+		},
+	},
+	{
+		name: "make a rack", kind: manage, method: "AddRack",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.AddRack(ctx, a, core.Own, "")
+			return err
+		},
+	},
+	{
+		name: "remove a rack", kind: manage, method: "RemoveRack",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.RemoveRack(ctx, a, core.Own, "absent")
 		},
 	},
 	{
@@ -371,9 +398,9 @@ func TestEveryDoorGivesTheSameAnswer(t *testing.T) {
 		{adaProgram, [5]string{yes, yes, yes, yes, yes}},
 		{w.program(t, "an administrator's token", plain), [5]string{yes, refused, refused, refused, refused}},
 		{adaManaging, [5]string{yes, yes, yes, refused, refused}},
-		{throughRack(adaBrowser), [5]string{yes, refused, refused, refused, refused}},
-		{throughRack(adaProgram), [5]string{yes, refused, refused, refused, refused}},
-		{throughRack(adaManaging), [5]string{yes, refused, refused, refused, refused}},
+		{w.throughRack(t, adaBrowser), [5]string{yes, refused, refused, refused, refused}},
+		{w.throughRack(t, adaProgram), [5]string{yes, refused, refused, refused, refused}},
+		{w.throughRack(t, adaManaging), [5]string{yes, refused, refused, refused, refused}},
 	}
 
 	for _, l := range table {
@@ -456,6 +483,7 @@ func TestEveryWorkflowIsInTheTable(t *testing.T) {
 		"FinishProviderSignIn": "takes the session being replaced, and anyone may sign in",
 		"EndCredential":        "a credential may always end itself: TestLoginWhoamiLogout",
 		"AttachRelay":          "only a CLI sign-in runs a relay: TestRelayEndpointRefuses",
+		"Serve":                "chooses the rack a request is served: TestAnAgentIsServedOneRack",
 	}
 	covered := map[string]bool{}
 	for _, wf := range workflows {

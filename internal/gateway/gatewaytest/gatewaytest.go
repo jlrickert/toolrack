@@ -72,10 +72,17 @@ func Connect(t testing.TB, svc *gateway.Service, nsID int64, name string, upstre
 	return c
 }
 
-// Tool returns the tool of a connection with the given name, as it is now.
+// Tool returns the tool of a connection with the given name, as it is now,
+// with its mode in the default rack.
 func Tool(t testing.TB, svc *gateway.Service, c gateway.Connection, name string) gateway.Tool {
 	t.Helper()
-	tools, _, err := svc.Tools(t.Context(), c.NamespaceID, c.ID, gateway.ToolFilter{})
+	return ToolIn(t, svc, c, 0, name)
+}
+
+// ToolIn is Tool with the tool's mode in the rack with the given id.
+func ToolIn(t testing.TB, svc *gateway.Service, c gateway.Connection, rackID int64, name string) gateway.Tool {
+	t.Helper()
+	tools, _, err := svc.Tools(t.Context(), c.NamespaceID, c.ID, rackID, gateway.ToolFilter{})
 	require.NoError(t, err)
 	for _, tool := range tools {
 		if tool.Name == name {
@@ -86,16 +93,22 @@ func Tool(t testing.TB, svc *gateway.Service, c gateway.Connection, name string)
 	return gateway.Tool{}
 }
 
-// SetMode gives tools of a connection a mode, as their owner would after
-// reading each one's current definition.
+// SetMode gives tools of a connection a mode in the default rack, as their
+// owner would after reading each one's current definition.
 func SetMode(t testing.TB, svc *gateway.Service, c gateway.Connection, mode string, names ...string) {
+	t.Helper()
+	SetModeIn(t, svc, c, 0, mode, names...)
+}
+
+// SetModeIn is SetMode for the rack with the given id.
+func SetModeIn(t testing.TB, svc *gateway.Service, c gateway.Connection, rackID int64, mode string, names ...string) {
 	t.Helper()
 	changes := make([]gateway.ModeChange, 0, len(names))
 	for _, name := range names {
-		tool := Tool(t, svc, c, name)
+		tool := ToolIn(t, svc, c, rackID, name)
 		changes = append(changes, gateway.ModeChange{Seen: gateway.Seen{ToolID: tool.ID, Hash: tool.Hash}, Mode: mode})
 	}
-	changed, stale, err := svc.SetModes(t.Context(), c.NamespaceID, c.ID, changes)
+	changed, stale, err := svc.SetModes(t.Context(), c.NamespaceID, c.ID, rackID, changes)
 	require.NoError(t, err)
 	require.Equal(t, len(names), changed)
 	require.Zero(t, stale)

@@ -68,6 +68,8 @@ type (
 	RelayLink = gateway.RelayLink
 	// Relay is the handle a connected relay is driven through.
 	Relay = gateway.Relay
+	// Rack is a named set of a namespace's tools, each with a mode.
+	Rack = gateway.Rack
 	// Counts are the service's totals.
 	Counts = gateway.Counts
 )
@@ -85,6 +87,10 @@ const (
 	AuthNone   = gateway.AuthNone
 	AuthBearer = gateway.AuthBearer
 	AuthHeader = gateway.AuthHeader
+
+	// DefaultRack is the rack every namespace starts with, and the one an
+	// agent is served when nothing names another.
+	DefaultRack = gateway.DefaultRack
 
 	ModeHidden = gateway.ModeHidden
 	ModeDirect = gateway.ModeDirect
@@ -164,6 +170,10 @@ var (
 	ErrNotFound = errors.New("core: not found")
 	// ErrNoGateway means the service was built without connections.
 	ErrNoGateway = errors.New("core: this server has no gateway")
+	// ErrNoRack means a workflow of the agent endpoint was asked by an
+	// actor that Serve gave no rack. It is the adapter's mistake, not the
+	// actor's.
+	ErrNoRack = errors.New("core: the actor is served no rack")
 	// ErrInvalidCredential means a presented token or CLI secret is not
 	// one, has ended, or belongs to a disabled account.
 	ErrInvalidCredential = errors.New("core: the credential is not valid")

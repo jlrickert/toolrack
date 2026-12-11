@@ -28,7 +28,8 @@ func (s *Service) CreatePerson(ctx context.Context, a Actor, n NewPerson) (Perso
 	return s.accounts.CreateUser(ctx, n)
 }
 
-// PersonView is an account as an administrator sees it.
+// PersonView is an account as an administrator sees it. Its tokens name
+// no rack.
 type PersonView struct {
 	Person  Person
 	SignIns []CLISignIn
@@ -48,6 +49,11 @@ func (s *Service) Person(ctx context.Context, a Actor, id int64) (PersonView, er
 	v := PersonView{Person: p}
 	if v.Tokens, err = s.accounts.Tokens(ctx, id); err != nil {
 		return PersonView{}, err
+	}
+	// A rack is its namespace's, and so is its name: an administrator
+	// sees that a token is there, and nothing of what it is for.
+	for i := range v.Tokens {
+		v.Tokens[i].RackID, v.Tokens[i].Rack, v.Tokens[i].RackNamespace = 0, "", ""
 	}
 	if v.SignIns, err = s.accounts.CLISessions(ctx, id); err != nil {
 		return PersonView{}, err

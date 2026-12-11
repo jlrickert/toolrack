@@ -1,0 +1,214 @@
+package rules_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/jlrickert/toolrack/internal/core"
+	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
+	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
+)
+
+// racked is a person with two racks that offer different tools: echo in
+// the default rack and fail in the one named review.
+type racked struct {
+	*world
+	person asker
+	secret string
+}
+
+func newRacked(t *testing.T) *racked {
+	t.Helper()
+	r := &racked{world: newWorld(t)}
+	pat := r.env.User(t, "pat", false)
+	r.secret, _ = r.env.CLISignIn(t, pat.ID, "laptop")
+	r.person = r.program(t, "a person's CLI sign-in", r.secret)
+	c := gatewaytest.Connect(t, r.gw, pat.NamespaceID, "test", mcptest.New(t))
+	review, err := r.core.AddRack(t.Context(), r.person.actor, core.Own, "review")
+	require.NoError(t, err)
+	gatewaytest.SetMode(t, r.gw, c, gateway.ModeDirect, "echo")
+	gatewaytest.SetModeIn(t, r.gw, c, review.ID, gateway.ModeDirect, "fail")
+	return r
+}
+
+// token makes an access token for a rack and returns it with its actor.
+func (r *racked) token(t *testing.T, name, rack string) (string, core.Actor) {
+	t.Helper()
+	secret, _, err := r.core.CreateToken(t.Context(), r.person.actor, core.NewToken{Name: name, Rack: rack})
+	require.NoError(t, err)
+	a, err := r.core.Authenticate(t.Context(), secret)
+	require.NoError(t, err)
+	return secret, a
+}
+
+// offered lists what an actor that has been served a rack is offered.
+func (r *racked) offered(t *testing.T, a core.Actor) []string {
+	t.Helper()
+	tools, err := r.core.OfferedTools(t.Context(), a)
+	require.NoError(t, err)
+	out := []string{}
+	for _, tool := range tools {
+		out = append(out, tool.FullName)
+	}
+	return out
+}
+
+// Rule: an agent is served exactly one rack. An access token is served the
+// rack it was made for, and naming another is refused, not ignored. A CLI
+// sign-in or a browser is served the rack it names, and the default when
+// it names none. A rack that does not exist and one in a namespace the
+// asker is not in get the same answer.
+func TestAnAgentIsServedOneRack(t *testing.T) {
+	r := newRacked(t)
+	ctx := t.Context()
+	r.env.User(t, "sam", false)
+	_, forDefault := r.token(t, "for default", "")
+	_, forReview := r.token(t, "for review", "review")
+
+	serve := func(a core.Actor, address string) core.Actor {
+		t.Helper()
+		served, err := r.core.Serve(ctx, a, address)
+		require.NoError(t, err, address)
+		return served
+	}
+
+	// A token is served its own rack, named or not.
+	for _, address := range []string{"", "review", "@pat/review"} {
+		served := serve(forReview, address)
+		rack, ok := served.Rack()
+		require.True(t, ok)
+		require.Equal(t, "@pat/review", rack.Address())
+		require.Equal(t, []string{"test__fail"}, r.offered(t, served))
+	}
+	for _, address := range []string{"", "default", "@pat/default"} {
+		require.Equal(t, []string{"test__echo"}, r.offered(t, serve(forDefault, address)))
+	}
+	// Naming another is refused, whichever way round.
+	for _, address := range []string{"default", "@pat/default", "absent"} {
+		_, err := r.core.Serve(ctx, forReview, address)
+		require.ErrorIs(t, err, core.ErrRefused, address)
+	}
+	_, err := r.core.Serve(ctx, forDefault, "review")
+	require.ErrorIs(t, err, core.ErrRefused)
+
+	// A person's own sign-in is served what it names.
+	browser := r.browser(t, "a person's browser", "pat")
+	for _, who := range []core.Actor{r.person.actor, browser.actor} {
+		require.Equal(t, []string{"test__echo"}, r.offered(t, serve(who, "")))
+		require.Equal(t, []string{"test__echo"}, r.offered(t, serve(who, "default")))
+		require.Equal(t, []string{"test__fail"}, r.offered(t, serve(who, "review")))
+		require.Equal(t, []string{"test__fail"}, r.offered(t, serve(who, "@pat/review")))
+
+		// No rack, no namespace, another's namespace, and what is not an
+		// address at all: one answer.
+		for _, address := range []string{"absent", "@pat/absent", "@sam/default", "@nobody/default", "@pat", "@/review", "pat/review", "@pat/review/more", "@pat/"} {
+			_, err := r.core.Serve(ctx, who, address)
+			require.ErrorIs(t, err, core.ErrNotFound, address)
+		}
+	}
+	// A token learns no more than a person does about another's racks.
+	_, err = r.core.Serve(ctx, forReview, "@sam/default")
+	require.ErrorIs(t, err, core.ErrNotFound)
+
+	// Nobody is served nothing.
+	_, err = r.core.Serve(ctx, core.Actor{}, "")
+	require.ErrorIs(t, err, core.ErrNotSignedIn)
+	_, err = r.core.Serve(ctx, core.Actor{}, "@pat/")
+	require.ErrorIs(t, err, core.ErrNotSignedIn)
+
+	// Only Serve gives a rack: an actor that was not served one is offered
+	// nothing and calls nothing.
+	_, err = r.core.OfferedTools(ctx, forReview)
+	require.ErrorIs(t, err, core.ErrNoRack)
+	_, err = r.core.CallTool(ctx, r.person.actor, "test__echo", nil)
+	require.ErrorIs(t, err, core.ErrNoRack)
+
+	// A call reaches the rack's tools and no others, and its record names
+	// the rack.
+	_, err = r.core.CallTool(ctx, serve(forReview, ""), "test__echo", nil)
+	require.ErrorIs(t, err, core.ErrNoSuchTool)
+	_, err = r.core.CallTool(ctx, serve(forReview, ""), "test__fail", nil)
+	require.NoError(t, err)
+	calls, err := r.core.Calls(ctx, r.person.actor, core.Own, core.CallFilter{})
+	require.NoError(t, err)
+	require.Len(t, calls.Calls, 1)
+	require.Equal(t, "review", calls.Calls[0].Rack)
+	require.Equal(t, "for review", calls.Calls[0].Credential)
+}
+
+// Rule: removing a rack ends the access tokens made for it, and no others.
+// The default rack cannot be removed. A token is made for a rack that
+// exists.
+func TestRemovingARackEndsItsTokens(t *testing.T) {
+	r := newRacked(t)
+	ctx := t.Context()
+	keep, _ := r.token(t, "for default", "")
+	gone, _ := r.token(t, "for review", "review")
+
+	view, err := r.core.Racks(ctx, r.person.actor, core.Own)
+	require.NoError(t, err)
+	require.Len(t, view.Racks, 2)
+	require.Equal(t, core.DefaultRack, view.Racks[0].Name)
+	require.Equal(t, 1, view.Racks[0].Tokens)
+	require.Equal(t, 1, view.Racks[1].Tokens)
+
+	_, _, err = r.core.CreateToken(ctx, r.person.actor, core.NewToken{Name: "for nothing", Rack: "absent"})
+	require.ErrorIs(t, err, core.ErrNotFound)
+
+	err = r.core.RemoveRack(ctx, r.person.actor, core.Own, core.DefaultRack)
+	require.NotEmpty(t, core.UserText(err), "refused in words for a person: %v", err)
+	require.ErrorIs(t, r.core.RemoveRack(ctx, r.person.actor, core.Own, "absent"), core.ErrNotFound)
+
+	require.NoError(t, r.core.RemoveRack(ctx, r.person.actor, core.Own, "review"))
+	_, err = r.core.Authenticate(ctx, gone)
+	require.ErrorIs(t, err, core.ErrInvalidCredential)
+	_, err = r.core.Authenticate(ctx, keep)
+	require.NoError(t, err)
+	account, err := r.core.Account(ctx, r.person.actor)
+	require.NoError(t, err)
+	require.Len(t, account.Tokens, 1)
+	require.Equal(t, core.DefaultRack, account.Tokens[0].Rack)
+
+	// The tools stay with their connection.
+	conn, err := r.core.Connection(ctx, r.person.actor, core.Own, core.ByName("test"), "", core.ToolFilter{})
+	require.NoError(t, err)
+	require.Equal(t, 4, conn.Total)
+	_, err = r.core.Connection(ctx, r.person.actor, core.Own, core.ByName("test"), "review", core.ToolFilter{})
+	require.ErrorIs(t, err, core.ErrNotFound)
+}
+
+// Rule: a connection's tools are decided for one rack at a time, and a
+// decision for a rack that is not the namespace's is not found.
+func TestToolsAreDecidedForOneRack(t *testing.T) {
+	r := newRacked(t)
+	ctx := t.Context()
+
+	in := func(rack string) core.ConnectionView {
+		t.Helper()
+		v, err := r.core.Connection(ctx, r.person.actor, core.Own, core.ByName("test"), rack, core.ToolFilter{State: core.StateDirect})
+		require.NoError(t, err)
+		return v
+	}
+	require.Equal(t, core.DefaultRack, in("").Rack.Name)
+	require.Len(t, in("").Racks, 2)
+	require.Equal(t, "echo", in("").Tools[0].Name)
+	require.Equal(t, "fail", in("review").Tools[0].Name)
+	require.Equal(t, 1, in("review").Connection.Direct)
+
+	echo := in("").Tools[0]
+	decide := func(rack, mode string) (core.ToolsChanged, error) {
+		return r.core.ChangeTools(ctx, r.person.actor, core.Own, core.ByName("test"), core.ToolChanges{
+			Rack: rack, Modes: []core.ModeChange{{Seen: core.Seen{ToolID: echo.ID, Hash: echo.Hash}, Mode: mode}},
+		})
+	}
+	did, err := decide("review", core.ModeDirect)
+	require.NoError(t, err)
+	require.Equal(t, 1, did.Changed)
+	require.Len(t, in("review").Tools, 2)
+	require.Len(t, in("").Tools, 1, "the default rack is as it was")
+
+	_, err = decide("absent", core.ModeDirect)
+	require.ErrorIs(t, err, core.ErrNotFound)
+}

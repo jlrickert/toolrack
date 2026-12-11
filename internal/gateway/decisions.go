@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// A person's decisions about their tools: which agents may call, and
+// A person's decisions about their tools: which a rack offers, and
 // whether a definition that changed is acceptable. Each decision names the
 // definition the person was looking at, by its hash, and is refused when
 // the definition has changed since.
@@ -20,21 +20,31 @@ type Seen struct {
 	Hash   string
 }
 
-// ModeChange is a decision to give a tool a mode.
+// ModeChange is a decision to give a tool a mode in a rack.
 type ModeChange struct {
 	Seen
 	// Mode is ModeHidden or ModeDirect.
 	Mode string
 }
 
-// setMode gives a tool a mode. Hiding a tool also settles its definition: a
-// hidden tool takes a new one as it comes.
-var setMode = `UPDATE toolrack.tools t SET mode = $2, ` + acceptSQL("t.", `$2 = '`+ModeHidden+`'`) + ` WHERE t.id = $1`
+// The statements that give a tool a mode in a rack. Putting it in the rack
+// writes its row. Hiding it removes the row, and a tool that no other rack
+// offers settles its definition in the same statement: it takes a new one
+// as it comes. The update does not see the delete beside it, so it leaves
+// the rack out by name.
+var (
+	offerTool = `INSERT INTO toolrack.rack_tools (rack_id, tool_id, mode) VALUES ($1, $2, $3)
+		ON CONFLICT (rack_id, tool_id) DO UPDATE SET mode = EXCLUDED.mode`
+	hideTool = `WITH gone AS (DELETE FROM toolrack.rack_tools WHERE rack_id = $1 AND tool_id = $2)
+		UPDATE toolrack.tools t SET ` + acceptSQL("t.", "") + ` WHERE t.id = $2
+			AND NOT EXISTS (SELECT 1 FROM toolrack.rack_tools x WHERE x.tool_id = t.id AND x.rack_id <> $1)`
+)
 
-// SetModes sets the mode of several of one connection's tools. A tool whose
-// definition is no longer the one its owner was looking at is left as it
-// was; stale counts those.
-func (s *Service) SetModes(ctx context.Context, nsID, connectionID int64, changes []ModeChange) (changed, stale int, err error) {
+// SetModes sets the mode several of one connection's tools have in a rack.
+// rackID zero is the default rack; a rack that is not the namespace's is
+// ErrNotFound. A tool whose definition is no longer the one its owner was
+// looking at is left as it was; stale counts those.
+func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID int64, changes []ModeChange) (changed, stale int, err error) {
 	for _, m := range changes {
 		if m.Mode != ModeHidden && m.Mode != ModeDirect {
 			return 0, 0, UserError("Choose a mode for each tool.")
@@ -50,9 +60,10 @@ func (s *Service) SetModes(ctx context.Context, nsID, connectionID int64, change
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, m := range changes {
 		var current, mode string
-		err := tx.QueryRow(ctx, `SELECT t.hash, t.mode`+fromTools+`
-			WHERE `+canUse+` AND c.id = $2 AND t.id = $3 FOR UPDATE OF t`, nsID, connectionID, m.ToolID).Scan(&current, &mode)
-		if errors.Is(err, pgx.ErrNoRows) {
+		var rack *int64
+		err := tx.QueryRow(ctx, `SELECT t.hash, `+sqlMode+`, `+rackSQL(4)+fromTools(4)+`
+			WHERE `+canUse+` AND c.id = $2 AND t.id = $3 FOR UPDATE OF t`, nsID, connectionID, m.ToolID, rackID).Scan(&current, &mode, &rack)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && rack == nil) {
 			return 0, 0, ErrNotFound
 		}
 		if err != nil {
@@ -60,14 +71,20 @@ func (s *Service) SetModes(ctx context.Context, nsID, connectionID int64, change
 		}
 		switch {
 		case mode == m.Mode:
+			continue
 		case current != m.Hash:
 			stale++
-		default:
-			if _, err := tx.Exec(ctx, setMode, m.ToolID, m.Mode); err != nil {
+			continue
+		case m.Mode == ModeHidden:
+			if _, err := tx.Exec(ctx, hideTool, *rack, m.ToolID); err != nil {
 				return fail(err)
 			}
-			changed++
+		default:
+			if _, err := tx.Exec(ctx, offerTool, *rack, m.ToolID, m.Mode); err != nil {
+				return fail(err)
+			}
 		}
+		changed++
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fail(err)
@@ -96,7 +113,7 @@ func (s *Service) Accept(ctx context.Context, nsID, connectionID int64, seen See
 	}
 	// Nothing changed: the tool is not theirs, or it is no longer what
 	// they saw.
-	if _, err := s.oneTool(ctx, selectTools+`WHERE `+canUse+` AND c.id = $2 AND t.id = $3`, nsID, connectionID, seen.ToolID); err != nil {
+	if _, err := s.oneTool(ctx, selectTools(4)+`WHERE `+canUse+` AND c.id = $2 AND t.id = $3`, nsID, connectionID, seen.ToolID, int64(0)); err != nil {
 		return err
 	}
 	return errStale

@@ -1,9 +1,11 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -107,28 +109,51 @@ type ConnectionView struct {
 	// with both definitions. At most ChangedShown of them.
 	Changed             []Tool
 	CanStoreCredentials bool
+	// Rack is the rack the tools' modes, and the connection's count of
+	// offered tools, are read for. Racks are the namespace's, the default
+	// first.
+	Rack  Rack
+	Racks []Rack
 }
 
 // ChangedShown is how many changed tools a ConnectionView carries.
 const ChangedShown = 20
 
-// Connection returns one connection, the tools a filter chooses, and the
-// tools that wait for their changed definition to be read.
-func (s *Service) Connection(ctx context.Context, a Actor, namespace string, ref ConnectionRef, f ToolFilter) (ConnectionView, error) {
+// Connection returns one connection, the tools a filter chooses with the
+// mode each has in a rack, and the tools that wait for their changed
+// definition to be read. rack names one of the namespace's racks; empty is
+// the default.
+func (s *Service) Connection(ctx context.Context, a Actor, namespace string, ref ConnectionRef, rack string, f ToolFilter) (ConnectionView, error) {
 	ns, err := s.tools(a, Read, namespace)
 	if err != nil {
 		return ConnectionView{}, err
 	}
-	c, err := s.connection(ctx, ns, ref)
-	if err != nil {
+	v := ConnectionView{CanStoreCredentials: s.gateway.CanStoreCredentials()}
+	if v.Racks, err = s.gateway.Racks(ctx, ns.ID); err != nil {
 		return ConnectionView{}, err
 	}
-	id := c.ID
-	v := ConnectionView{Connection: s.stateOf(c), CanStoreCredentials: s.gateway.CanStoreCredentials()}
-	if v.Tools, v.Total, err = s.gateway.Tools(ctx, ns.ID, id, f); err != nil {
+	if rack == "" {
+		rack = DefaultRack
+	}
+	i := slices.IndexFunc(v.Racks, func(r Rack) bool { return r.Name == rack })
+	if i < 0 {
+		return ConnectionView{}, ErrNotFound
+	}
+	v.Rack = v.Racks[i]
+	var c Connection
+	if ref.Name != "" {
+		c, err = s.gateway.ConnectionByNameInRack(ctx, ns.ID, v.Rack.ID, ref.Name)
+	} else {
+		c, err = s.gateway.ConnectionInRack(ctx, ns.ID, v.Rack.ID, ref.ID)
+	}
+	if err != nil {
 		return ConnectionView{}, found(err)
 	}
-	if v.Changed, _, err = s.gateway.Tools(ctx, ns.ID, id, ToolFilter{State: StateChanged, Limit: ChangedShown}); err != nil {
+	v.Connection = s.stateOf(c)
+	if v.Tools, v.Total, err = s.gateway.Tools(ctx, ns.ID, c.ID, v.Rack.ID, f); err != nil {
+		return ConnectionView{}, found(err)
+	}
+	if v.Changed, _, err = s.gateway.Tools(ctx, ns.ID, c.ID, v.Rack.ID, ToolFilter{State: StateChanged, Limit: ChangedShown}); err != nil {
 		return ConnectionView{}, found(err)
 	}
 	return v, nil
@@ -232,7 +257,10 @@ func (s *Service) RemoveConnection(ctx context.Context, a Actor, namespace strin
 
 // ToolChanges is one batch of decisions about a connection's tools.
 type ToolChanges struct {
-	// Modes gives tools a mode. Each names the definition its reader saw.
+	// Rack names the rack the modes are for. Empty is the default.
+	Rack string
+	// Modes gives tools a mode in the rack. Each names the definition its
+	// reader saw.
 	Modes []ModeChange
 	// Accept takes the new definition of tools that changed.
 	Accept []Seen
@@ -245,9 +273,10 @@ type ToolsChanged struct {
 	Changed, Stale int
 }
 
-// ChangeTools sets modes and accepts changed definitions in one batch. A
-// decision made about a definition that has since changed is not applied:
-// what was read is not what would be turned on.
+// ChangeTools sets the modes tools have in one rack and accepts changed
+// definitions, in one batch. A decision made about a definition that has
+// since changed is not applied: what was read is not what would be turned
+// on. Accepting a definition is of the tool, in every rack.
 func (s *Service) ChangeTools(ctx context.Context, a Actor, namespace string, ref ConnectionRef, ch ToolChanges) (ToolsChanged, error) {
 	ns, err := s.tools(a, Manage, namespace)
 	if err != nil {
@@ -257,6 +286,15 @@ func (s *Service) ChangeTools(ctx context.Context, a Actor, namespace string, re
 	if err != nil {
 		return ToolsChanged{}, err
 	}
+	// Zero is the default rack, which the engine finds itself.
+	var rack int64
+	if ch.Rack != "" && ch.Rack != DefaultRack {
+		r, err := s.gateway.Rack(ctx, ns.ID, ch.Rack)
+		if err != nil {
+			return ToolsChanged{}, found(err)
+		}
+		rack = r.ID
+	}
 	var out ToolsChanged
 	for _, seen := range ch.Accept {
 		if err := s.gateway.Accept(ctx, ns.ID, id, seen); err != nil {
@@ -264,33 +302,36 @@ func (s *Service) ChangeTools(ctx context.Context, a Actor, namespace string, re
 		}
 	}
 	if len(ch.Modes) > 0 || len(ch.Accept) == 0 {
-		if out.Changed, out.Stale, err = s.gateway.SetModes(ctx, ns.ID, id, ch.Modes); err != nil {
+		if out.Changed, out.Stale, err = s.gateway.SetModes(ctx, ns.ID, id, rack, ch.Modes); err != nil {
 			return out, found(err)
 		}
 	}
-	s.log.Info("tools changed", "by", a.Person.Username, "namespace", ns.Name, "connection", id,
+	s.log.Info("tools changed", "by", a.Person.Username, "namespace", ns.Name, "connection", id, "rack", cmp.Or(ch.Rack, DefaultRack),
 		"accepted", len(ch.Accept), "changed", out.Changed, "stale", out.Stale)
 	return out, nil
 }
 
-// OfferedTools lists the tools an agent acting for the actor is offered in
-// a namespace right now.
-func (s *Service) OfferedTools(ctx context.Context, a Actor, namespace string) ([]Tool, error) {
-	ns, err := s.tools(a, Read, namespace)
+// OfferedTools lists the tools of the rack the actor is served: what an
+// agent sees right now. An actor that Serve did not give a rack is
+// ErrNoRack.
+func (s *Service) OfferedTools(ctx context.Context, a Actor) ([]Tool, error) {
+	r, err := s.served(a, Read)
 	if err != nil {
 		return nil, err
 	}
-	return s.gateway.OfferedTools(ctx, ns.ID)
+	return s.gateway.OfferedTools(ctx, r.Namespace.ID, r.id)
 }
 
-// CallTool runs the tool an agent knows as fullName and records the call:
-// for which namespace, by whom, and with which credential.
-func (s *Service) CallTool(ctx context.Context, a Actor, namespace, fullName string, args json.RawMessage) (*mcp.CallToolResult, error) {
-	ns, err := s.tools(a, Call, namespace)
+// CallTool runs the tool that the rack the actor is served knows as
+// fullName, and records the call: for which namespace, through which rack,
+// by whom, and with which credential. A tool that is not in the rack does
+// not exist for the call.
+func (s *Service) CallTool(ctx context.Context, a Actor, fullName string, args json.RawMessage) (*mcp.CallToolResult, error) {
+	r, err := s.served(a, Call)
 	if err != nil {
 		return nil, err
 	}
-	return s.gateway.Call(ctx, ns.ID, a.caller(), fullName, args)
+	return s.gateway.Call(ctx, r.Namespace.ID, r.id, a.caller(), fullName, args)
 }
 
 // errRelayNeedsCLI refuses a relay that did not sign in as the CLI does.
@@ -303,7 +344,7 @@ func (s *Service) AttachRelay(a Actor, name string, link RelayLink) (*Relay, err
 	if s.gateway == nil {
 		return nil, ErrNoGateway
 	}
-	if a.Via != ViaCLI || a.Rack {
+	if a.Via != ViaCLI || a.ThroughRack() {
 		return nil, errRelayNeedsCLI
 	}
 	return s.gateway.AttachRelay(a.Person.ID, name, link)
