@@ -7,6 +7,38 @@ ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/toolrackd ./cmd/toolrackd \
  && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/toolrack ./cmd/toolrack
 
+# The development image: what `mise run stack` and `mise run shell` run beside
+# toolrackd. It is never released. A plain build stops at the last stage and
+# does not build this one.
+FROM build AS dev-build
+RUN CGO_ENABLED=0 go build -trimpath -o /out/mcptest ./internal/gateway/mcptest/cmd/mcptest \
+ && CGO_ENABLED=0 go build -trimpath -o /out/devseed ./scripts/devseed
+
+FROM docker.io/library/node:22-bookworm-slim AS dev
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bash-completion ca-certificates git less \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g @anthropic-ai/claude-code \
+ && npm cache clean --force
+COPY --from=build /out/toolrack /usr/local/bin/
+COPY --from=dev-build /out/mcptest /out/devseed /usr/local/bin/
+# Tab completion for toolrack in the shell, made from the binary just copied.
+RUN toolrack completion bash > /usr/share/bash-completion/completions/toolrack \
+ && printf '%s\n' '. /usr/share/bash-completion/bash_completion' >> /etc/bash.bashrc
+COPY dev/relay.yaml /etc/toolrack/relay.yaml
+COPY dev/relay.sh /usr/local/bin/dev-relay
+COPY dev/shell.sh /usr/local/bin/dev-shell
+COPY --chown=node:node dev/mcp.json /work/.mcp.json
+# The volumes mounted here take the owner these directories have.
+RUN mkdir -p /run/devseed/relay /run/devseed/shell /var/lib/harness \
+ && chown -R node:node /run/devseed /var/lib/harness /work
+USER node
+WORKDIR /work
+ENV CLAUDE_CONFIG_DIR=/var/lib/harness \
+    DEVSEED_RELAY_TOKEN_FILE=/run/devseed/relay/token \
+    DEVSEED_TOKEN_FILE=/run/devseed/shell/token
+CMD ["dev-shell"]
+
 FROM docker.io/library/alpine:3.22
 ARG VERSION=dev
 ARG REVISION=unknown

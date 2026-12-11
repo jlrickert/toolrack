@@ -1,0 +1,250 @@
+package devseed_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/stretchr/testify/require"
+
+	"github.com/jlrickert/toolrack/internal/api"
+	"github.com/jlrickert/toolrack/internal/auth/authtest"
+	"github.com/jlrickert/toolrack/internal/devseed"
+	"github.com/jlrickert/toolrack/internal/gateway"
+	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
+	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
+	"github.com/jlrickert/toolrack/internal/relayclient"
+	"github.com/jlrickert/toolrack/internal/server"
+)
+
+// asServer makes this test binary the test MCP server on its standard
+// input and output: the program the relay starts below.
+const asServer = "TOOLRACK_DEVSEED_TEST_SERVER"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(asServer) != "" {
+		_ = mcptest.NewServer().ServeStdio(context.Background())
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// world is a server with one person, pat, and nothing else.
+type world struct {
+	env *authtest.Env
+	url string
+}
+
+func newWorld(t *testing.T) *world {
+	env := authtest.New(t)
+	gw := gatewaytest.New(t, env, gateway.Options{})
+	lib, guard := env.Doors(t, gw)
+	srv := httptest.NewServer(server.New(server.Options{
+		Middleware: []func(http.Handler) http.Handler{guard.Middleware},
+		Mounts: []func(chi.Router){
+			api.Mount(api.ServerInfo{Name: "toolrack", Version: "9.9.9", Capabilities: api.Core}),
+			api.MountAccount(api.AccountOptions{Core: lib, Guard: guard}),
+			api.MountGateway(api.GatewayOptions{Core: lib, Version: "9.9.9"}),
+			api.MountRelay(api.RelayOptions{Core: lib}),
+			api.MountREST(api.RESTOptions{Core: lib}),
+		},
+		LongLived: []string{api.RelayPath},
+	}))
+	t.Cleanup(srv.Close)
+	env.User(t, "pat", false)
+	return &world{env: env, url: srv.URL}
+}
+
+// secret reads a file the seeding wrote.
+func secret(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // a file this test wrote
+	require.NoError(t, err)
+	return strings.TrimSpace(string(b))
+}
+
+// relay runs the plan's relay, signed in with the secret, until the test
+// ends.
+func (w *world) relay(t *testing.T, p devseed.Plan, credential string) {
+	t.Helper()
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	cfg := relayclient.Config{Name: p.Relay, Servers: map[string]relayclient.Server{}}
+	for _, c := range p.Connections {
+		cfg.Servers[c.Server] = relayclient.Server{Command: exe, EnvFrom: []string{asServer}}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = relayclient.New(relayclient.Options{
+			Server: w.url, Credential: credential, Version: "9.9.9", Name: p.Relay, Config: cfg,
+			Environ: append(os.Environ(), asServer+"=1"), Home: t.TempDir(),
+		}).Run(ctx)
+	}()
+	t.Cleanup(func() { stop(); <-done })
+}
+
+// Rule: the seeding makes a managing token for the person it is told, which
+// its relay runs on, a rack with every mode in it, and a token for that rack
+// that cannot manage. Run again, it makes nothing twice.
+func TestSeedingMakesEachThingOnce(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	dir := t.TempDir()
+	signIn, token := filepath.Join(dir, "relay", "token"), filepath.Join(dir, "shell", "token")
+	plan := devseed.Default()
+	plan.Wait = 30 * time.Second
+
+	require.NoError(t, devseed.Account(ctx, w.env.Auth, "pat", signIn))
+	pat := &api.Client{Server: w.url, Credential: secret(t, signIn)}
+	w.relay(t, plan, pat.Credential)
+	require.NoError(t, devseed.Rack(ctx, pat, plan, token))
+
+	who, err := pat.Whoami(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "pat", who.Username)
+
+	rack, err := pat.Rack(ctx, "", plan.Rack)
+	require.NoError(t, err)
+	starts := map[string]string{}
+	for _, c := range rack.Connections {
+		starts[c.Name] = c.Start
+	}
+	require.Equal(t, map[string]string{"notes": "direct", "tickets": "draft", "deploy": "draft"}, starts)
+	deploy, err := pat.RackConnection(ctx, "", plan.Rack, "deploy", api.ToolFilter{Limit: 100})
+	require.NoError(t, err)
+	modes := map[string]string{}
+	for _, tool := range deploy.Tools {
+		modes[tool.Name] = tool.Mode
+	}
+	require.Equal(t, "custom", modes["echo"])
+	require.Equal(t, "off", modes["hang"])
+	require.Equal(t, "draft", modes["fail"])
+
+	// The shell's token is for the rack, and manages nothing.
+	shell := &api.Client{Server: w.url, Credential: secret(t, token)}
+	who, err = shell.Whoami(ctx)
+	require.NoError(t, err)
+	require.False(t, who.Manage)
+	_, err = shell.AddRack(ctx, "", "more")
+	require.Error(t, err, "the shell's token cannot manage")
+
+	// A person turns a tool off, and the seeding runs again.
+	_, err = pat.ChangeTools(ctx, "", "notes", api.ToolChanges{Rack: plan.Rack, Modes: []api.ToolDecision{{
+		Tool: tool(t, pat, plan.Rack, "notes", "fail").ID, Hash: tool(t, pat, plan.Rack, "notes", "fail").Hash, Mode: "off",
+	}}})
+	require.NoError(t, err)
+	before := [2]string{secret(t, signIn), secret(t, token)}
+	require.NoError(t, devseed.Account(ctx, w.env.Auth, "pat", signIn))
+	require.NoError(t, devseed.Rack(ctx, pat, plan, token))
+	require.Equal(t, before, [2]string{secret(t, signIn), secret(t, token)}, "secrets that work are kept")
+	require.Equal(t, "off", tool(t, pat, plan.Rack, "notes", "fail").Mode, "what a person set is left")
+
+	pat1, err := w.env.Auth.UserByUsername(ctx, "pat")
+	require.NoError(t, err)
+	tokens, err := w.env.Auth.Tokens(ctx, pat1.ID)
+	require.NoError(t, err)
+	require.Len(t, tokens, 2, "the relay's token and the shell's")
+	signIns, err := w.env.Auth.CLISessions(ctx, pat1.ID)
+	require.NoError(t, err)
+	require.Empty(t, signIns, "nobody is signed in on a machine")
+	ns, err := pat.Namespace(ctx, "")
+	require.NoError(t, err)
+	require.Len(t, ns.Connections, 3)
+
+	// The shell's token is revoked, and it is made again.
+	for _, made := range tokens {
+		if made.Name == devseed.TokenName {
+			require.NoError(t, w.env.Auth.RevokeToken(ctx, pat1.ID, made.ID))
+		}
+	}
+	require.NoError(t, devseed.Rack(ctx, pat, plan, token))
+	require.NotEqual(t, before[1], secret(t, token))
+	_, err = (&api.Client{Server: w.url, Credential: secret(t, token)}).Whoami(ctx)
+	require.NoError(t, err)
+
+	// The relay's token is revoked: its relay is dropped, and the seeding
+	// makes another, the only one of its name.
+	for _, made := range tokens {
+		if made.Name == devseed.RelayTokenName {
+			require.NoError(t, w.env.Auth.RevokeToken(ctx, pat1.ID, made.ID))
+		}
+	}
+	require.NoError(t, devseed.Account(ctx, w.env.Auth, "pat", signIn))
+	require.NotEqual(t, before[0], secret(t, signIn))
+	tokens, err = w.env.Auth.Tokens(ctx, pat1.ID)
+	require.NoError(t, err)
+	relays := 0
+	for _, made := range tokens {
+		if made.Name == devseed.RelayTokenName {
+			relays++
+			require.True(t, made.Manage)
+		}
+	}
+	require.Equal(t, 1, relays)
+}
+
+// Rule: when the seeding is told another person, the shell is given that
+// person's token, not the one left from before.
+func TestSeedingFollowsThePersonItIsTold(t *testing.T) {
+	w := newWorld(t)
+	w.env.User(t, "sam", false)
+	ctx := t.Context()
+	dir := t.TempDir()
+	relayToken, token := filepath.Join(dir, "relay", "token"), filepath.Join(dir, "shell", "token")
+	plan := devseed.Default()
+	plan.Wait = 30 * time.Second
+
+	for _, name := range []string{"pat", "sam"} {
+		require.NoError(t, devseed.Account(ctx, w.env.Auth, name, relayToken))
+		as := &api.Client{Server: w.url, Credential: secret(t, relayToken)}
+		w.relay(t, plan, as.Credential)
+		require.NoError(t, devseed.Rack(ctx, as, plan, token))
+		who, err := (&api.Client{Server: w.url, Credential: secret(t, token)}).Whoami(ctx)
+		require.NoError(t, err)
+		require.Equal(t, name, who.Username)
+	}
+}
+
+func tool(t *testing.T, c *api.Client, rack, connection, name string) api.Tool {
+	t.Helper()
+	have, err := c.RackConnection(t.Context(), "", rack, connection, api.ToolFilter{Limit: 100})
+	require.NoError(t, err)
+	for _, tool := range have.Tools {
+		if tool.Name == name {
+			return tool
+		}
+	}
+	t.Fatalf("%s has no tool %s", connection, name)
+	return api.Tool{}
+}
+
+// Rule: the seeding acts only for a person who is there, and says so when
+// the one it is told is not.
+func TestSeedingStopsForAPersonWhoIsNotThere(t *testing.T) {
+	w := newWorld(t)
+	path := filepath.Join(t.TempDir(), "relay-token")
+	err := devseed.Account(t.Context(), w.env.Auth, "nobody", path)
+	require.ErrorContains(t, err, `there is no user "nobody"`)
+	require.NoFileExists(t, path)
+}
+
+// Rule: the seeding does not wait for ever for a relay that never comes.
+func TestSeedingStopsWithoutItsRelay(t *testing.T) {
+	w := newWorld(t)
+	dir := t.TempDir()
+	signIn := filepath.Join(dir, "relay-token")
+	require.NoError(t, devseed.Account(t.Context(), w.env.Auth, "pat", signIn))
+	plan := devseed.Default()
+	plan.Wait = 0
+	err := devseed.Rack(t.Context(), &api.Client{Server: w.url, Credential: secret(t, signIn)}, plan, filepath.Join(dir, "token"))
+	require.ErrorContains(t, err, `does not offer the server "notes"`)
+	require.NoFileExists(t, filepath.Join(dir, "token"))
+}
