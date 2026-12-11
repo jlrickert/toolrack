@@ -5,18 +5,18 @@ Toolrack is a multi-user gateway for MCP servers. Agents connect to toolrack ins
 What it does today:
 
 - **One address for every server.** You add the MCP servers you use as connections. Your agents connect to toolrack and reach the tools of all of them.
-- **You choose the tools.** A rack includes the connections you pick, and each tool in it is off or direct. An agent sees and calls only the tools that are direct in its rack, and a direct call runs at once.
+- **You choose the tools.** A rack includes the connections you pick, and each tool in it is off, direct or draft. An agent sees only the tools that are direct or draft in its rack, and a direct call runs at once.
+- **Drafts.** A call to a draft tool is not run. The agent writes it into a draft, a list of calls it can keep revising without touching live data. You read the draft and apply it, and only then do its calls run.
 - **A changed tool is held.** When a server changes a tool you turned on, agents stop seeing it until you have read the change and accepted it.
 - **Credentials stay with toolrack.** A connection's credential is stored encrypted and sent only to its server. Your agents never hold it.
 - **Accounts for a team.** Each person has their own connections, which nobody else sees. People sign in with a password or through an OpenID Connect provider such as Keycloak, and programs use access tokens.
 
 Planned, and not built yet:
 
-- **Drafts.** A draft call is recorded into a script of tool calls that the agent can keep revising without touching live data. A person reviews the draft and applies it.
 - **Rules on the shape of a call.** The same tool can be direct when a parameter points at a local target and draft-only when it points at production.
 - **Raises.** Direct access granted for a limited time.
 
-> **Status:** early. Start with [Connections and tools](docs/connections.md) and [Connecting an agent](docs/agents.md).
+> **Status:** early. Start with [Connections and tools](docs/connections.md), [Drafts](docs/drafts.md) and [Connecting an agent](docs/agents.md).
 
 ## Binaries
 

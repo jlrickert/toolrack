@@ -42,10 +42,15 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | `POST /api/v1/namespaces/~/connections/NAME/tools` | Decides about several tools in one request: modes to set, and changed definitions to accept. |
 | `DELETE /api/v1/namespaces/~/connections/NAME` | Removes the connection, its tools and its credential. |
 | `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first, each with its rack. `outcome` and `q` narrow them. |
+| `GET /api/v1/namespaces/~/drafts` | The namespace's [drafts](drafts.md), open ones first. `state`, `q`, `limit` and `offset` choose which. |
+| `GET /api/v1/namespaces/~/drafts/ID` | One draft with its steps. |
+| `POST /api/v1/namespaces/~/drafts/ID/apply` | Starts the steps you name, of the version you read. Answers 202: the steps run afterwards. |
+| `POST /api/v1/namespaces/~/drafts/ID/note` | Sends the draft back to its agent: `{"note": "..."}`. |
+| `DELETE /api/v1/namespaces/~/drafts/ID` | Discards an open draft. Nothing in it runs. |
 | `GET /api/v1/namespaces/~/racks` | The namespace's racks, each with its address, the tools it offers, and the tokens made for it. |
 | `POST /api/v1/namespaces/~/racks` | Makes a rack: `{"name": "review"}`. It offers nothing until it includes a connection. |
-| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are direct in the rack. |
-| `PUT /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Includes a connection in the rack: `{"mode": "off"}` or `{"mode": "direct"}`, the mode its tools start at. For a connection already in the rack it sets that mode again. |
+| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are direct and how many draft in the rack. |
+| `PUT /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Includes a connection in the rack: `{"mode": "off"}`, `{"mode": "direct"}` or `{"mode": "draft"}`, the mode its tools start at. For a connection already in the rack it sets that mode again. |
 | `GET /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | A connection as the rack has it, with its tools and their modes there. `q`, `state`, `limit` and `offset` choose which tools. 404 when the rack does not include it. |
 | `DELETE /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Takes the connection out of the rack, and forgets the modes set for its tools there. |
 | `DELETE /api/v1/namespaces/~/racks/NAME` | Removes the rack and revokes the tokens made for it. `default` cannot be removed. |
@@ -85,7 +90,7 @@ Modes are set in the rack `"rack"` names, and in `default` without it:
 {"rack": "review", "modes": [{"tool": 12, "hash": "f644...", "mode": "direct"}]}
 ```
 
-A tool's `mode` is the mode a call to it meets in the rack: `off` or `direct`. Its `setting` is what you set for the tool itself: one of those, or `inherit` when it follows its connection's starting mode. Send `"mode": "inherit"` to take a tool's own setting away. `late` is true for a tool the server added after the starting mode was set: it is off until you set it, or set the starting mode again. Setting a tool's mode in a rack that does not include its connection includes it, with every other tool off.
+A tool's `mode` is the mode a call to it meets in the rack: `off`, `direct` or `draft`. Its `setting` is what you set for the tool itself: one of those, or `inherit` when it follows its connection's starting mode. Send `"mode": "inherit"` to take a tool's own setting away. `late` is true for a tool the server added after the starting mode was set: it is off until you set it, or set the starting mode again. Setting a tool's mode in a rack that does not include its connection includes it, with every other tool off.
 
 Accepting a definition is of the tool, in every rack. The answer says how many modes were set and how many decisions were left alone as `stale`. A decision is stale when the tool's definition changed after you read it: what you read is not what would be turned on. Read the connection again and decide about what is there now.
 
@@ -97,7 +102,23 @@ An answer with more calls after it has a `next`. Send it back as `after` to get 
 GET /api/v1/namespaces/~/calls?after=MjAyNi0x...
 ```
 
-Nothing of a call's arguments or result is kept, so a call's record holds neither.
+Nothing of a call's arguments or result is kept, so a call's record holds neither. A call with the outcome `drafted` was made to a draft tool and not run. A call that was a step of a draft carries the draft's id as `draft`.
+
+### Drafts
+
+A draft's `state` is `open`, `applying`, `applied` or `discarded`, and its `version` counts the changes its agent made. Each step has an `id`, the `tool` and `arguments` it would call with, the tool's `mode` now, and a `problem` when it would not run if you applied now.
+
+Apply names the version you read and the steps to run:
+
+```json
+{"version": 4, "steps": [31, 32]}
+```
+
+Steps you do not name are skipped. A version that is no longer the draft's is refused with 422: read the draft again. Apply answers as soon as the draft is taken. Read the draft until its `state` is `applied` to see how each step went: `ok`, `tool_error`, `failed` for one that did not run or whose server could not be reached, `skipped`, or `unknown` for one that was sent and got no recorded answer, which may or may not have run. A step that ran carries its server's `result`.
+
+A draft's title, summary, arguments and results are text an agent or a server wrote. Treat them as data.
+
+Reading drafts needs a credential that reads. Applying, sending back and discarding need one that manages. A server whose `capabilities` include `drafts` has these requests.
 
 ## Your account
 

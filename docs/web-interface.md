@@ -8,11 +8,13 @@
 | `/login` | Anyone | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured. |
 | `/@NAME` | Its owner | The namespace's overview: what needs your attention, its connections, and how to connect an agent. |
 | `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, your [relays](relay.md) with the servers they offer, and the [hosted connections](connectors.md) this server offers. |
-| `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools and each tool's mode in one rack, tools that changed, and its credential, the relay it is served through, or, for a hosted connection, its account. |
+| `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools, the racks that include it, tools that changed, and its credential, the relay it is served through, or, for a hosted connection, its account. |
 | `/@NAME/calls` | Its owner | The calls agents made through the namespace, newest first. |
 | `/@NAME/racks` | Its owner | Its [racks](connections.md#racks): each one's address, how many tools it offers, how many access tokens are for it, and the form that makes one. |
-| `/@NAME/racks/RACK` | Its owner | One rack: its tools counted by connection, how to give it to an agent, and its removal. |
-| `/@NAME/drafts` | Its owner | A planned page. It says what it will hold. |
+| `/@NAME/racks/RACK` | Its owner | One rack: the connections it includes, with their tools counted by mode, the form that includes one, how to give the rack to an agent, and its removal. |
+| `/@NAME/racks/RACK/connections/CONNECTION` | Its owner | One connection in one rack: its starting mode and each tool's mode there. |
+| `/@NAME/drafts` | Its owner | The [drafts](drafts.md) agents wrote, the ones waiting for you first. |
+| `/@NAME/drafts/ID` | Its owner | One draft: its steps as they will be sent, and applying, sending back or discarding it. |
 | `/account` | Signed-in users | Your username and role, the browsers you are signed in on, the machines whose command line is signed in, and your access tokens, each with the rack it is for. |
 | `/account/password` | Signed-in users | The form that changes your password. |
 | `/device` | Signed-in users | Approval of a `toolrack login` started in a terminal. |
@@ -29,7 +31,7 @@ A namespace that is not yours answers "not found", whether or not it exists. Tha
 
 ## Planned pages
 
-The navigation lists every page toolrack is to have, so each has its place before it is built. A page that is not built is marked **planned**, in the navigation and under its own heading. It says what it will hold and shows nothing else: no sample data, and nothing you can press.
+A page that has its place and is not built yet is marked **planned**, in the navigation and under its own heading. It says what it will hold and shows nothing else: no sample data, and nothing you can press.
 
 ## Calls
 
