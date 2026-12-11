@@ -259,7 +259,7 @@ const userColumns = `id, username, display_name, email, is_admin, oidc_admin,
 
 // insertNamespace makes the personal namespace of a user just created, in
 // the transaction that created them. It carries their username, so a name
-// a shared namespace holds cannot become a username.
+// another namespace holds cannot become a username.
 const insertNamespace = `INSERT INTO toolrack.namespaces (name, kind, user_id) VALUES ($1, 'personal', $2)`
 
 // joinedUserColumns is userColumns for a query that joins toolrack.users

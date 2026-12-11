@@ -1,7 +1,7 @@
 -- +goose Up
 -- A namespace is what owns connections and the calls made through them.
 -- Every person has a personal one, named after them and removed with them.
--- A shared one has members, which a later migration adds. Because a
+-- A shared one is nobody's own, and nothing here makes one. Because a
 -- person's namespace carries their username and names are unique here,
 -- usernames and namespace names are one pool.
 CREATE TABLE toolrack.namespaces (
@@ -62,7 +62,7 @@ ALTER TABLE toolrack.connections
     ADD COLUMN user_id bigint REFERENCES toolrack.users (id) ON DELETE CASCADE;
 UPDATE toolrack.connections c SET user_id = n.user_id
     FROM toolrack.namespaces n WHERE n.id = c.namespace_id;
--- A connection of a shared namespace has no person to go back to.
+-- A connection of a namespace that is nobody's own has no person to go back to.
 DELETE FROM toolrack.connections WHERE user_id IS NULL;
 DROP INDEX toolrack.connections_relay_server;
 ALTER TABLE toolrack.connections

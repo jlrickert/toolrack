@@ -160,7 +160,7 @@ func TestOIDCNeverTakesOverAnExistingAccount(t *testing.T) {
 		{"", "user"},
 		{"_", "user-2"},
 		{"ada", "ada-3"},
-		// A name a shared namespace holds is taken as well.
+		// A name a namespace that is nobody's own holds is taken as well.
 		{"team", "team-2"},
 	} {
 		subject := "sub-" + strconv.Itoa(i)

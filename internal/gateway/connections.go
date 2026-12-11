@@ -19,7 +19,7 @@ type Connection struct {
 	ID          int64
 	NamespaceID int64
 	// Owner is the person whose personal namespace this is, or zero for a
-	// shared one. A relay is a person's, so a relay connection is reached
+	// namespace that is nobody's own. A relay is a person's, so a relay connection is reached
 	// through its owner.
 	Owner int64
 	Name  string

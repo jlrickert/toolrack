@@ -5,8 +5,8 @@ toolrack has user accounts. A person signs in on the web interface with a userna
 | Who                  | Can open                                                        |
 | -------------------- | --------------------------------------------------------------- |
 | Nobody signed in     | The home page, the sign-in page, the health endpoints, and the [server description](configuration.md#server-description). |
-| A signed-in user     | Their overview, their connections and tools, and their account page. |
-| An administrator     | Everything under `/admin`, including the pages extensions add.  |
+| A signed-in user     | The pages of their own namespace (its overview, connections, tools and calls) and their account page. |
+| An administrator     | Also everything under `/admin`, including the pages extensions add there. |
 
 `toolrack login` also starts without a sign-in: it asks the server for a code, and is signed in only after a signed-in person approves that code in a browser.
 
