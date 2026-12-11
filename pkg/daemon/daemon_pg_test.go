@@ -181,7 +181,7 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	code, body = get("/")
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, body, `href="/login"`)
-	for _, path := range []string{"/admin", "/admin/ext/fake/things", "/fake/mine"} {
+	for _, path := range []string{"/admin", "/admin/ext/fake/things", "/fake/mine", "/account/ext/fake/export", "/@root/ext/fake"} {
 		code, to := do(http.MethodGet, path, nil)
 		require.Equal(t, http.StatusSeeOther, code, path)
 		require.Contains(t, to, "/login?next=", path)
@@ -213,9 +213,27 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.Contains(t, body, "<p>fake page body</p>")
 	require.Contains(t, body, `aria-current="page">Fake things</a>`)
 
+	// The extension's pages for the people who use toolrack: one on the
+	// account, one on every namespace, which is told which namespace.
+	code, body = get("/account")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, body, `<a href="/account/ext/fake/export">Fake export</a> <span class="planned">planned</span>`)
+	code, body = get("/account/ext/fake/export")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, body, "<p>fake account body</p>")
+	require.Contains(t, body, "Planned. This page is not built yet.")
+	code, body = get("/@root/ext/fake")
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, body, "<p>fake usage of root personal=true found=true id=true</p>")
+	require.Contains(t, body, `<a href="/@root/ext/fake" aria-current="page">Fake usage</a>`)
+	code, _ = get("/@nobody/ext/fake")
+	require.Equal(t, http.StatusNotFound, code)
+	_, found := daemon.NamespaceFrom(context.Background())
+	require.False(t, found)
+
 	// An access token is refused outside /api/ before it reaches a route,
 	// an extension's included.
-	for _, path := range []string{"/fake", "/fake/mine", "/admin/ext/fake/things"} {
+	for _, path := range []string{"/fake", "/fake/mine", "/admin/ext/fake/things", "/account/ext/fake/export", "/@root/ext/fake"} {
 		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+path, nil)
 		require.NoError(t, err)
 		req.Header.Set("Authorization", "Bearer trk_0000")
@@ -232,6 +250,7 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 
 	require.Error(t, ext.env.Admin.AddPage(daemon.AdminPage{Path: "late", Title: "Late", Body: nil}),
 		"pages cannot be added once serve is running")
+	require.Error(t, ext.env.Pages.AddToAccount(daemon.Page{Path: "late", Title: "Late", Body: nil}))
 
 	// The server describes itself to the CLI, extension capabilities
 	// included, without sign-in.

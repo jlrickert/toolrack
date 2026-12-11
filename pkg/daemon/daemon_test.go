@@ -49,6 +49,22 @@ func (e *fakeExt) Init(_ context.Context, env daemon.Env) error {
 	if err := env.Capabilities.Retire("old-things"); err != nil {
 		return err
 	}
+	if err := env.Pages.AddToAccount(daemon.Page{
+		Path: "export", Title: "Fake export", Planned: true,
+		Body: func(*http.Request) (template.HTML, error) { return "<p>fake account body</p>", nil },
+	}); err != nil {
+		return err
+	}
+	if err := env.Pages.AddToNamespace(daemon.Page{
+		Title: "Fake usage",
+		Body: func(r *http.Request) (template.HTML, error) {
+			ns, ok := daemon.NamespaceFrom(r.Context())
+			return template.HTML(fmt.Sprintf("<p>fake usage of %s personal=%t found=%t id=%t</p>", //nolint:gosec // escaped
+				template.HTMLEscapeString(ns.Name), ns.Personal, ok, ns.ID != 0)), nil
+		},
+	}); err != nil {
+		return err
+	}
 	return env.Admin.AddPage(daemon.AdminPage{
 		Path:  "things",
 		Title: "Fake things",

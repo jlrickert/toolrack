@@ -29,3 +29,29 @@ func TestAdminAddPageValidates(t *testing.T) {
 	reg.sealed = true
 	require.ErrorContains(t, a.AddPage(AdminPage{Path: "late", Title: "Late", Body: body}), "Init")
 }
+
+func TestPagesAreAddedToTheirPlace(t *testing.T) {
+	reg := &adminRegistry{}
+	p := &Pages{ext: "usage", reg: reg}
+	body := func(*http.Request) (template.HTML, error) { return "", nil }
+
+	// The account, every namespace and the admin interface each have the
+	// extension's prefix to themselves.
+	require.NoError(t, p.AddToAccount(Page{Path: "export", Title: "Export", Body: body}))
+	require.NoError(t, p.AddToNamespace(Page{Path: "export", Title: "Export", Group: "Reports", Planned: true, Body: body}))
+	require.NoError(t, (&Admin{ext: "usage", reg: reg}).AddPage(AdminPage{Path: "export", Title: "Export", Body: body}))
+	require.ErrorContains(t, p.AddToAccount(Page{Path: "export", Title: "Again", Body: body}), "already registered")
+	require.ErrorContains(t, p.AddToNamespace(Page{Path: "a/b", Title: "Nested", Body: body}), "invalid")
+	require.ErrorContains(t, p.AddToNamespace(Page{Path: "x", Body: body}), "title")
+	require.ErrorContains(t, p.AddToAccount(Page{Path: "y", Title: "No body"}), "Body")
+
+	require.Len(t, reg.pages, 3)
+	require.Equal(t, "/account/ext/usage/export", reg.pages[0].URL())
+	require.Equal(t, "/@pat/ext/usage/export", reg.pages[1].In("pat"))
+	require.True(t, reg.pages[1].Planned)
+	require.Equal(t, "Reports", reg.pages[1].Group)
+
+	reg.sealed = true
+	require.ErrorContains(t, p.AddToNamespace(Page{Path: "late", Title: "Late", Body: body}), "Init")
+	require.Error(t, (*Pages)(nil).AddToAccount(Page{Title: "None", Body: body}))
+}

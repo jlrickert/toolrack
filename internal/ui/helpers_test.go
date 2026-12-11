@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -95,13 +96,19 @@ func newGateway(t *testing.T, env *authtest.Env) *gateway.Service {
 
 // assemble returns the handler toolrackd serves: the API and the interface
 // behind the sign-in middleware. A nil gateway is a server without one.
-func assemble(t *testing.T, env *authtest.Env, gw *gateway.Service) http.Handler {
+func assemble(t *testing.T, env *authtest.Env, gw *gateway.Service, pages ...ui.Page) http.Handler {
 	t.Helper()
 	lib := env.Core(gw, nil)
 	guard := authtest.Guard(t, lib, httpauth.Options{})
+	var exts []string
+	for _, p := range pages {
+		if !slices.Contains(exts, p.Extension) {
+			exts = append(exts, p.Extension)
+		}
+	}
 	mounts := []func(chi.Router){
 		api.MountAccount(api.AccountOptions{Core: lib, Guard: guard}),
-		ui.Mount(ui.Options{Core: lib, Guard: guard, Clock: env.Clock, Migrations: current}),
+		ui.Mount(ui.Options{Core: lib, Guard: guard, Clock: env.Clock, Migrations: current, Extensions: exts, Pages: pages}),
 	}
 	if gw != nil {
 		mounts = append(mounts, api.MountGateway(api.GatewayOptions{Core: lib}))
@@ -119,10 +126,11 @@ func site(t *testing.T, env *authtest.Env) string {
 	return siteWith(t, env, newGateway(t, env))
 }
 
-// siteWith is site with the gateway the test made, or with none.
-func siteWith(t *testing.T, env *authtest.Env, gw *gateway.Service) string {
+// siteWith is site with the gateway the test made, or with none, and with
+// the pages an extension adds.
+func siteWith(t *testing.T, env *authtest.Env, gw *gateway.Service, pages ...ui.Page) string {
 	t.Helper()
-	srv := httptest.NewServer(assemble(t, env, gw))
+	srv := httptest.NewServer(assemble(t, env, gw, pages...))
 	t.Cleanup(srv.Close)
 	return srv.URL
 }

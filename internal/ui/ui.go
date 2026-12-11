@@ -51,16 +51,36 @@ const (
 	GalleryPath = adminPath + "/components"
 )
 
-// Page is an admin page contributed by an extension.
+// Place is where an extension's page sits.
+type Place int
+
+const (
+	// InAdmin is under /admin, for administrators.
+	InAdmin Place = iota
+	// InAccount is under /account, for whoever is signed in.
+	InAccount
+	// InNamespace is under every namespace, /@name, for whoever may open it.
+	InNamespace
+)
+
+// Page is a page contributed by an extension.
 type Page struct {
 	// Extension is the name of the extension that owns the page.
 	Extension string
-	// Path is the page's address below /admin/ext/<Extension>. Empty means
-	// that address itself.
+	// Place is where the page sits. The zero value is under /admin.
+	Place Place
+	// Path is the page's address below its place's /ext/<Extension>. Empty
+	// means that address itself.
 	Path string
 	// Title is the navigation label and the page heading.
 	Title string
-	// Body returns the page's content, which is placed inside the admin layout.
+	// Group is the heading a namespace page's entry sits under in the
+	// navigation. Empty means the extension's name.
+	Group string
+	// Planned marks a page that is not built yet, in the navigation and
+	// under its heading.
+	Planned bool
+	// Body returns the page's content, which is placed inside the layout.
 	Body func(r *http.Request) (template.HTML, error)
 }
 
@@ -70,13 +90,41 @@ var pagePath = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // lower-case letters and digits in groups joined by single hyphens.
 func ValidPagePath(path string) bool { return path == "" || pagePath.MatchString(path) }
 
-// URL returns the page's address.
+// URL returns the address of a page under /admin or /account. A namespace's
+// page has one address for each namespace: In gives it.
 func (p Page) URL() string {
-	u := adminPath + "/ext/" + p.Extension
+	if p.Place == InAccount {
+		return p.below(accountPath)
+	}
+	return p.below(adminPath)
+}
+
+// heading is the heading the page's entry sits under in the navigation.
+func (p Page) heading() string {
+	if p.Group != "" {
+		return p.Group
+	}
+	return p.Extension
+}
+
+// In returns the address of a namespace's page in the namespace named.
+func (p Page) In(namespace string) string { return p.below(namespaceURL(namespace)) }
+
+func (p Page) below(place string) string {
+	u := place + "/ext/" + p.Extension
 	if p.Path != "" {
 		u += "/" + p.Path
 	}
 	return u
+}
+
+type namespaceKey struct{}
+
+// NamespaceFrom returns the namespace a request for an extension's
+// namespace page is about. The core answered with it for whoever asked.
+func NamespaceFrom(ctx context.Context) (core.Namespace, bool) {
+	ns, ok := ctx.Value(namespaceKey{}).(core.Namespace)
+	return ns, ok
 }
 
 // Options configures the interface.
@@ -87,7 +135,7 @@ type Options struct {
 	Extensions []string
 	// Capabilities names what the server offers the CLI.
 	Capabilities []string
-	// Pages are the extensions' admin pages. The caller has validated them.
+	// Pages are the extensions' pages. The caller has validated them.
 	Pages []Page
 	// Ready reports whether the database answers. Nil means always ready.
 	Ready func(ctx context.Context) error
@@ -165,7 +213,12 @@ type handler struct {
 	// etags maps a static file's path below /static/ to its entity tag.
 	etags map[string]string
 	// pages are a namespace's pages on this server, in the rail's order.
-	pages []page
+	// nsExt are the pages extensions add to every namespace, and
+	// accountExt the ones they add to the account, in each extension's
+	// order.
+	pages      []page
+	nsExt      []Page
+	accountExt []Page
 	// nav is the rail of the admin pages. exts and caps are what the status
 	// page lists.
 	nav  []navGroup
@@ -197,9 +250,15 @@ func Mount(opts Options) func(chi.Router) {
 		ext := extension{Name: name}
 		group := navGroup{Title: name}
 		for _, p := range opts.Pages {
-			if p.Extension == name {
+			switch {
+			case p.Extension != name:
+			case p.Place == InNamespace:
+				h.nsExt = append(h.nsExt, p)
+			case p.Place == InAccount:
+				h.accountExt = append(h.accountExt, p)
+			default:
 				ext.Pages = append(ext.Pages, p)
-				group.Items = append(group.Items, navItem{Title: p.Title, URL: p.URL()})
+				group.Items = append(group.Items, navItem{Title: p.Title, URL: p.URL(), Planned: p.Planned})
 			}
 		}
 		h.exts = append(h.exts, ext)
@@ -219,7 +278,9 @@ func Mount(opts Options) func(chi.Router) {
 		admin.Get(adminPath, h.serveAdmin)
 		admin.Get(statusPath, h.serveStatus)
 		for _, p := range opts.Pages {
-			admin.Get(p.URL(), h.serveExtensionPage(p))
+			if p.Place == InAdmin {
+				admin.Get(p.URL(), h.serveExtensionPage(p))
+			}
 		}
 		if opts.Gallery {
 			admin.Get(GalleryPath, h.serveGallery)
@@ -236,6 +297,12 @@ func Mount(opts Options) func(chi.Router) {
 			r.Use(httpauth.RequireSession)
 			h.mountAccount(r)
 			h.mountNamespace(r)
+			for _, p := range h.accountExt {
+				r.Get(p.URL(), h.serveExtensionPage(p))
+			}
+			for _, p := range h.nsExt {
+				r.Get(p.In("{namespace}"), h.serveExtensionPage(p))
+			}
 		})
 	}
 }
@@ -246,18 +313,41 @@ func (h *handler) hasTools() bool { return h.core != nil && h.core.HasGateway() 
 // hasProvider reports whether people can sign in through a provider.
 func (h *handler) hasProvider() bool { return h.core != nil && h.core.HasProvider() }
 
-// serveExtensionPage shows an extension's page inside the admin layout.
+// extensionData is what an extension's page shows.
+type extensionData struct {
+	Body    template.HTML
+	Planned bool
+}
+
+// serveExtensionPage shows an extension's page inside the layout of the
+// place it sits in. A namespace's page asks the core for the namespace like
+// any page does, and the extension is told which one it is.
 func (h *handler) serveExtensionPage(p Page) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		var v view
+		switch p.Place {
+		case InNamespace:
+			ns, err := h.core.Open(r.Context(), actor(r), namespaceIn(r))
+			if !h.answer(w, r, "opening a namespace failed", err) {
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), namespaceKey{}, ns))
+			v = h.userView(r, p.Title, ns.Name, p.In(ns.Name))
+			v.Crumb = &crumb{Title: p.Extension}
+		case InAccount:
+			v = h.userView(r, p.Title, actor(r).Person.Username, accountPath)
+			v.Crumb = &crumb{Title: "Your account", URL: accountPath}
+		default:
+			v = h.adminView(r, p.Title, p.URL())
+			v.Crumb = &crumb{Title: p.Extension}
+		}
 		body, err := p.Body(r)
 		if err != nil {
 			// The cause stays in the log.
-			h.log.Error("admin page failed", "extension", p.Extension, "page", p.URL(), "error", err)
+			h.log.Error("extension page failed", "extension", p.Extension, "page", r.URL.Path, "error", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		v := h.adminView(r, p.Title, p.URL())
-		v.Crumb = &crumb{Title: p.Extension}
-		show(h, w, h.t.extension, v, body)
+		show(h, w, h.t.extension, v, extensionData{Body: body, Planned: p.Planned})
 	}
 }
