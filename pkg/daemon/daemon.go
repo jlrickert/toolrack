@@ -80,6 +80,11 @@ type Env struct {
 	// Auth guards the extension's own routes. UserFrom tells a handler who
 	// a request is from.
 	Auth *Auth
+	// People looks accounts up, by id or by username.
+	People *People
+	// Connectors lists the connector services behind hosted connections,
+	// and lets the extension say who may use each.
+	Connectors *Connectors
 }
 
 // Main runs toolrackd with the given extensions and returns the process exit code.
@@ -231,6 +236,9 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 			if !box.HasKey() {
 				log.Warn("connections cannot store credentials: set " + config.EnvSecretKey + " (or its _FILE form) to " + keyAdvice)
 			}
+			// Who may use a connector is an extension's to say, from Init,
+			// which runs once the gateway is built.
+			hosted := &connectorRegistry{}
 			connectors := make([]gateway.ConnectorConfig, 0, len(cfg.Connectors))
 			for _, c := range cfg.Connectors {
 				one := gateway.ConnectorConfig{Name: c.Name, URL: c.URL, Secret: c.Secret.Reveal()}
@@ -243,8 +251,9 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 			tools := gateway.New(pool, gateway.Options{
 				Box: box, Guard: netguard.Guard{Allow: cfg.UpstreamAllow},
 				Logger: log, Clock: rt.Clock(), Version: version,
-				Connectors: connectors,
+				Connectors: connectors, Access: hosted.access(),
 			})
+			hosted.list = tools.Connectors
 			// Deferred after the pool, so it runs before the pool closes.
 			defer tools.Close()
 
@@ -260,6 +269,8 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 					Pages:        &Pages{ext: ext.Name(), reg: admin},
 					Capabilities: &Capabilities{ext: ext.Name(), reg: caps},
 					Auth:         &Auth{},
+					People:       &People{accounts: accounts},
+					Connectors:   &Connectors{reg: hosted},
 				}
 				if err := ext.Init(ctx, env); err != nil {
 					return fmt.Errorf("extension %s: init: %w", ext.Name(), err)
@@ -284,7 +295,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				caps.offered = append(caps.offered, api.CapOIDCLogin)
 				log.Info("sign-in through a provider is on", "issuer", cfg.OIDC.Issuer)
 			}
-			admin.sealed, caps.sealed = true, true
+			admin.sealed, caps.sealed, hosted.sealed = true, true, true
 
 			// The engines are built above; from here on everything a
 			// request can do goes through the core.

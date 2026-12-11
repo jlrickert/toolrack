@@ -36,6 +36,18 @@ func UserFrom(ctx context.Context) (User, bool) {
 	return User{ID: u.ID, Username: u.Username, Name: u.Name(), Admin: u.Admin(), ByCredential: a.ByCredential()}, true
 }
 
+// FormTokenField is the name of the hidden field a form on an extension's
+// page carries FormToken in.
+const FormTokenField = httpauth.CSRFField
+
+// FormToken returns the token a form must send back, in a field named
+// FormTokenField, for toolrackd to accept a request from a browser that
+// changes state. It is the signed-in session's, and empty when the request
+// is not from a browser session. toolrackd checks it before a request that
+// is not a GET reaches an extension's route, so a route checks nothing
+// itself: a form without the field is refused.
+func FormToken(ctx context.Context) string { return httpauth.CSRFToken(ctx) }
+
 // Auth guards an extension's own routes. toolrackd passes one to Init in Env.
 //
 // Every request already passes through toolrackd's sign-in handling before
