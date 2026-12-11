@@ -99,7 +99,7 @@ func TestModesOfAToolThatChangedMeanwhileAreLeft(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	require.Equal(t, page+"?notice=modes-stale", resp.header.Get("Location"))
 	_, body = b.get(resp.header.Get("Location"))
-	require.Contains(t, body, `<p class="flash warn" role="status">Some tools changed while you were looking`)
+	require.Contains(t, body, `<div class="toast warn" role="status"><p>Some tools changed while you were looking`)
 	require.NotContains(t, body, "The modes were saved.")
 	require.Equal(t, gateway.ModeOff, gatewaytest.Tool(t, svc, c, "echo").Mode, "what Pat did not read is not turned on")
 }

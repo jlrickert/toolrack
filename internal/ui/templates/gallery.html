@@ -58,13 +58,23 @@
   <div class="unit-label"><h2>Flash</h2><span class="count">flash</span></div>
   <div class="unit-body">
     <p class="flash">A plain note.</p>
-    <p class="flash ok" role="status">The change was saved.</p>
     <p class="flash warn">You are using a password someone else chose. Choose your own to continue.</p>
     <p class="flash err" role="alert">That username is taken. Choose another.</p>
     <div class="flash ok" role="status">
       <p>Your new access token. Copy it now: it is not shown again.</p>
       <p class="secret">trk_example0000000000000000000000000000</p>
     </div>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Toast</h2><span class="count">toasts, toast</span></div>
+  <div class="unit-body">
+    <div class="toasts">
+      <div class="toast ok" role="status"><p>The change was saved.</p><button type="button" class="link" data-close>Close</button></div>
+      <div class="toast warn" role="status"><p>Some tools changed while you were looking. Read the list again before you save.</p><button type="button" class="link" data-close>Close</button></div>
+    </div>
+    <p class="hint">What a change answers with. On a page the toasts float over the top right corner, so nothing moves: <code>ok</code> goes by itself after a few seconds, and <code>warn</code> stays until it is closed. Here they are held in place. Why a form was refused is a <code>flash err</code> in the page, by the form.</p>
   </div>
 </section>
 
