@@ -28,6 +28,7 @@ func (h *handler) mountAccount(r chi.Router) {
 	r.Post(tokensPath, h.postToken)
 	r.Post(tokensPath+"/{id}/revoke", h.postTokenRevoke)
 	r.Post(accountPath+"/sessions/close-others", h.postCloseOthers)
+	r.Post(accountPath+"/theme", h.postTheme)
 	r.Post(cliPath+"/{id}/close", h.postCLIClose)
 	r.Get(httpauth.PasswordPath, h.servePassword)
 	r.Post(httpauth.PasswordPath, h.postPassword)
@@ -154,6 +155,8 @@ type accountData struct {
 	// where the person's overview says how to connect an agent.
 	HasTools  bool
 	AgentsURL string
+	// Theme is the select of the theme the person's pages are shown in.
+	Theme selectField
 	// More are the pages extensions add to the account.
 	More []navItem
 }
@@ -179,6 +182,10 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 		NewToken:      newToken,
 		HasTools:      h.hasTools(),
 		AgentsURL:     namespaceURL(actor(r).Person.Username) + "#agents",
+	}
+	data.Theme = selectField{Name: "theme", Label: "Theme", LabelHidden: true}
+	for _, t := range core.Themes() {
+		data.Theme.Options = append(data.Theme.Options, option{Value: t.Name, Label: t.Title, Selected: t.Name == user.Theme})
 	}
 	if len(account.Racks) > 0 {
 		data.Rack = selectField{Name: "rack", Label: "For the rack"}
@@ -266,6 +273,17 @@ func (h *handler) postCloseOthers(w http.ResponseWriter, r *http.Request) {
 		what:  "other sessions closed",
 		again: func(problem string) { h.renderAccount(w, r, "", problem) },
 		to:    accountPath, notice: noticeSessions,
+	})
+}
+
+func (h *handler) postTheme(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	theme := r.PostFormValue("theme")
+	h.settle(w, r, h.core.SetTheme(r.Context(), actor(r), theme), change{
+		what:  "theme chosen",
+		attrs: []any{"theme", theme},
+		again: func(problem string) { h.renderAccount(w, r, "", problem) },
+		to:    accountPath, notice: noticeTheme,
 	})
 }
 

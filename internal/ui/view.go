@@ -410,6 +410,7 @@ var (
 	noticePasswordReset = newNotice("password-reset", "The password was reset. The user was signed out everywhere, the command line included, and their access tokens were revoked.")
 	noticeTokensRevoked = newNotice("tokens-revoked", "The user's access tokens were revoked, and their command line was signed out.")
 	noticePassword      = newNotice("password", "Your password was changed. Your other browsers were signed out.")
+	noticeTheme         = newNotice("theme", "The theme was changed.")
 	noticeSessions      = newNotice("sessions", "Your other browsers were signed out.")
 	noticeTokenRevoked  = newNotice("token-revoked", "The access token was revoked.")
 	noticeCLIApproved   = newNotice("cli-approved", "The CLI is signed in. You can close this page.")

@@ -377,6 +377,13 @@ var workflows = []workflow{
 		page: &request{method: "POST", path: "/account/sessions/close-others", form: none},
 	},
 	{
+		name: "choose their theme", kind: account, method: "SetTheme",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.SetTheme(ctx, a, "not a theme")
+		},
+		page: &request{method: "POST", path: "/account/theme", form: form("theme", "not a theme")},
+	},
+	{
 		name: "change their password", kind: account, method: "ChangePassword",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
 			return c.ChangePassword(ctx, a, "not the password", "one new password", "another new password")

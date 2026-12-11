@@ -109,6 +109,9 @@ type User struct {
 	MustChangePassword bool
 	DisabledAt         *time.Time
 	CreatedAt          time.Time
+	// Theme names the theme the user chose for the interface. Empty is the
+	// default one.
+	Theme string
 }
 
 // Admin reports whether the user is an administrator, by either grant.
@@ -255,7 +258,7 @@ func digest(secret string) string {
 // alias: the personal namespace is found by the table's name.
 const userColumns = `id, username, display_name, email, is_admin, oidc_admin,
 	password_hash IS NOT NULL, must_change_password, disabled_at, created_at,
-	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = users.id), 0)`
+	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = users.id), 0), theme`
 
 // insertNamespace makes the personal namespace of a user just created, in
 // the transaction that created them, and the rack every namespace starts
@@ -272,13 +275,14 @@ const DefaultRack = "default"
 // as u.
 const joinedUserColumns = `u.id, u.username, u.display_name, u.email, u.is_admin, u.oidc_admin,
 	u.password_hash IS NOT NULL, u.must_change_password, u.disabled_at, u.created_at,
-	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = u.id), 0)`
+	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = u.id), 0), u.theme`
 
 // userDest is where a row of userColumns or joinedUserColumns is scanned.
 func userDest(u *User) []any {
 	return []any{
 		&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.IsAdmin, &u.OIDCAdmin,
 		&u.HasPassword, &u.MustChangePassword, &u.DisabledAt, &u.CreatedAt, &u.NamespaceID,
+		&u.Theme,
 	}
 }
 
@@ -760,6 +764,13 @@ func (s *Service) Sessions(ctx context.Context, userID int64, current *Session) 
 		out = append(out, info)
 	}
 	return out, rows.Err()
+}
+
+// SetTheme records the theme a user chose for the interface. The caller
+// has checked that it names one.
+func (s *Service) SetTheme(ctx context.Context, userID int64, theme string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE toolrack.users SET theme = $2 WHERE id = $1`, userID, theme)
+	return err
 }
 
 // CloseOtherSessions ends every session of the user except keep.

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jlrickert/toolrack/internal/auth"
@@ -237,6 +238,44 @@ func (s *Service) CloseOtherSessions(ctx context.Context, a Actor) error {
 		return nil
 	}
 	return s.accounts.CloseOtherSessions(ctx, a.Person.ID, *a.Session)
+}
+
+// Theme is one of the looks a person can give the interface.
+type Theme struct {
+	// Name is what is stored and what the stylesheet knows it by. The
+	// default theme's is empty.
+	Name string
+	// Title is its name for a person.
+	Title string
+}
+
+// Themes are the themes there are, the default first. The interface's
+// stylesheet has the colors of each.
+func Themes() []Theme {
+	return []Theme{
+		{"", "Cortex"},
+		{"synapse", "Synapse"},
+		{"gyrus", "Gyrus"},
+		{"dendrite", "Dendrite"},
+		{"myelin", "Myelin"},
+		{"limbic", "Limbic"},
+		{"caldera", "Caldera"},
+		{"topofold", "Topofold"},
+		{"kanagawa-wave", "Kanagawa Wave"},
+		{"kanagawa-dragon", "Kanagawa Dragon"},
+	}
+}
+
+// SetTheme chooses the theme the actor's pages are shown in, by its name.
+// It is theirs alone: nobody sets another person's.
+func (s *Service) SetTheme(ctx context.Context, a Actor, name string) error {
+	if err := s.allow(a, Account); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(Themes(), func(t Theme) bool { return t.Name == name }) {
+		return refusal("Choose one of the themes listed.")
+	}
+	return s.accounts.SetTheme(ctx, a.Person.ID, name)
 }
 
 // ChangePassword sets the actor's password. current is the one they have,
