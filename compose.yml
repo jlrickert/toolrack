@@ -5,7 +5,7 @@
 #   migrate, toolrackd      toolrackd itself in containers (profile `stack`, `mise run stack`)
 #   seed-account, relay,    something to try in that stack: a relay offering three test MCP
 #   seed-rack               servers, their connections, and the rack `dev` (profiles `stack`, `seed`)
-#   shell                   a shell with an agent harness, given that rack (`mise run shell`)
+#   shell                   a shell signed in as you, with an agent harness (`mise run shell`)
 #
 # The defaults here are throwaway development values for containers bound to
 # loopback. Never reuse them anywhere else. To change one, copy .env.example to
@@ -125,7 +125,7 @@ services:
         condition: service_completed_successfully
 
   # Adds the relay's servers as connections, makes the rack `dev` with every
-  # mode in it, and writes the shell an access token for that rack. What is
+  # mode in it, and writes the shell an access token that manages. What is
   # already there is left alone.
   # `mise run stack` runs it once the rest is up, so what it says is shown.
   seed-rack:
@@ -142,13 +142,14 @@ services:
       relay:
         condition: service_started
 
-  # `mise run shell`. It holds the rack's token and nothing that manages:
-  # the relay's token, which manages, is not mounted here.
+  # `mise run shell`. It signs in with a managing token of its own, so the
+  # shell does what its person does. The harness in it is denied the
+  # toolrack command and the sign-in's files by dev/harness-settings.json.
   shell:
     profiles: [shell]
     image: localhost/toolrack-dev:dev
     pull_policy: never
-    # Signs in with the rack's token, then runs what it is given, or a shell.
+    # Signs in with the shell's token, then runs what it is given, or a shell.
     entrypoint: ["dev-shell"]
     command: []
     stdin_open: true

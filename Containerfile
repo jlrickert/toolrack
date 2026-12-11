@@ -29,6 +29,9 @@ COPY dev/relay.yaml /etc/toolrack/relay.yaml
 COPY dev/relay.sh /usr/local/bin/dev-relay
 COPY dev/shell.sh /usr/local/bin/dev-shell
 COPY --chown=node:node dev/mcp.json /work/.mcp.json
+# Settings the harness cannot override: it reaches toolrack through MCP, and
+# is denied the toolrack command and the files the shell's sign-in is in.
+COPY dev/harness-settings.json /etc/claude-code/managed-settings.json
 # The volumes mounted here take the owner these directories have.
 RUN mkdir -p /run/devseed/relay /run/devseed/shell /var/lib/harness \
  && chown -R node:node /run/devseed /var/lib/harness /work

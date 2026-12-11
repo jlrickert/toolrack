@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(toolrack *)",
+      "Read(~/.local/state/**)",
+      "Read(//run/devseed/**)"
+    ]
+  }
+}
