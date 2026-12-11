@@ -20,6 +20,10 @@ import (
 // interval (RFC 8628, section 3.2).
 const defaultPollInterval = 5 * time.Second
 
+// withTokenFlag makes `login` a command for a setup with nobody at a
+// terminal.
+const withTokenFlag = "with-token"
+
 func (a *app) loginCmd() *cobra.Command {
 	var (
 		name      string
@@ -31,9 +35,9 @@ func (a *app) loginCmd() *cobra.Command {
 		Short: "Sign in to the toolrack server through your browser",
 		Long: `Sign in to the toolrack server.
 
-The command shows an address and a short code. At a terminal, press Enter to
-open the address in your browser; anywhere else, or with --no-browser, open it
-yourself. Sign in to toolrack there, type the code, and approve. The code is
+The command shows an address and a short code. Press Enter to open the
+address in your browser, or open it yourself; with --no-browser it is never
+opened for you. Sign in to toolrack there, type the code, and approve. The code is
 never part of the address.
 This machine is then signed in to that server: the CLI holds a secret for it,
 saved in a file only you can read. The sign-in acts as you, but cannot
@@ -67,7 +71,8 @@ The token is checked with the server and saved in place of a sign-in. Or set
 			if err != nil {
 				return c.Explain(ctx, api.CapDeviceLogin, err)
 			}
-			interactive := !noBrowser && a.interactive(cmd)
+			// Somebody is at the terminal: the root command saw to that.
+			interactive := !noBrowser
 			// To standard error: standard output stays free for a caller.
 			errOut := cmd.ErrOrStderr()
 			var wait *waitLine
@@ -101,9 +106,9 @@ The token is checked with the server and saved in place of a sign-in. Or set
 	}
 	cmd.Flags().StringVar(&name, "name", "", "what to call this machine on the approval page (default: its hostname)")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "never offer to open a browser: print the address and wait")
-	cmd.Flags().BoolVar(&withToken, "with-token", false, "sign in with an access token read from standard input")
-	cmd.MarkFlagsMutuallyExclusive("with-token", "name")
-	cmd.MarkFlagsMutuallyExclusive("with-token", "no-browser")
+	cmd.Flags().BoolVar(&withToken, withTokenFlag, false, "sign in with an access token read from standard input")
+	cmd.MarkFlagsMutuallyExclusive(withTokenFlag, "name")
+	cmd.MarkFlagsMutuallyExclusive(withTokenFlag, "no-browser")
 	return cmd
 }
 

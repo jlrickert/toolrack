@@ -428,22 +428,16 @@ func TestLoginNeverOpensAnAddressElsewhere(t *testing.T) {
 
 func TestLoginOffersNoBrowserWhenToldNotTo(t *testing.T) {
 	svc, user, url := accountServer(t)
-	for _, flags := range [][]string{{"--no-browser"}, nil} {
-		h := newHarness(t, "1.0.0")
-		b := atTerminal(h)
-		if flags == nil {
-			// Nobody at a terminal: a pipe, or a script.
-			h.opts.Interactive = func() bool { return false }
-		}
-		_, errOut, err := loginAt(t, h, svc, user, true, func(stdin io.Writer, _ func() string) {
-			go func() { _, _ = stdin.Write([]byte("\n")) }()
-		}, append([]string{"--server", url}, flags...)...)
-		require.NoError(t, err)
-		require.Empty(t, b.seen())
-		require.Contains(t, errOut, "To sign in, open this address in your browser:")
-		require.NotContains(t, errOut, "\r", "no line is redrawn")
-		require.NotContains(t, errOut, "Press Enter")
-	}
+	h := newHarness(t, "1.0.0")
+	b := atTerminal(h)
+	_, errOut, err := loginAt(t, h, svc, user, true, func(stdin io.Writer, _ func() string) {
+		go func() { _, _ = stdin.Write([]byte("\n")) }()
+	}, "--server", url, "--no-browser")
+	require.NoError(t, err)
+	require.Empty(t, b.seen())
+	require.Contains(t, errOut, "To sign in, open this address in your browser:")
+	require.NotContains(t, errOut, "\r", "no line is redrawn")
+	require.NotContains(t, errOut, "Press Enter")
 }
 
 func TestLoginWithToken(t *testing.T) {

@@ -65,7 +65,7 @@ was started with.
 Sign in first with "toolrack login". "toolrack relay check" tries the file
 without connecting.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{quietAnnotation: "true"},
+		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
 			c, _, err := a.client()
@@ -100,7 +100,7 @@ without connecting.`,
 It starts each server in the file, lists the tools the relay would offer
 for it, and stops it again. Nothing is sent to a toolrack server.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{quietAnnotation: "true"},
+		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			opts, err := a.relayOptions(cmd, f)
 			if err != nil {

@@ -43,7 +43,7 @@ you approved it with "toolrack trust", and rack: in your config file. When
 none does, the server gives the rack an access token was made for, or your
 default rack. Nothing the agent sends changes it.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{quietAnnotation: "true"},
+		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
 			c, _, err := a.client()

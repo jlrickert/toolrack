@@ -34,8 +34,10 @@ func newHarness(t *testing.T, version string) *harness {
 	return &harness{t: t, rt: rt, version: version, opts: cli.Options{
 		Executable: func() (string, error) { return "/opt/bin/toolrack", nil },
 		Terminal:   func() bool { return false },
-		GOOS:       "linux",
-		GOARCH:     "amd64",
+		// A person runs it, unless a test says an agent or a script does.
+		Interactive: func() bool { return true },
+		GOOS:        "linux",
+		GOARCH:      "amd64",
 	}}
 }
 
@@ -51,11 +53,58 @@ func (h *harness) run(args ...string) (stdout, stderr string, err error) {
 	return out.String(), errOut.String(), err
 }
 
+// unattended makes h a CLI that a program runs: nobody is at a terminal.
+func (h *harness) unattended() *harness {
+	h.opts.Interactive = func() bool { return false }
+	return h
+}
+
 func (h *harness) installed() string {
 	h.t.Helper()
 	data, err := h.rt.ReadFile("/opt/bin/toolrack")
 	require.NoError(h.t, err)
 	return string(data)
+}
+
+func TestCommandsForPeopleNeedATerminal(t *testing.T) {
+	const refused = "is for a person at a terminal"
+	r := chi.NewRouter()
+	api.Mount(api.ServerInfo{Name: "toolrack", Version: "0.2.0"})(r)
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	h := newHarness(t, "1.0.0")
+	h.opts.Releases = updatetest.New(t, "1.0.0", "linux", "amd64").Source
+	require.NoError(t, h.rt.Set(cli.EnvServer, srv.URL))
+
+	// With a person there, each command gets as far as its own work.
+	_, _, err := h.run("server", "info")
+	require.NoError(t, err)
+
+	// What a person does is refused to a program, before anything is read
+	// or sent.
+	h.unattended()
+	for _, args := range [][]string{
+		{"login"}, {"login", "--no-browser"}, {"logout"}, {"whoami"}, {"whoami", "--json"},
+		{"server", "info"}, {"trust"},
+	} {
+		out, _, err := h.run(args...)
+		require.ErrorContains(t, err, refused, "toolrack %v", args)
+		require.Empty(t, out)
+	}
+
+	// What an agent or a service starts, what only reads this build, and a
+	// sign-in by token, run with nobody there. Some fail here for reasons of
+	// their own: this server offers them nothing.
+	for _, args := range [][]string{
+		{"mcp"}, {"relay"}, {"relay", "check"}, {"update", "--check"}, {"version"},
+		{"login", "--with-token"}, {"help"}, {"help", "whoami"}, {"whoami", "--help"},
+		{"completion", "zsh"}, {"__complete", "who"}, {},
+	} {
+		_, _, err := h.run(args...)
+		if err != nil {
+			require.NotContains(t, err.Error(), refused, "toolrack %v", args)
+		}
+	}
 }
 
 func TestMCPNeedsAServerThatOffersIt(t *testing.T) {

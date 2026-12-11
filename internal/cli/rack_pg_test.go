@@ -157,13 +157,12 @@ func TestMCPServesTheRackChosenWhereItStarts(t *testing.T) {
 	require.Empty(t, out, "nothing but MCP goes to standard output")
 
 	// Approving is for a person at a terminal, who says yes.
-	_, _, err = h.run("trust")
+	agent := *h
+	_, _, err = agent.unattended().run("trust")
 	require.ErrorContains(t, err, "a person at a terminal")
 	trust := func(answer string) (string, string, error) {
 		t.Helper()
-		person := *h
-		person.opts.Interactive = func() bool { return true }
-		root := cli.NewRootCmd(person.rt, person.version, person.opts)
+		root := cli.NewRootCmd(h.rt, h.version, h.opts)
 		var stdout, stderr bytes.Buffer
 		root.SetIn(strings.NewReader(answer))
 		root.SetOut(&stdout)

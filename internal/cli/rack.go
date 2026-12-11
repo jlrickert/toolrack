@@ -277,11 +277,9 @@ run this again.
 Run it yourself, at a terminal, after reading the file.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			// Approving is a person's decision. A program that runs this
+			// Approving is a person's decision, and the root command has
+			// seen that one is at the terminal: a program that runs this
 			// for them has decided nothing.
-			if !a.interactive(cmd) {
-				return errors.New("`toolrack trust` is for a person at a terminal: it approves what an agent in this project is given")
-			}
 			wd, err := a.workingDir()
 			if err != nil {
 				return err

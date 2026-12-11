@@ -43,7 +43,7 @@ binary. A toolrackd in the same directory is updated with it.
 A toolrack installed with Homebrew is not replaced: update it with
 "` + update.BrewUpgrade + `". --check works for every install.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{quietAnnotation: "true"},
+		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, out := cmd.Context(), cmd.OutOrStdout()
 
