@@ -33,7 +33,7 @@ func railPages(t *testing.T) (*browser, []string) {
 	b := newBrowser(t, siteWith(t, env, svc))
 	b.signIn("root", authtest.Password)
 	return b, []string{
-		"/@root", "/@root/racks", connectionsURL(root), connectionURL(root, c), connectionURL(root, c) + "?q=echo",
+		"/@root", "/@root/racks", "/@root/calls", connectionsURL(root), connectionURL(root, c), connectionURL(root, c) + "?q=echo",
 		"/account", "/admin", "/admin/users", "/admin/users?q=root", userURL(root),
 	}
 }
@@ -88,7 +88,7 @@ func TestAPageWithoutTheRailIsLoadedWhole(t *testing.T) {
 // sent the list alone.
 func TestAFilterIsSentOnlyItsList(t *testing.T) {
 	b, pages := railPages(t)
-	for target, path := range map[string]string{"tools": pages[4], "accounts": pages[8]} {
+	for target, path := range map[string]string{"tools": pages[5], "accounts": pages[9], "calls": "/@root/calls?q=echo"} {
 		_, whole := b.get(path)
 		require.Contains(t, whole, `hx-target="#`+target+`" hx-swap="outerHTML"`, path)
 
@@ -105,10 +105,16 @@ func TestAFilterIsSentOnlyItsList(t *testing.T) {
 // again, saying why, as the part that goes in the main region.
 func TestARefusedFormAnswersHTMXWithThePageAgain(t *testing.T) {
 	b, pages := railPages(t)
-	connections := pages[2]
+	connections := pages[3]
 	resp, part := b.htmx("main").post(connections, "csrf", b.csrf(connections), "name", "Not A Name", "address", "https://mcp.example.com/mcp", "auth", "none")
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.True(t, strings.HasPrefix(part, "<title>"), "%.80s", part)
 	require.Contains(t, part, `class="flash err"`)
 	require.Contains(t, part, `value="Not A Name"`, "the form keeps what was typed")
+	require.Equal(t, "false", resp.header.Get("HX-Push-Url"), "the address stays the page's own")
+
+	// A form whose answer shows another page says where that page is.
+	resp, _ = b.htmx("main").post(connections, "csrf", b.csrf(connections), "name", "meta", "address", "http://169.254.169.254/latest", "auth", "none")
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Equal(t, connections+"/meta", resp.header.Get("HX-Push-Url"))
 }

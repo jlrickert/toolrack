@@ -1,11 +1,7 @@
 package api
 
 import (
-	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jlrickert/toolrack/internal/core"
@@ -408,7 +404,7 @@ type CallFilter struct {
 }
 
 func callsOf(v core.CallsView) Calls {
-	out := Calls{Calls: make([]Call, 0, len(v.Calls)), Next: cursorText(v.Next)}
+	out := Calls{Calls: make([]Call, 0, len(v.Calls)), Next: core.CursorText(v.Next)}
 	for _, c := range v.Calls {
 		out.Calls = append(out.Calls, Call{
 			ID: c.ID, At: c.At, Tool: c.Tool, Connection: c.Connection, Username: c.Username,
@@ -417,39 +413,6 @@ func callsOf(v core.CallsView) Calls {
 		})
 	}
 	return out
-}
-
-// cursorText writes a place in a list of calls as the text a client sends
-// back. What it holds is the client's own business to ignore.
-func cursorText(c *core.CallCursor) string {
-	if c == nil {
-		return ""
-	}
-	return base64.RawURLEncoding.EncodeToString([]byte(c.At.UTC().Format(time.RFC3339Nano) + " " + strconv.FormatInt(c.ID, 10)))
-}
-
-var errCursor = errors.New("after is not the next of a page of calls")
-
-func parseCursor(s string) (*core.CallCursor, error) {
-	if s == "" {
-		return nil, nil //nolint:nilnil // no cursor is the first page
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		return nil, errCursor
-	}
-	at, id, ok := strings.Cut(string(raw), " ")
-	if !ok {
-		return nil, errCursor
-	}
-	var c core.CallCursor
-	if c.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-		return nil, errCursor
-	}
-	if c.ID, err = strconv.ParseInt(id, 10, 64); err != nil {
-		return nil, errCursor
-	}
-	return &c, nil
 }
 
 // Totals are counts for the whole service. They name no person and no tool.

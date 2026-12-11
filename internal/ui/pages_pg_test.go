@@ -51,7 +51,7 @@ func TestNoPageHasAnythingInline(t *testing.T) {
 	connection := "/@root/connections/notes"
 	for _, path := range []string{
 		"/@root", "/@root/connections", connection, connection + "?q=nothing-matches",
-		"/@root/racks", "/@root/drafts",
+		"/@root/calls", "/@root/racks", "/@root/drafts",
 		"/account", "/account/password", "/device",
 		"/admin", "/admin/status", "/admin/users", "/admin/users?q=nobody", "/admin/users/" + strconv.FormatInt(root.ID, 10),
 	} {

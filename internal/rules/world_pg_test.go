@@ -85,6 +85,9 @@ type asker struct {
 	// cookie and csrf are a browser's session.
 	cookie *http.Cookie
 	csrf   string
+	// htmx marks a browser asking as htmx does once a page is loaded: for
+	// the page's content, to put in the main region.
+	htmx bool
 	// rack marks an asker that exists only inside the agent endpoint, which
 	// offers no workflow but listing and calling tools: it has no REST
 	// request and no page to make.
@@ -149,6 +152,10 @@ func (w *world) send(ctx context.Context, t *testing.T, who asker, method, path,
 	}
 	if who.credential != "" {
 		req.Header.Set("Authorization", "Bearer "+who.credential)
+	}
+	if who.htmx {
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Target", "main")
 	}
 	if who.cookie != nil {
 		req.AddCookie(who.cookie)

@@ -103,6 +103,7 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/calls"},
+		page: &request{method: "GET", path: "/@{me}/calls"},
 	},
 	{
 		name: "list the tools an agent is offered", kind: read, method: "OfferedTools",

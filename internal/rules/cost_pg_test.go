@@ -3,6 +3,7 @@ package rules_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -170,6 +171,43 @@ func TestListingToolsCostsTheSameHoweverManyThereAre(t *testing.T) {
 	require.Greater(t, view.Connection.Tools, 60)
 	require.Equal(t, few, many, "the statements to add a connection and list its tools")
 	require.LessOrEqual(t, many, 10)
+}
+
+// Rule: a page costs what its workflow costs and one statement more, to
+// find out whose browser is asking, however much there is to show. Asked
+// for by htmx, once a page is loaded, it costs the same and is one request.
+func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
+	b := newBusy(t, 3)
+	ctx := t.Context()
+	browser := b.browser(t, "a person's browser", "pat")
+
+	pages := []struct {
+		path string
+		want int
+	}{
+		{"/@pat", 2},
+		{"/@pat/connections", 2},
+		{"/@pat/connections/test", 6},
+		{"/@pat/calls", 2},
+		// A planned page reads nothing: opening the namespace is no statement.
+		{"/@pat/racks", 1},
+		{"/account", 4},
+	}
+	for _, p := range pages {
+		for _, htmx := range []bool{false, true} {
+			asker := browser
+			asker.htmx = htmx
+			var got answer
+			var trips int
+			sent := b.sent(func() {
+				trips = b.tripsDuring(func() { got = b.send(ctx, t, asker, http.MethodGet, p.path, "", nil) })
+			})
+			require.Equal(t, http.StatusOK, got.code, p.path)
+			require.Equal(t, 1, trips, p.path)
+			require.Len(t, sent, p.want, "%s (htmx: %t)\n%s", p.path, htmx, listing(sent))
+			require.Equal(t, !htmx, strings.HasPrefix(got.body, "<!doctype html>"), p.path)
+		}
+	}
 }
 
 // Rule: a page of calls is read straight from its index, from the place

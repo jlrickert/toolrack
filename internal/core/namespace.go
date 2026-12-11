@@ -326,6 +326,12 @@ const (
 	OutcomeFailed    = gateway.OutcomeFailed
 )
 
+// What made a call: an access token, or a machine's CLI sign-in.
+const (
+	CredentialToken = gateway.CredentialToken
+	CredentialCLI   = gateway.CredentialCLI
+)
+
 // CallsView is a page of a namespace's calls, newest first.
 type CallsView struct {
 	Namespace Namespace
