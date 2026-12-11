@@ -43,7 +43,7 @@ For a server on your own machine, use [the relay](relay.md) instead. It needs no
 
 ## Modes
 
-Every tool has a mode, and you set it on the connection's page.
+Every tool has a mode in each of your [racks](#racks), and you set it on the connection's page. With one rack, which is what you start with, a tool has one mode.
 
 | Mode   | What it means                                                       |
 | ------ | ------------------------------------------------------------------- |
@@ -56,19 +56,32 @@ The description of a tool, and the note that a tool "says it only reads", come f
 
 A tool that cannot be offered says why. Its name has characters an agent cannot use, or is longer than 128 characters with the connection's name in front, or it does not describe its arguments.
 
+## Racks
+
+A rack is a named set of your tools, each with its mode. An agent is given exactly one rack, and a tool that is not direct in that rack does not exist for it: the tool is not listed, and a call to it is refused as an unknown tool.
+
+Every namespace starts with one rack, `default`. An agent that names no rack is given it, so with one rack nothing here changes how toolrack works. Make another when two agents should see different tools: one rack for the agent that reviews code, another for the one that writes to your notes.
+
+- **Make one** on the **Racks** page. Its name is lower-case letters and digits, in groups joined by single hyphens. A namespace can have 32. A new rack offers nothing.
+- **Choose its tools** on a connection's page. With more than one rack, a select at the top says which rack the modes are for. The same tool can be direct in one rack and hidden in another.
+- **Give it to an agent** with an access token made for the rack, or by naming it where the agent is started. See [Connecting an agent](agents.md#choosing-the-rack).
+- **Remove it** on the rack's own page. Removing a rack revokes the access tokens made for it, at once. `default` cannot be removed.
+
+A rack is written `@NAME/RACK`, with its namespace in front: `@pat/review`. For one of your own, the rack's name alone is enough.
+
 ## When a tool changes
 
 Servers change their tools. A new description can change what an agent does with a tool, so toolrack does not pass one on unseen.
 
-- When a server changes a tool you set to direct, the tool is held: agents stop seeing it, and a call to it is refused. The connection's page shows the old and the new definition side by side. **Accept the new definition** offers the tool again; **Hide the tool** turns it off.
-- A hidden tool takes a new definition as it comes. You read it when you turn the tool on.
+- When a server changes a tool that is direct in any rack, the tool is held in every rack: agents stop seeing it, and a call to it is refused. The connection's page shows the old and the new definition side by side. **Accept the new definition** offers the tool again, in every rack it is direct in; **Hide the tool** turns it off in the rack you are looking at.
+- A tool that is hidden in every rack takes a new definition as it comes. You read it when you turn the tool on.
 - A tool the server stops listing is kept, marked as gone from the server, and not offered. If it comes back unchanged, it is offered again.
 
 toolrack lists a server's tools again when the server announces a change, and when you press **List tools again**.
 
 ## What is recorded
 
-Each call an agent makes is recorded: who made it, with which access token or command-line sign-in, which tool, when, how long it took, and whether it worked. The arguments and the result are not kept. Records are removed after 30 days.
+Each call an agent makes is recorded: who made it, with which access token or command-line sign-in, through which rack, which tool, when, how long it took, and whether it worked. The arguments and the result are not kept. Records are removed after 30 days.
 
 ## What toolrack passes on
 

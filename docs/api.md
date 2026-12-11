@@ -24,6 +24,8 @@ Managing a namespace is adding, changing and removing its connections and choosi
 
 An agent is a different matter. What an agent asks through the MCP endpoint (`/api/v1/mcp`) lists and calls tools and does nothing else, whatever its token may do here.
 
+A request to the MCP endpoint is served one [rack](connections.md#racks). A token is served the rack it was made for. Any other credential names one in the `Toolrack-Rack` header, as `@NAME/RACK` or a rack's name alone, and is served `default` without it. A token that names a rack other than its own is refused with status 403, a rack that is not there or not yours is 404, and a header sent twice or empty is 400.
+
 ## Namespaces
 
 What you connect belongs to a namespace, and yours carries your username. In an address, `~` means your own.
@@ -32,12 +34,16 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | --- | --- |
 | `GET /api/v1/namespaces/~` | The namespace at a glance: its connections, each with its state and tool counts, and your connected relays. |
 | `POST /api/v1/namespaces/~/connections` | Adds a connection and lists its tools at once. The answer is the connection with its tools counted. |
-| `GET /api/v1/namespaces/~/connections/NAME` | One connection with its tools, and the tools whose definition changed. `q`, `state`, `limit` and `offset` choose which tools. |
+| `GET /api/v1/namespaces/~/connections/NAME` | One connection with its tools, and the tools whose definition changed. `q`, `state`, `limit` and `offset` choose which tools; `rack` names the rack the modes are read for, `default` without it. |
 | `PUT /api/v1/namespaces/~/connections/NAME/credential` | Replaces how the connection signs in to its server. |
 | `POST /api/v1/namespaces/~/connections/NAME/refresh` | Lists the connection's tools again and says what changed. |
 | `POST /api/v1/namespaces/~/connections/NAME/tools` | Decides about several tools in one request: modes to set, and changed definitions to accept. |
 | `DELETE /api/v1/namespaces/~/connections/NAME` | Removes the connection, its tools and its credential. |
-| `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first. `outcome` and `q` narrow them. |
+| `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first, each with its rack. `outcome` and `q` narrow them. |
+| `GET /api/v1/namespaces/~/racks` | The namespace's racks, each with its address, the tools it offers, and the tokens made for it. |
+| `POST /api/v1/namespaces/~/racks` | Makes a rack: `{"name": "review"}`. It offers nothing until you set modes in it. |
+| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections and how many tools of each are direct in it. |
+| `DELETE /api/v1/namespaces/~/racks/NAME` | Removes the rack and revokes the tokens made for it. `default` cannot be removed. |
 
 Add a connection to a server by its address:
 
@@ -64,7 +70,13 @@ Every tool in an answer carries an `id` and a `hash`. The hash names the definit
 }
 ```
 
-The answer says how many modes were set and how many decisions were left alone as `stale`. A decision is stale when the tool's definition changed after you read it: what you read is not what would be turned on. Read the connection again and decide about what is there now.
+Modes are set in the rack `"rack"` names, and in `default` without it:
+
+```json
+{"rack": "review", "modes": [{"tool": 12, "hash": "f644...", "mode": "direct"}]}
+```
+
+Accepting a definition is of the tool, in every rack. The answer says how many modes were set and how many decisions were left alone as `stale`. A decision is stale when the tool's definition changed after you read it: what you read is not what would be turned on. Read the connection again and decide about what is there now.
 
 ### Paging through calls
 
@@ -81,7 +93,7 @@ Nothing of a call's arguments or result is kept, so a call's record holds neithe
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/account` | Who you are, where you are signed in, and your tokens. |
-| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. |
+| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it. |
 | `DELETE /api/v1/account/tokens/ID` | Revokes a token. |
 | `POST /api/v1/account/sign-ins` | Approves or denies a `toolrack login` that shows a code: `{"user_code": "ABCD-EFGH", "approve": true}`. |
 | `DELETE /api/v1/account/sign-ins/ID` | Signs a machine out. |
@@ -91,7 +103,7 @@ Nothing of a call's arguments or result is kept, so a call's record holds neithe
 
 The answer to making a token is the only one that ever holds the token itself, as `secret`. Keep it then.
 
-`GET /api/v1/whoami` works with any credential and says who it acts as and whether it may manage. `DELETE /api/v1/credential` ends the credential the request presents.
+`GET /api/v1/whoami` works with any credential and says who it acts as, whether it may manage, and for a token the rack it was made for. `DELETE /api/v1/credential` ends the credential the request presents.
 
 ## Administrators
 

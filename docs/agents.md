@@ -1,6 +1,6 @@
 # Connecting an agent
 
-An agent reaches your tools through toolrack. It sees the tools you set to direct under [Connections](connections.md), from all your connections at once, and nothing else. Each tool is named after its connection: the tool `search` of the connection `notes` is `notes__search`.
+An agent reaches your tools through toolrack. It is given one [rack](connections.md#racks), and sees the tools that are direct in it, from all your connections at once, and nothing else. Each tool is named after its connection: the tool `search` of the connection `notes` is `notes__search`.
 
 There are two ways to connect. Both act as you.
 
@@ -11,7 +11,7 @@ For an agent that connects to MCP servers by address. Give it:
 - the address `https://mcp.example.com/api/v1/mcp`, with your server's address in place of the example;
 - an [access token](users.md#access-tokens), sent as a bearer token.
 
-Create the token on your **Account** page. The **Overview** page shows the address for your server. Many agents take both in a configuration like this:
+Create the token on your **Account** page, and choose the rack it is for. The **Overview** page shows the address for your server. Many agents take both in a configuration like this:
 
 ```json
 {
@@ -49,19 +49,80 @@ For an agent that starts MCP servers as programs and talks to them over standard
 
 `toolrack mcp` passes each message to the server and returns the answer. It keeps no tools of its own. To use a token without signing in, set `TOOLRACK_TOKEN`.
 
+## Choosing the rack
+
+An agent is given one rack for as long as it runs. Which one is decided where the agent is started, and never by anything the agent says: no message an agent sends can name a rack.
+
+**With an access token**, the rack is the one the token was made for. A token is given no other rack: a request that names a different one is refused.
+
+**With `toolrack mcp`** and your sign-in, the rack is the first of these that names one:
+
+1. `--rack` on the command line: `toolrack mcp --rack review`;
+2. the `TOOLRACK_RACK` variable;
+3. `directories:` in your `toolrack.yaml`, for the directory the agent is started in; the nearest entry at or above it wins;
+4. the project's file, `.toolrack.yaml`, once you have approved it;
+5. `rack:` in your `toolrack.yaml`;
+6. your `default` rack.
+
+```yaml
+# ~/.config/foldwise/toolrack.yaml
+rack: everyday
+directories:
+  /work/billing: review
+  /work/billing/scratch: everyday
+```
+
+`toolrack whoami`, run in a directory, says which rack an agent started there is given, and why:
+
+```text
+rack:     review (from the config file, for /work/billing)
+```
+
+Over HTTP with a session or a command-line sign-in, a request names a rack in the `Toolrack-Rack` header. `toolrack mcp` sends it for you.
+
+### A project's file
+
+A project can say which rack its agents are for. Put a file named `.toolrack.yaml` at its top:
+
+```yaml
+rack: review
+```
+
+It holds `rack:` and nothing else. The rack is one of yours, by its name, or another namespace's by its address.
+
+The file comes with the project, so someone else may have written it, and an agent working in the project can edit it. toolrack uses it only after you approve it:
+
+```sh
+toolrack trust
+```
+
+The command shows the file and the rack it names, and asks. It needs you at a terminal. The approval is of the file as it is: when its content changes, by a pull or by an edit, `toolrack mcp` in that project stops with a message that names the file, and serves nothing until you run `toolrack trust` again. It never falls back to another rack. Your own `directories:` entry for the project overrules the file.
+
+### What a rack is, and is not
+
+A rack decides what an agent is offered. It is a barrier for an agent that does what it is set up to do, and it is not a cage. An agent that can run commands as you, with your sign-in on the machine, can start `toolrack mcp --rack` with another name. Where that matters, give the agent an access token made for its rack and no command-line sign-in: the token is given that rack and no other.
+
+## Commands for people
+
+`toolrack mcp`, `toolrack relay`, `toolrack update`, `toolrack version` and `toolrack login --with-token` run anywhere. Every other command (`login`, `logout`, `whoami`, `trust`, `server info`) is for a person, and refuses to start when nobody is at a terminal, so an agent with a shell does not sign in or approve a project's file for you. A script uses an access token with the [REST API](api.md).
+
 ## What an agent can and cannot do
 
-An agent can list and call your direct tools.
+An agent can list and call the direct tools of the rack it is given.
 
-An agent cannot add a connection, run a relay, read or replace a credential, change a tool's mode, or accept a changed tool. What it asks through the MCP endpoint lists and calls tools and nothing else, whatever its access token may do. Those changes are yours to make: in a browser, or from a program through the [REST API](api.md) with your command line's sign-in or a token you made to manage. Give an agent a token that reads and calls, which is what a token is unless you choose otherwise.
+An agent cannot add a connection, run a relay, read or replace a credential, change a tool's mode, accept a changed tool, or make, fill or remove a rack. What it asks through the MCP endpoint lists and calls tools and nothing else, whatever its access token may do. Those changes are yours to make: in a browser, or from a program through the [REST API](api.md) with your command line's sign-in or a token you made to manage. Give an agent a token that reads and calls, which is what a token is unless you choose otherwise.
 
-Changes take effect on the agent's next request. A tool you hide is gone from the next list, and a call to it is refused. Revoke the access token, or sign out the machine an agent's `toolrack mcp` runs on, and the agent is refused at once.
+Changes take effect on the agent's next request. A tool you turn off is gone from the next list, and a call to it is refused. Revoke the access token, remove its rack, or sign out the machine an agent's `toolrack mcp` runs on, and the agent is refused at once.
 
 ## When something does not work
 
 | What the agent reports                                | What to do                                                                 |
 | ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| No tools                                              | Set the tools you want to **direct** on the connection's page.              |
+| No tools                                              | Set the tools you want to **direct** on the connection's page, in the rack the agent is given. `toolrack whoami` says which that is. |
+| `There is no such rack here.`                         | The rack named where the agent is started does not exist, or is not yours. Check `--rack`, `TOOLRACK_RACK`, and your `toolrack.yaml`. |
+| `This access token was made for another rack`         | The request names a rack, and the token is for a different one. Stop naming a rack, or make a token for that rack. |
+| `you have not approved it` or `has changed since you approved it` | The project's `.toolrack.yaml` is new or was edited. Read it, then run `toolrack trust`. |
+| `does not offer "racks"`                              | The server is older than racks. Upgrade `toolrackd`, or stop naming a rack. |
 | A tool it used before is gone                         | The server changed the tool, or stopped offering it. Open the connection's page. |
 | `toolrack is not signed in`                           | Run `toolrack login`, or create a new access token.                         |
 | `does not offer "gateway"`                            | The server is older than this feature. Upgrade `toolrackd`.                 |
