@@ -10,10 +10,12 @@ import (
 	"net/netip"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/gateway"
 	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
@@ -52,6 +54,10 @@ func New(t testing.TB, env *authtest.Env, opts gateway.Options) *gateway.Service
 		opts.Box = Box(t)
 	}
 	opts.Clock = env.Clock
+	if opts.SetupPoll == 0 {
+		// Nothing a test did not ask for runs behind it.
+		opts.SetupPoll = time.Hour
+	}
 	svc := gateway.New(env.Pool, opts)
 	t.Cleanup(svc.Close)
 	return svc
@@ -68,6 +74,27 @@ func Connect(t testing.TB, svc *gateway.Service, nsID int64, name string, upstre
 	c, err := svc.CreateConnection(t.Context(), nsID, n)
 	require.NoError(t, err)
 	_, err = svc.Refresh(t.Context(), nsID, c.ID)
+	require.NoError(t, err)
+	return c
+}
+
+// Connectors is the configuration that names service as the connector
+// "test".
+func Connectors(service *mcptest.Connector) []gateway.ConnectorConfig {
+	return []gateway.ConnectorConfig{{Name: "test", URL: service.URL, Secret: service.Secret}}
+}
+
+// Host adds a hosted connection to the connector "test" for a person,
+// signs its account in, and lists its tools.
+func Host(t testing.TB, svc *gateway.Service, user auth.User, service *mcptest.Connector) gateway.Connection {
+	t.Helper()
+	ctx := t.Context()
+	c, err := svc.AddHostedConnection(ctx, user.ID, "hosted", "test")
+	require.NoError(t, err)
+	_, err = svc.SetUpConnection(ctx, user.NamespaceID, c.ID, user.ID, "sign-in", map[string]string{"phone": "555 0100"})
+	require.NoError(t, err)
+	service.Finish()
+	_, err = svc.Refresh(ctx, user.NamespaceID, c.ID)
 	require.NoError(t, err)
 	return c
 }

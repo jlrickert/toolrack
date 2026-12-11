@@ -23,12 +23,14 @@ type Connection struct {
 	// through its owner.
 	Owner int64
 	Name  string
-	// Kind is KindRemote or KindRelay. A remote connection has an Address
-	// and may have a credential. A relay connection has neither: it names
-	// the relay and the server on it.
+	// Kind is KindRemote, KindRelay or KindHosted. A remote connection has
+	// an Address and may have a credential. A relay connection has
+	// neither: it names the relay and the server on it. A hosted one names
+	// its Connector.
 	Kind                   string
 	Address                string
 	RelayName, RelayServer string
+	Connector              string
 	// AuthKind is how the credential is sent, and AuthHeader the header's
 	// name when AuthKind is AuthHeader. The credential itself is not here.
 	AuthKind, AuthHeader string
@@ -62,7 +64,7 @@ const canUse = `c.namespace_id = $1`
 // selectConnections reads connections, aliased c, with their tools counted:
 // those offered are counted for the rack whose id is parameter $2, or for
 // the default rack when that is zero.
-var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c.name, c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header,
+var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c.name, c.kind, c.address, c.relay_name, c.relay_server, c.connector, c.auth_kind, c.auth_header,
 		c.credential IS NOT NULL, c.listed_at, c.list_failed, n.tools, n.direct, n.changed
 	FROM toolrack.connections c
 	JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
@@ -74,7 +76,7 @@ var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c
 
 func scanConnection(row pgx.CollectableRow) (Connection, error) {
 	var c Connection
-	err := row.Scan(&c.ID, &c.NamespaceID, &c.Owner, &c.Name, &c.Kind, &c.Address, &c.RelayName, &c.RelayServer, &c.AuthKind, &c.AuthHeader,
+	err := row.Scan(&c.ID, &c.NamespaceID, &c.Owner, &c.Name, &c.Kind, &c.Address, &c.RelayName, &c.RelayServer, &c.Connector, &c.AuthKind, &c.AuthHeader,
 		&c.HasCredential, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Changed)
 	return c, err
 }
@@ -192,11 +194,17 @@ type newRow struct {
 	address       string
 	cred          Credential
 	relay, server string
+	// connector and account are a hosted connection's.
+	connector, account string
 }
 
 // relayServerIndex is the index that keeps a relay's server to one
 // connection.
 const relayServerIndex = "connections_relay_server"
+
+// connectorIndex is the index that keeps a connector to one connection in
+// a namespace.
+const connectorIndex = "connections_connector"
 
 // insertConnection stores a checked connection and its sealed credential,
 // and returns its id. It holds a namespace to MaxConnections.
@@ -224,12 +232,15 @@ func (s *Service) insertConnection(ctx context.Context, nsID int64, n newRow) (i
 	}
 
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (namespace_id, name, kind, address, relay_name, relay_server, auth_kind, auth_header)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		nsID, n.name, n.kind, n.address, n.relay, n.server, cred.Kind, cred.Header).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (namespace_id, name, kind, address, relay_name, relay_server, auth_kind, auth_header, connector, account_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+		nsID, n.name, n.kind, n.address, n.relay, n.server, cred.Kind, cred.Header, n.connector, n.account).Scan(&id)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.ConstraintName == relayServerIndex {
 		return 0, UserError("You have already added that server.")
+	}
+	if errors.As(err, &pg) && pg.ConstraintName == connectorIndex {
+		return 0, errConnectorTaken
 	}
 	if isUnique(err) {
 		return 0, UserError("You already have a connection with that name. Choose another.")
@@ -253,8 +264,12 @@ func (s *Service) insertConnection(ctx context.Context, nsID int64, n newRow) (i
 	return id, nil
 }
 
-// RemoveConnection deletes a connection and its tools.
+// RemoveConnection deletes a connection and its tools. A hosted
+// connection's account is erased on its service first.
 func (s *Service) RemoveConnection(ctx context.Context, nsID, connectionID int64) error {
+	if err := s.eraseHosted(ctx, nsID, connectionID); err != nil {
+		return err
+	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM toolrack.connections c WHERE `+canUse+` AND c.id = $2`, nsID, connectionID)
 	if err != nil {
 		return fmt.Errorf("gateway: remove connection %d: %w", connectionID, err)

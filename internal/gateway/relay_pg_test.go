@@ -79,7 +79,7 @@ func TestRelayConnection(t *testing.T) {
 	c, err = svc.Connection(ctx, pat.NamespaceID, c.ID)
 	require.NoError(t, err)
 	require.False(t, svc.Online(c))
-	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0)
+	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0, pat.ID)
 	require.NoError(t, err)
 	require.Len(t, offered, 1)
 	res, err = svc.Call(ctx, pat.NamespaceID, 0, gateway.Caller{UserID: pat.ID}, "my-files__echo", json.RawMessage(`{}`))
@@ -105,7 +105,7 @@ func TestRelayConnection(t *testing.T) {
 		c, err := svc.Connection(ctx, pat.NamespaceID, c.ID)
 		return err == nil && c.Changed == 1
 	}, 5*time.Second, 20*time.Millisecond)
-	offered, err = svc.OfferedTools(ctx, pat.NamespaceID, 0)
+	offered, err = svc.OfferedTools(ctx, pat.NamespaceID, 0, pat.ID)
 	require.NoError(t, err)
 	require.Empty(t, offered)
 

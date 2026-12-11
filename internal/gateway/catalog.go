@@ -44,6 +44,9 @@ type Tool struct {
 	MissingAt *time.Time
 	// FullName is the name an agent sees.
 	FullName string
+	// Connector is the connector of a hosted connection's tool, and
+	// Feature the part of it the tool was listed under, or empty.
+	Connector, Feature string
 }
 
 // Changed reports whether the definition differs from the one accepted.
@@ -143,6 +146,8 @@ func acceptSQL(source, when string) string {
 type listed struct {
 	definition
 	readOnly bool
+	// feature is the part of a connector the tool belongs to, or empty.
+	feature string
 }
 
 // readListing turns what a server sent into entries to store. A tool whose
@@ -233,12 +238,8 @@ func (s *Service) Refresh(ctx context.Context, nsID, connectionID int64) (Refres
 		return Refreshed{}, errRelayOffline
 	}
 	s.log.Warn("gateway: listing tools failed", "connection", connectionID, "error", err)
-	// The caller's context may be what ran out; the mark is still owed.
-	owed, cancel := context.WithTimeout(context.WithoutCancel(ctx), owedTimeout)
-	defer cancel()
-	if _, dbErr := s.pool.Exec(owed, `UPDATE toolrack.connections SET listed_at = $2, list_failed = true WHERE id = $1`,
-		connectionID, s.clock.Now()); dbErr != nil {
-		return Refreshed{}, fmt.Errorf("gateway: mark connection %d as failed: %w", connectionID, dbErr)
+	if dbErr := s.markFailed(ctx, connectionID); dbErr != nil {
+		return Refreshed{}, dbErr
 	}
 	switch {
 	case errors.Is(err, errCredential):
@@ -247,6 +248,19 @@ func (s *Service) Refresh(ctx context.Context, nsID, connectionID int64) (Refres
 		return Refreshed{}, errRefusedAddress
 	}
 	return Refreshed{}, errUnreachable
+}
+
+// markFailed records that listing a connection's tools did not work, which
+// is what its owner is shown until a listing does.
+func (s *Service) markFailed(ctx context.Context, connectionID int64) error {
+	// The caller's context may be what ran out; the mark is still owed.
+	owed, cancel := context.WithTimeout(context.WithoutCancel(ctx), owedTimeout)
+	defer cancel()
+	if _, err := s.pool.Exec(owed, `UPDATE toolrack.connections SET listed_at = $2, list_failed = true WHERE id = $1`,
+		connectionID, s.clock.Now()); err != nil {
+		return fmt.Errorf("gateway: mark connection %d as failed: %w", connectionID, err)
+	}
+	return nil
 }
 
 // noticed is called when a connection's server says its tools changed.
@@ -281,6 +295,13 @@ func (s *Service) relist(connectionID int64) {
 		// No row means the connection was removed meanwhile.
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) && !offline(err) && s.ctx.Err() == nil {
 			s.log.Warn("gateway: listing tools after a change notice failed", "connection", connectionID, "error", err)
+			if unusable(err) {
+				// Nobody asked for this listing, so nobody is told it
+				// failed: the mark is how the connection's owner learns.
+				if err := s.markFailed(s.ctx, connectionID); err != nil {
+					s.log.Error("gateway: marking a connection failed", "connection", connectionID, "error", err)
+				}
+			}
 		}
 
 		s.mu.Lock()
@@ -323,6 +344,18 @@ func (s *Service) list(ctx context.Context, connectionID int64, fresh bool) (Ref
 		return Refreshed{}, fromUpstream(err)
 	}
 	entries, skipped := readListing(tools)
+	if f, ok := conn.(featured); ok {
+		// Which feature a tool belongs to is asked with the listing, so a
+		// tool is never stored without the switch it is behind.
+		features, err := f.features(ctx)
+		if err != nil {
+			s.drop(connectionID)
+			return Refreshed{}, fromUpstream(err)
+		}
+		for i := range entries {
+			entries[i].feature = features[entries[i].Name]
+		}
+	}
 	r, err := s.store(ctx, connectionID, entries)
 	r.Skipped = skipped
 	return r, err
@@ -336,11 +369,11 @@ const sqlInNoRack = `NOT EXISTS (SELECT 1 FROM toolrack.rack_tools x WHERE x.too
 // its definition accepted; one already there takes the new definition, and
 // accepts it only while no rack offers it.
 var upsertTool = `INSERT INTO toolrack.tools AS t (connection_id, name, title, description, input_schema, read_only,
-		hash, accepted_hash, accepted_title, accepted_description, accepted_schema, first_seen_at)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $3, $4, $5, $8)
+		hash, accepted_hash, accepted_title, accepted_description, accepted_schema, first_seen_at, feature)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $3, $4, $5, $8, $9)
 	ON CONFLICT (connection_id, name) DO UPDATE SET
 		title = EXCLUDED.title, description = EXCLUDED.description,
-		input_schema = EXCLUDED.input_schema, read_only = EXCLUDED.read_only,
+		input_schema = EXCLUDED.input_schema, read_only = EXCLUDED.read_only, feature = EXCLUDED.feature,
 		hash = EXCLUDED.hash, missing_at = NULL,
 		` + acceptSQL("EXCLUDED.", sqlInNoRack) + `
 	RETURNING (xmax = 0), hash <> accepted_hash`
@@ -378,7 +411,7 @@ func (s *Service) store(ctx context.Context, connectionID int64, entries []liste
 	batch := &pgx.Batch{}
 	for _, e := range entries {
 		names = append(names, e.Name)
-		batch.Queue(upsertTool, connectionID, e.Name, e.Title, e.Description, []byte(e.Schema), e.readOnly, e.hash(), now)
+		batch.Queue(upsertTool, connectionID, e.Name, e.Title, e.Description, []byte(e.Schema), e.readOnly, e.hash(), now, e.feature)
 	}
 	if len(entries) > 0 {
 		results := tx.SendBatch(ctx, batch)
@@ -429,7 +462,7 @@ func rackSQL(n int) string {
 func selectTools(rack int) string {
 	return `SELECT t.id, t.connection_id, t.name, t.title, t.description, t.input_schema, t.read_only,
 		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
-		` + sqlMode + `, t.missing_at, c.name` + fromTools(rack)
+		` + sqlMode + `, t.missing_at, c.name, c.connector, t.feature` + fromTools(rack)
 }
 
 // fromTools is the tables selectTools reads from.
@@ -449,7 +482,7 @@ func scanTool(row pgx.CollectableRow) (Tool, error) {
 	var schema, accepted []byte
 	err := row.Scan(&t.ID, &t.ConnectionID, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
 		&t.Hash, &t.AcceptedHash, &t.AcceptedTitle, &t.AcceptedDescription, &accepted,
-		&t.Mode, &t.MissingAt, &connection)
+		&t.Mode, &t.MissingAt, &connection, &t.Connector, &t.Feature)
 	t.Schema, t.AcceptedSchema = schema, accepted
 	t.FullName = connection + separator + t.Name
 	return t, err
@@ -534,9 +567,10 @@ func (s *Service) Tools(ctx context.Context, nsID, connectionID, rackID int64, f
 	return out, total, nil
 }
 
-// OfferedTools lists every tool an agent served a rack sees. rackID zero is
-// the namespace's default rack.
-func (s *Service) OfferedTools(ctx context.Context, nsID, rackID int64) ([]Tool, error) {
+// OfferedTools lists every tool an agent served a rack sees, when it acts
+// for the person userID. rackID zero is the namespace's default rack. A
+// connector's tool is among them only while that person is allowed it.
+func (s *Service) OfferedTools(ctx context.Context, nsID, rackID, userID int64) ([]Tool, error) {
 	rows, err := s.pool.Query(ctx, selectTools(2)+`WHERE `+canUse+` AND `+sqlOffered+` ORDER BY c.name, t.name`, nsID, rackID)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: list offered tools: %w", err)
@@ -545,7 +579,7 @@ func (s *Service) OfferedTools(ctx context.Context, nsID, rackID int64) ([]Tool,
 	if err != nil {
 		return nil, fmt.Errorf("gateway: list offered tools: %w", err)
 	}
-	return out, nil
+	return s.permitted(ctx, userID, out)
 }
 
 func likeEscape(s string) string {

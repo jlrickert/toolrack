@@ -36,10 +36,10 @@ func TestAToolNotInARackDoesNotExistForIt(t *testing.T) {
 	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
 	gatewaytest.SetModeIn(t, svc, c, review.ID, gateway.ModeDirect, "fail")
 
-	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0)
+	offered, err := svc.OfferedTools(ctx, pat.NamespaceID, 0, pat.ID)
 	require.NoError(t, err)
 	require.Equal(t, []string{"test__echo"}, names(offered))
-	offered, err = svc.OfferedTools(ctx, pat.NamespaceID, review.ID)
+	offered, err = svc.OfferedTools(ctx, pat.NamespaceID, review.ID, pat.ID)
 	require.NoError(t, err)
 	require.Equal(t, []string{"test__fail"}, names(offered))
 
@@ -87,7 +87,7 @@ func TestAToolNotInARackDoesNotExistForIt(t *testing.T) {
 	// namespace's, takes no call, and cannot be given one of its tools.
 	theirs, err := svc.Rack(ctx, sam.NamespaceID, gateway.DefaultRack)
 	require.NoError(t, err)
-	offered, err = svc.OfferedTools(ctx, pat.NamespaceID, theirs.ID)
+	offered, err = svc.OfferedTools(ctx, pat.NamespaceID, theirs.ID, pat.ID)
 	require.NoError(t, err)
 	require.Empty(t, offered)
 	_, err = svc.Call(ctx, pat.NamespaceID, theirs.ID, by, "test__echo", nil)
@@ -123,7 +123,7 @@ func TestAChangedToolIsHeldInEveryRack(t *testing.T) {
 	}
 	offeredIn := func(rack int64) []string {
 		t.Helper()
-		tools, err := svc.OfferedTools(ctx, pat.NamespaceID, rack)
+		tools, err := svc.OfferedTools(ctx, pat.NamespaceID, rack, pat.ID)
 		require.NoError(t, err)
 		return names(tools)
 	}

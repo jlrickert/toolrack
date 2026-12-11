@@ -28,6 +28,14 @@ type Options struct {
 	ListTimeout, CallTimeout time.Duration
 	// Version is toolrackd's version, which it tells upstream servers.
 	Version string
+	// Connectors are the connector services hosted connections use.
+	Connectors []ConnectorConfig
+	// Access answers what a person may do with a connector. Nil means
+	// every configured connector, and all of it, is for everyone.
+	Access AccessFunc
+	// SetupPoll is how often an account that is being set up is asked
+	// whether it has come to work. Zero means DefaultSetupPoll.
+	SetupPoll time.Duration
 }
 
 // Service holds connections, the catalog, and the calls.
@@ -42,6 +50,15 @@ type Service struct {
 	// noticeGap is the least time between two listings a server asked for.
 	noticeGap time.Duration
 	version   string
+
+	// connectors is the configured connector services, by name. It is
+	// written once, in New.
+	connectors map[string]*connectorService
+	access     AccessFunc
+	setupPoll  time.Duration
+	// awaiting holds the hosted connections whose setup is being watched.
+	// It is guarded by mu.
+	awaiting map[int64]struct{}
 
 	// dial opens a session to a connection's server. Tests replace it.
 	dial func(ctx context.Context, connectionID int64) (connector, error)
@@ -71,6 +88,11 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 		pool: pool, box: opts.Box, guard: opts.Guard, log: opts.Logger, clock: clock.OrDefault(opts.Clock),
 		listTimeout: opts.ListTimeout, callTimeout: opts.CallTimeout, version: opts.Version,
 		upstreams: map[int64]*upstream{}, relisting: map[int64]bool{}, relays: map[int64]map[string]*attached{},
+		connectors: map[string]*connectorService{}, access: opts.Access,
+		setupPoll: opts.SetupPoll, awaiting: map[int64]struct{}{},
+	}
+	if s.setupPoll <= 0 {
+		s.setupPoll = DefaultSetupPoll
 	}
 	s.dial, s.noticeGap = s.dialConnection, noticeGap
 	s.ctx, s.cancel = context.WithCancel(context.Background())
@@ -83,7 +105,11 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 	if s.callTimeout <= 0 {
 		s.callTimeout = DefaultCallTimeout
 	}
+	s.newConnectors(opts.Connectors)
 	s.spawn(s.sweep)
+	if pool != nil && len(s.connectors) > 0 {
+		s.spawn(s.resume)
+	}
 	return s
 }
 

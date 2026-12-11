@@ -173,6 +173,27 @@ var workflows = []workflow{
 		page: &request{method: "POST", path: "/@{me}/connections", form: form("name", "absent", "relay", "absent", "server", "absent")},
 	},
 	{
+		name: "add a hosted connection", kind: manage, method: "AddHostedConnection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.AddHostedConnection(ctx, a, core.Own, "absent", "absent")
+			return err
+		},
+	},
+	{
+		name: "see where a hosted connection's account stands", kind: read, method: "ConnectionSetup",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.ConnectionSetup(ctx, a, core.Own, core.ByName("absent"))
+			return err
+		},
+	},
+	{
+		name: "set up a hosted connection's account", kind: manage, method: "SetUpConnection",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.SetUpConnection(ctx, a, core.Own, core.ByName("absent"), "absent", nil)
+			return err
+		},
+	},
+	{
 		name: "disconnect a relay", kind: manage, method: "DisconnectRelay",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
 			return c.DisconnectRelay(ctx, a, "absent")

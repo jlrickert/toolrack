@@ -99,4 +99,6 @@ const (
 	// KindRelay is an MCP server on its owner's machine, reached through a
 	// relay the owner runs there.
 	KindRelay = "relay"
+	// KindHosted is an account on a connector service the operator runs.
+	KindHosted = "hosted"
 )
