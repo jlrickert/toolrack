@@ -32,11 +32,13 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 
 | Request | What it does |
 | --- | --- |
-| `GET /api/v1/namespaces/~` | The namespace at a glance: its connections, each with its state and tool counts, and your connected relays. |
+| `GET /api/v1/namespaces/~` | The namespace at a glance: its connections, each with its state and tool counts, your connected relays, and the connectors you may add a hosted connection to. |
 | `POST /api/v1/namespaces/~/connections` | Adds a connection and lists its tools at once. The answer is the connection with its tools counted. |
 | `GET /api/v1/namespaces/~/connections/NAME` | One connection with its tools, and the tools whose definition changed. `q`, `state`, `limit` and `offset` choose which tools; `rack` names the rack the modes are read for, `default` without it. |
 | `PUT /api/v1/namespaces/~/connections/NAME/credential` | Replaces how the connection signs in to its server. |
 | `POST /api/v1/namespaces/~/connections/NAME/refresh` | Lists the connection's tools again and says what changed. |
+| `GET /api/v1/namespaces/~/connections/NAME/setup` | Where a [hosted connection](connectors.md)'s account stands, and what you can do next. 404 for any other connection. |
+| `POST /api/v1/namespaces/~/connections/NAME/setup` | Takes one step of that setup: `{"action": "sign-in", "fields": {"phone": "..."}}`. The answer is where the account then stands. |
 | `POST /api/v1/namespaces/~/connections/NAME/tools` | Decides about several tools in one request: modes to set, and changed definitions to accept. |
 | `DELETE /api/v1/namespaces/~/connections/NAME` | Removes the connection, its tools and its credential. |
 | `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first, each with its rack. `outcome` and `q` narrow them. |
@@ -56,6 +58,10 @@ curl -sS https://mcp.example.com/api/v1/namespaces/~/connections \
 ```
 
 To add a server one of your relays offers, send `{"name": ..., "relay": ..., "server": ...}` instead.
+
+To add a hosted connection, send `{"name": ..., "connector": ...}` with the name of a connector the namespace lists. Its account is then set up a step at a time. Each answer is a setup document: a `state` (`needed`, `waiting`, `ready`, `failed`, `off` when the connector is not turned on for you, `unreachable` when its service did not answer), a `message`, things to `show`, a `form` to fill, and `actions` to choose from. All of its text is the connector service's own. A picture arrives as a PNG in base64. Reading where a setup stands needs only a credential that reads; taking a step manages.
+
+A tool of a hosted connection carries `allowed`, which is false for a tool that belongs to a `feature` not turned on for you. Such a tool is never `offered`, whatever its mode.
 
 A credential you send is sealed and never sent back. An answer says only whether a connection has one.
 

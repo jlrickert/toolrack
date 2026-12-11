@@ -12,6 +12,14 @@
 //	  test:
 //	    command: go
 //	    args: [run, ./internal/gateway/mcptest/cmd/mcptest, -stdio]
+//
+// With -connector it is a connector service instead, the program behind a
+// hosted connection, which signs in to nothing:
+//
+//	go run ./internal/gateway/mcptest/cmd/mcptest -connector -addr 127.0.0.1:9091 -secret example-secret
+//
+// Start toolrackd with TOOLRACK_CONNECTOR_TEST_URL=http://127.0.0.1:9091
+// and TOOLRACK_CONNECTOR_TEST_SECRET=example-secret.
 package main
 
 import (
@@ -28,7 +36,18 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:9090", "address to listen on")
 	token := flag.String("token", "", "bearer token to require, if any")
 	stdio := flag.Bool("stdio", false, "serve on standard input and output instead, as a relay's server does")
+	connector := flag.Bool("connector", false, "be a connector service instead, the program behind a hosted connection")
+	secret := flag.String("secret", "", "with -connector, the secret toolrackd presents")
 	flag.Parse()
+
+	if *connector {
+		if *secret == "" {
+			log.Fatal("mcptest: -connector needs -secret")
+		}
+		srv := &http.Server{Addr: *addr, Handler: mcptest.NewConnectorService(*secret).Handler(), ReadHeaderTimeout: 10 * time.Second}
+		log.Printf("mcptest: a connector service is listening on http://%s", *addr)
+		log.Fatal(srv.ListenAndServe())
+	}
 
 	s := mcptest.NewServer()
 	if *stdio {
