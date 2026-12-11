@@ -34,7 +34,7 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | --- | --- |
 | `GET /api/v1/namespaces/~` | The namespace at a glance: its connections, each with its state and tool counts, your connected relays, and the connectors you may add a hosted connection to. |
 | `POST /api/v1/namespaces/~/connections` | Adds a connection and lists its tools at once. The answer is the connection with its tools counted. |
-| `GET /api/v1/namespaces/~/connections/NAME` | One connection with its tools, and the tools whose definition changed. `q`, `state`, `limit` and `offset` choose which tools; `rack` names the rack the modes are read for, `default` without it. |
+| `GET /api/v1/namespaces/~/connections/NAME` | One connection with its tools, and the tools whose definition changed. `q`, `state`, `limit` and `offset` choose which tools; `rack` names the rack the modes are read for, `default` without it. `racks` says which racks include it. |
 | `PUT /api/v1/namespaces/~/connections/NAME/credential` | Replaces how the connection signs in to its server. |
 | `POST /api/v1/namespaces/~/connections/NAME/refresh` | Lists the connection's tools again and says what changed. |
 | `GET /api/v1/namespaces/~/connections/NAME/setup` | Where a [hosted connection](connectors.md)'s account stands, and what you can do next. 404 for any other connection. |
@@ -43,8 +43,11 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | `DELETE /api/v1/namespaces/~/connections/NAME` | Removes the connection, its tools and its credential. |
 | `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first, each with its rack. `outcome` and `q` narrow them. |
 | `GET /api/v1/namespaces/~/racks` | The namespace's racks, each with its address, the tools it offers, and the tokens made for it. |
-| `POST /api/v1/namespaces/~/racks` | Makes a rack: `{"name": "review"}`. It offers nothing until you set modes in it. |
-| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections and how many tools of each are direct in it. |
+| `POST /api/v1/namespaces/~/racks` | Makes a rack: `{"name": "review"}`. It offers nothing until it includes a connection. |
+| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are direct in the rack. |
+| `PUT /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Includes a connection in the rack: `{"mode": "off"}` or `{"mode": "direct"}`, the mode its tools start at. For a connection already in the rack it sets that mode again. |
+| `GET /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | A connection as the rack has it, with its tools and their modes there. `q`, `state`, `limit` and `offset` choose which tools. 404 when the rack does not include it. |
+| `DELETE /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Takes the connection out of the rack, and forgets the modes set for its tools there. |
 | `DELETE /api/v1/namespaces/~/racks/NAME` | Removes the rack and revokes the tokens made for it. `default` cannot be removed. |
 
 Add a connection to a server by its address:
@@ -81,6 +84,8 @@ Modes are set in the rack `"rack"` names, and in `default` without it:
 ```json
 {"rack": "review", "modes": [{"tool": 12, "hash": "f644...", "mode": "direct"}]}
 ```
+
+A tool's `mode` is the mode a call to it meets in the rack: `off` or `direct`. Its `setting` is what you set for the tool itself: one of those, or `inherit` when it follows its connection's starting mode. Send `"mode": "inherit"` to take a tool's own setting away. `late` is true for a tool the server added after the starting mode was set: it is off until you set it, or set the starting mode again. Setting a tool's mode in a rack that does not include its connection includes it, with every other tool off.
 
 Accepting a definition is of the tool, in every rack. The answer says how many modes were set and how many decisions were left alone as `stale`. A decision is stale when the tool's definition changed after you read it: what you read is not what would be turned on. Read the connection again and decide about what is there now.
 

@@ -2,7 +2,7 @@
 
 A toolrack server reaches an MCP server by its address. A server that exists only on your machine has none the toolrack server can use: a program an agent would start, or something listening on `127.0.0.1`.
 
-`toolrack relay` is the way around that. You run it on your machine. It starts the servers you list, connects out to the toolrack server, and offers them there. You add the ones you want on the **Connections** page, and from then on they are [connections](connections.md) like any other: every tool starts hidden, you choose which are direct, and a tool that changes is held until you accept it.
+`toolrack relay` is the way around that. You run it on your machine. It starts the servers you list, connects out to the toolrack server, and offers them there. You add the ones you want on the **Connections** page, and from then on they are [connections](connections.md) like any other: you include one in a rack, choose which of its tools are direct, and a tool that changes is held until you accept it.
 
 Nothing connects in to your machine. The relay makes one outgoing connection and keeps it.
 

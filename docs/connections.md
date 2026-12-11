@@ -33,7 +33,7 @@ Do this when a token expires or is rotated, and when the page says the credentia
 
 ## Removing a connection
 
-Open the connection and press **Remove**. You are asked to confirm. Its tools disappear from your agents at once, its credential is deleted, and the modes you set are gone with it. Adding the same server again starts with every tool hidden. Removing a hosted connection also tells its service to sign the account out and to erase what it holds for you.
+Open the connection and press **Remove**. You are asked to confirm. Its tools disappear from your agents at once, its credential is deleted, and the modes you set are gone with it. Adding the same server again starts in no rack. Removing a hosted connection also tells its service to sign the account out and to erase what it holds for you.
 
 ## Which addresses can be reached
 
@@ -45,14 +45,14 @@ For a server on your own machine, use [the relay](relay.md) instead. It needs no
 
 ## Modes
 
-Every tool has a mode in each of your [racks](#racks), and you set it on the connection's page. With one rack, which is what you start with, a tool has one mode.
+A connection's page lists its tools. Whether an agent can call one is decided in a [rack](#racks): a rack includes the connection, and every tool of it has a mode there.
 
-| Mode   | What it means                                                       |
-| ------ | ------------------------------------------------------------------- |
-| hidden | Agents do not see the tool and cannot call it. Every tool starts here. |
-| direct | Agents see the tool. A call runs at once.                           |
+| Mode   | What it means                                       |
+| ------ | --------------------------------------------------- |
+| off    | Agents do not see the tool and cannot call it.      |
+| direct | Agents see the tool. A call runs at once.           |
 
-Change the modes of the tools on a page and press **Save modes**. An agent sees the change on its next request.
+A new connection is in no rack, so none of its tools is offered until you include it in one.
 
 The description of a tool, and the note that a tool "says it only reads", come from the server. They are the server's claims. Read a description before you turn a tool on: your agent will read it too.
 
@@ -60,23 +60,29 @@ A tool that cannot be offered says why. Its name has characters an agent cannot 
 
 ## Racks
 
-A rack is a named set of your tools, each with its mode. An agent is given exactly one rack, and a tool that is not direct in that rack does not exist for it: the tool is not listed, and a call to it is refused as an unknown tool.
+A rack is a named set of your connections, with a mode for each of their tools. An agent is given exactly one rack, and a tool that is not direct in that rack does not exist for it: the tool is not listed, and a call to it is refused as an unknown tool.
 
 Every namespace starts with one rack, `default`. An agent that names no rack is given it, so with one rack nothing here changes how toolrack works. Make another when two agents should see different tools: one rack for the agent that reviews code, another for the one that writes to your notes.
 
 - **Make one** on the **Racks** page. Its name is lower-case letters and digits, in groups joined by single hyphens. A namespace can have 32. A new rack offers nothing.
-- **Choose its tools** on a connection's page. With more than one rack, a select at the top says which rack the modes are for. The same tool can be direct in one rack and hidden in another.
+- **Include a connection** on the rack's page, with a **starting mode**: the mode every tool of the connection has in the rack until you give a tool its own. Start with off to turn tools on one by one, or with direct to offer them all and turn off the ones you do not want.
+- **Set its tools** by opening the connection from the rack's page. Each tool is off, direct, or **as the connection**, which follows the starting mode. Press **Save modes**. An agent sees the change on its next request. The same tool can be direct in one rack and off in another.
+- **Take a connection out** with **Remove from rack** on that page. The rack stops offering its tools, and the modes you set for them there are forgotten. The connection itself is kept.
 - **Give it to an agent** with an access token made for the rack, or by naming it where the agent is started. See [Connecting an agent](agents.md#choosing-the-rack).
 - **Remove it** on the rack's own page. Removing a rack revokes the access tokens made for it, at once. `default` cannot be removed.
 
 A rack is written `@NAME/RACK`, with its namespace in front: `@pat/review`. For one of your own, the rack's name alone is enough.
 
+### Tools a server adds later
+
+A starting mode of direct covers the tools the connection had when you set it. A tool the server adds afterwards is off in that rack and marked **added since**, however the connection started: nothing becomes callable that you have not seen. Give the tool a mode, or set the starting mode again, which takes in every tool there is by then.
+
 ## When a tool changes
 
 Servers change their tools. A new description can change what an agent does with a tool, so toolrack does not pass one on unseen.
 
-- When a server changes a tool that is direct in any rack, the tool is held in every rack: agents stop seeing it, and a call to it is refused. The connection's page shows the old and the new definition side by side. **Accept the new definition** offers the tool again, in every rack it is direct in; **Hide the tool** turns it off in the rack you are looking at.
-- A tool that is hidden in every rack takes a new definition as it comes. You read it when you turn the tool on.
+- When a server changes a tool that is direct in any rack, the tool is held in every rack: agents stop seeing it, and a call to it is refused. The connection's page shows the old and the new definition side by side. **Accept the new definition** offers the tool again, in every rack it is direct in. If you would rather not offer it, turn it off on the connection's page in each rack instead.
+- A tool that is off in every rack takes a new definition as it comes. You read it when you turn the tool on.
 - A tool the server stops listing is kept, marked as gone from the server, and not offered. If it comes back unchanged, it is offered again.
 
 toolrack lists a server's tools again when the server announces a change, and when you press **List tools again**. A listing that fails either way marks the connection **unreachable** until one works.
