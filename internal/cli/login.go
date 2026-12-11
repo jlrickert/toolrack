@@ -345,6 +345,9 @@ func (a *app) whoamiCmd() *cobra.Command {
 				}
 				_, err = fmt.Fprintf(out, "%s %s (%s…)%s\n", label, who.Credential.Name, who.Credential.Prefix, can)
 			}
+			if err == nil {
+				_, err = fmt.Fprintf(out, "rack:     %s\n", a.rackLine(who))
+			}
 			return err
 		},
 	}

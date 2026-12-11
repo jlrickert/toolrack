@@ -38,6 +38,11 @@ const (
 type userConfig struct {
 	// Server is the toolrack server to talk to.
 	Server string `yaml:"server"`
+	// Rack is the rack `toolrack mcp` serves when nothing else says.
+	Rack string `yaml:"rack"`
+	// Directories gives a directory, and everything under it, a rack. The
+	// deepest directory that holds the working directory wins.
+	Directories map[string]string `yaml:"directories"`
 }
 
 // configPath is where the CLI's file is.

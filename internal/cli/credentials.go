@@ -28,33 +28,58 @@ type credential struct {
 	Username string `json:"username"`
 }
 
-// credentialsPath is where sign-ins are saved: readable only by the user,
-// under their state directory.
-func (a *app) credentialsPath() (string, error) {
+// credentialsFile holds the saved sign-ins.
+const credentialsFile = "credentials.json"
+
+// statePath is where the CLI keeps a file of its own between runs: under
+// the user's state directory, readable only by them.
+func (a *app) statePath(name string) (string, error) {
 	state, err := toolkit.UserStatePath(a.rt.Env())
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(state, boot.VendorDir, "toolrack", "credentials.json"), nil
+	return filepath.Join(state, boot.VendorDir, "toolrack", name), nil
 }
 
-func (a *app) loadCredentials() (credentials, error) {
-	creds := credentials{Servers: map[string]credential{}}
-	path, err := a.credentialsPath()
+// readState fills v from one of those files. It reports false when the
+// file is not there or cannot be read as v, and v is then not to be used.
+func (a *app) readState(name string, v any) (bool, error) {
+	path, err := a.statePath(name)
 	if err != nil {
-		return creds, err
+		return false, err
 	}
 	data, err := a.rt.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return creds, nil
+		return false, nil
 	}
 	if err != nil {
-		return creds, err
+		return false, err
 	}
+	return json.Unmarshal(data, v) == nil, nil
+}
+
+// writeState replaces one of those files with v, whole or not at all.
+func (a *app) writeState(name string, v any) error {
+	path, err := a.statePath(name)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := a.rt.Mkdir(filepath.Dir(path), 0o700, true); err != nil {
+		return err
+	}
+	return a.rt.AtomicWriteFile(path, append(data, '\n'), 0o600)
+}
+
+func (a *app) loadCredentials() (credentials, error) {
+	var creds credentials
 	// A file this CLI cannot read is treated as empty: signing in again
 	// replaces it.
-	if json.Unmarshal(data, &creds) != nil || creds.Servers == nil {
-		creds = credentials{Servers: map[string]credential{}}
+	if ok, err := a.readState(credentialsFile, &creds); err != nil || !ok || creds.Servers == nil {
+		return credentials{Servers: map[string]credential{}}, err
 	}
 	// An address is kept in one form, whatever form an older file used.
 	servers := make(map[string]credential, len(creds.Servers))
@@ -66,18 +91,7 @@ func (a *app) loadCredentials() (credentials, error) {
 }
 
 func (a *app) saveCredentials(creds credentials) error {
-	path, err := a.credentialsPath()
-	if err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(creds, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := a.rt.Mkdir(filepath.Dir(path), 0o700, true); err != nil {
-		return err
-	}
-	return a.rt.AtomicWriteFile(path, append(data, '\n'), 0o600)
+	return a.writeState(credentialsFile, creds)
 }
 
 // token returns the access token for server: TOOLRACK_TOKEN when set, and
