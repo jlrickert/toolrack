@@ -52,6 +52,7 @@ A connection's page lists its tools. Whether an agent can call one is decided in
 | off    | Agents do not see the tool and cannot call it.      |
 | direct | Agents see the tool. A call runs at once.           |
 | draft  | Agents see the tool. A call is not run: the agent puts it in a [draft](drafts.md), and it runs when you apply the draft. |
+| custom | Agents see the tool. A [rule](#rules) you write decides call by call: a call the rule is true of runs at once, and every other needs a draft. |
 
 A new connection is in no rack, so none of its tools is offered until you include it in one.
 
@@ -67,12 +68,42 @@ Every namespace starts with one rack, `default`. An agent that names no rack is 
 
 - **Make one** on the **Racks** page. Its name is lower-case letters and digits, in groups joined by single hyphens. A namespace can have 32. A new rack offers nothing.
 - **Include a connection** on the rack's page, with a **starting mode**: the mode every tool of the connection has in the rack until you give a tool its own. Start with off to turn tools on one by one, with direct to offer them all and turn off the ones you do not want, or with draft to let an agent propose anything and run nothing unread.
-- **Set its tools** by opening the connection from the rack's page. Each tool is off, direct, draft, or **as the connection**, which follows the starting mode. Press **Save modes**. An agent sees the change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
+- **Set its tools** by opening the connection from the rack's page. Each tool is off, direct, draft, custom, or **as the connection**, which follows the starting mode. Custom needs a [rule](#rules) in the field beside it. Press **Save modes**. An agent sees the change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
 - **Take a connection out** with **Remove from rack** on that page. The rack stops offering its tools, and the modes you set for them there are forgotten. The connection itself is kept.
 - **Give it to an agent** with an access token made for the rack, or by naming it where the agent is started. See [Connecting an agent](agents.md#choosing-the-rack).
 - **Remove it** on the rack's own page. Removing a rack revokes the access tokens made for it, at once. `default` cannot be removed.
 
 A rack is written `@NAME/RACK`, with its namespace in front: `@pat/review`. For one of your own, the rack's name alone is enough.
+
+### Rules
+
+A rule lets the same tool be direct for some calls and draft for others, by what the call's arguments say. Write one in the **Rule** field beside a tool you set to custom:
+
+```
+args.environment == "devel"
+```
+
+`args` is the call's arguments. This rule lets a call run at once when its `environment` is `devel`. A call with any other `environment`, or with none, needs a draft.
+
+A rule is an expression in the [Common Expression Language](https://cel.dev). A few more:
+
+| Rule | A call runs at once when |
+| --- | --- |
+| `args.to in ["me@example.com"]` | it is addressed to you. |
+| `has(args.dry_run) && args.dry_run == true` | it says it changes nothing. |
+| `args.repository == "sandbox"` | it is for the repository `sandbox`. |
+| `args.recipients.all(r, r.endsWith("@example.com"))` | every recipient is at `example.com`. |
+
+What to know before you rely on one:
+
+- **A rule can only let a call through.** When it is false, the call needs a draft. The same holds when it cannot be evaluated: the argument it reads is missing or is of another kind, or the rule takes more work than a rule should. A rule never turns a tool off.
+- **A rule reads what the agent sent.** It is as good as the argument it reads. `args.environment == "devel"` protects production only if the tool really acts on `environment`, and has no other argument that reaches production. Read the tool's description and its arguments before you write a rule for it.
+- **A missing argument is not a match.** `args.environment != "production"` is not true of a call with no `environment`: it cannot be evaluated, so the call needs a draft. Write the calls you want to let through, not the ones you want to stop.
+- **A rule is checked when you save it.** One that is not true or false, such as `args.environment` alone, is refused, and so is one over 1,000 characters.
+- **A step in a draft is not judged by the rule.** You read it, and you apply it.
+- **The agent is not shown the rule**, and what it is told when a call needs a draft says nothing of it. A program that reads your namespace over the [REST API](api.md) does see it, an access token of yours included, so a rule is not a secret from an agent that holds one.
+
+A connection's starting mode cannot be custom: a rule is written for one tool's arguments.
 
 ### Tools a server adds later
 
@@ -82,7 +113,7 @@ A starting mode of direct or draft covers the tools the connection had when you 
 
 Servers change their tools. A new description can change what an agent does with a tool, so toolrack does not pass one on unseen.
 
-- When a server changes a tool that is direct or draft in any rack, the tool is held in every rack: agents stop seeing it, a call to it is refused, and a step of a draft that names it does not run. The connection's page shows the old and the new definition side by side. **Accept the new definition** offers the tool again, in every rack it is direct or draft in. If you would rather not offer it, turn it off on the connection's page in each rack instead.
+- When a server changes a tool that is direct, draft or custom in any rack, the tool is held in every rack: agents stop seeing it, a call to it is refused, and a step of a draft that names it does not run. The connection's page shows the old and the new definition side by side. **Accept the new definition** offers the tool again, in every rack it is not off in. A custom tool keeps its rule: read the new arguments, because the rule was written for the old ones. If you would rather not offer it, turn it off on the connection's page in each rack instead.
 - A tool that is off in every rack takes a new definition as it comes. You read it when you turn the tool on.
 - A tool the server stops listing is kept, marked as gone from the server, and not offered. If it comes back unchanged, it is offered again.
 

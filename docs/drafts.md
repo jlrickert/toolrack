@@ -7,7 +7,8 @@ A draft is a list of tool calls that an agent wrote down instead of running. You
 A tool's [mode](connections.md#modes) in a rack decides:
 
 - A **direct** tool runs when the agent calls it.
-- A **draft** tool is shown to the agent, and a call to it is not run. The agent is told to put the call in a draft. The refused call is recorded, with the outcome "not run: the tool is draft".
+- A **draft** tool is shown to the agent, and a call to it is not run. The agent is told to put the call in a draft. The refused call is recorded, with the outcome "not run: it needs a draft".
+- A **custom** tool has a [rule](connections.md#rules) on the call's arguments. A call the rule is true of runs like a direct one, and every other is treated like a call to a draft tool.
 - A tool that is **off** is not shown and cannot be put in a draft.
 
 An agent may also put a call to a direct tool in a draft, so one draft can hold a whole piece of work in order.
