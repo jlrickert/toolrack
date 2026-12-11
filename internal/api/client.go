@@ -43,6 +43,10 @@ type Client struct {
 	// access token or the CLI's sign-in. It is never sent when reading the
 	// server's description.
 	Credential string
+	// ServeRack names the rack MCP asks the server to serve, as RackHeader
+	// carries it. Empty asks for none: the server then serves the rack the
+	// credential was made for, or the person's default.
+	ServeRack string
 	// Unreachable, when set, is added to the error for a server that
 	// cannot be reached: what the person can do about it.
 	Unreachable string
@@ -283,6 +287,9 @@ func (c *Client) MCP(ctx context.Context, message []byte, version string) (int, 
 	if version != "" {
 		rq.header.Set(ProtocolVersionHeader, version)
 	}
+	if c.ServeRack != "" {
+		rq.header.Set(RackHeader, c.ServeRack)
+	}
 	resp, err := c.send(ctx, rq)
 	if errors.Is(err, ErrNotSignedIn) {
 		return http.StatusUnauthorized, nil, err
@@ -456,8 +463,31 @@ func (c *Client) AddConnection(ctx context.Context, namespace string, n NewConne
 // Connection returns one connection with the tools a filter chooses.
 func (c *Client) Connection(ctx context.Context, namespace, connection string, f ToolFilter) (ConnectionDetail, error) {
 	var out ConnectionDetail
-	q := url.Values{"q": {f.Query}, "state": {f.State}, "limit": {strconv.Itoa(f.Limit)}, "offset": {strconv.Itoa(f.Offset)}}
+	q := url.Values{"q": {f.Query}, "state": {f.State}, "rack": {f.Rack}, "limit": {strconv.Itoa(f.Limit)}, "offset": {strconv.Itoa(f.Offset)}}
 	return out, c.rest(ctx, http.MethodGet, withQuery(namespacePath(namespace, "connections", connection), q), nil, &out)
+}
+
+// Racks lists a namespace's racks, the default first.
+func (c *Client) Racks(ctx context.Context, namespace string) (Racks, error) {
+	var out Racks
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "racks"), nil, &out)
+}
+
+// Rack returns one rack, with what each connection offers in it.
+func (c *Client) Rack(ctx context.Context, namespace, rack string) (RackDetail, error) {
+	var out RackDetail
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "racks", rack), nil, &out)
+}
+
+// AddRack makes an empty rack.
+func (c *Client) AddRack(ctx context.Context, namespace, name string) (Rack, error) {
+	var out Rack
+	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "racks"), NewRack{Name: name}, &out)
+}
+
+// RemoveRack removes a rack and ends the access tokens made for it.
+func (c *Client) RemoveRack(ctx context.Context, namespace, rack string) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "racks", rack), nil, nil)
 }
 
 // RemoveConnection removes a connection, its tools and its credential.

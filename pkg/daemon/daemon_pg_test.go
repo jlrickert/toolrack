@@ -263,7 +263,7 @@ func TestServeInitsExtensionsMountsRoutesAndDrains(t *testing.T) {
 	require.NoError(t, described.Body.Close())
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, described.StatusCode)
-	require.JSONEq(t, `{"name":"toolrack","version":"test","extensions":["fake"],"capabilities":["accounts","device-login","fake.things","gateway","namespaces","relay","tokens"],"retired":["fake.old-things"]}`, string(info))
+	require.JSONEq(t, `{"name":"toolrack","version":"test","extensions":["fake"],"capabilities":["accounts","device-login","fake.things","gateway","namespaces","racks","relay","tokens"],"retired":["fake.old-things"]}`, string(info))
 	code, body = get("/admin")
 	require.Equal(t, http.StatusOK, code)
 	require.Contains(t, body, "<li>fake.things</li>")

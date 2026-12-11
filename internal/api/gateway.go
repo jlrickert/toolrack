@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,6 +22,21 @@ const MCPPath = "/api/v1/mcp"
 
 // CapGateway: the server answers MCP at MCPPath. `toolrack mcp` needs it.
 const CapGateway = "gateway"
+
+// RackHeader names the rack a request to MCPPath asks to be served, as
+// @namespace/rack or, for one of the caller's own, the rack's name alone.
+// Without it a request is served the rack its access token was made for,
+// or the caller's default rack.
+//
+// It is a header of the HTTP request and not part of an MCP message, so
+// nothing an agent says changes the rack it is served: whoever starts the
+// agent chooses it.
+const RackHeader = "Toolrack-Rack"
+
+// CapRacks: a namespace has racks, managed below NamespacesPath, and
+// MCPPath serves the one RackHeader names. `toolrack mcp` needs it to
+// serve any rack but the default.
+const CapRacks = "racks"
 
 // MaxMCPRequest bounds one MCP message from an agent. The CLI holds an
 // agent to the same limit, so a message it accepts is one the server takes.
@@ -81,13 +98,29 @@ type callerKey struct{}
 func (e *agentEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Whoever a request here is from, it is served one rack, and reads and
 	// calls and no more: this is the door agents use.
-	who, err := e.core.Serve(r.Context(), actor(r), "")
+	//
+	// The rack is named once, here, by the request and by nothing in it.
+	named := r.Header.Values(RackHeader)
+	if len(named) > 1 {
+		e.problem(w, http.StatusBadRequest, ProblemInvalid, "A request names one rack: "+RackHeader+" was sent more than once.")
+		return
+	}
+	var address string
+	if len(named) == 1 {
+		// A header that is there and names nothing is a mistake where the
+		// agent was started, and is not read as "the default".
+		if address = strings.TrimSpace(named[0]); address == "" {
+			e.problem(w, http.StatusBadRequest, ProblemInvalid, RackHeader+" names no rack.")
+			return
+		}
+	}
+	who, err := e.core.Serve(r.Context(), actor(r), address)
 	switch {
 	case errors.Is(err, core.ErrRefused):
-		http.Error(w, "this credential is for another rack", http.StatusForbidden)
+		e.problem(w, http.StatusForbidden, ProblemRefused, "This access token was made for another rack, and is served no other.")
 		return
 	case errors.Is(err, core.ErrNotFound):
-		http.Error(w, "no such rack", http.StatusNotFound)
+		e.problem(w, http.StatusNotFound, ProblemNotFound, "There is no such rack here.")
 		return
 	case err != nil:
 		e.log.Error("choose the rack to serve", "error", err)
@@ -102,6 +135,15 @@ func (e *agentEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	e.mcp.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
+}
+
+// problem answers a request that is served no rack, as the REST API says
+// what went wrong.
+func (e *agentEndpoint) problem(w http.ResponseWriter, code int, name, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(Problem{Error: name, Message: message})
 }
 
 // serverFor builds the MCP server that answers one request: the caller's

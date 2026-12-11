@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -179,4 +180,159 @@ func TestAnImageResultReachesTheAgentAsItCame(t *testing.T) {
 	require.True(t, ok, "the second part is still an image")
 	require.Equal(t, "image/png", image.MIMEType)
 	require.Equal(t, picture, image.Data)
+}
+
+// named sets the header that names a rack on every request.
+type named struct {
+	token string
+	racks []string
+}
+
+func (n named) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "Bearer "+n.token)
+	for _, rack := range n.racks {
+		req.Header.Add(api.RackHeader, rack)
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// Rule: the request names the rack an agent is served, and nothing in an
+// MCP message does. A token is served its own rack and is refused another;
+// a CLI sign-in is served the rack the header names.
+func TestTheRequestNamesTheRackAnAgentIsServed(t *testing.T) {
+	env, server := restServer(t)
+	ctx := t.Context()
+	pat := env.User(t, "pat", false)
+	env.User(t, "sam", false)
+	secret, _ := env.CLISignIn(t, pat.ID, "laptop")
+	cli := as(server, secret)
+
+	_, err := cli.AddConnection(ctx, "", api.NewConnection{Name: "test", Address: mcptest.New(t).URL})
+	require.NoError(t, err)
+	review, err := cli.AddRack(ctx, "", "review")
+	require.NoError(t, err)
+	require.Equal(t, "@pat/review", review.Address)
+	tool := func(name string) api.ToolDecision {
+		t.Helper()
+		shown, err := cli.Connection(ctx, "", "test", api.ToolFilter{})
+		require.NoError(t, err)
+		for _, tool := range shown.Tools {
+			if tool.Name == name {
+				return api.ToolDecision{Tool: tool.ID, Hash: tool.Hash, Mode: "direct"}
+			}
+		}
+		t.Fatalf("no tool %q", name)
+		return api.ToolDecision{}
+	}
+	_, err = cli.ChangeTools(ctx, "", "test", api.ToolChanges{Modes: []api.ToolDecision{tool("echo")}})
+	require.NoError(t, err)
+	_, err = cli.ChangeTools(ctx, "", "test", api.ToolChanges{Rack: "review", Modes: []api.ToolDecision{tool("fail")}})
+	require.NoError(t, err)
+
+	forReview, err := cli.CreateToken(ctx, api.NewToken{Name: "reviewer", Rack: "review"})
+	require.NoError(t, err)
+	require.Equal(t, "@pat/review", forReview.Rack)
+	forDefault, err := cli.CreateToken(ctx, api.NewToken{Name: "agent"})
+	require.NoError(t, err)
+	require.Equal(t, "@pat/default", forDefault.Rack)
+	who, err := as(server, forReview.Secret).Whoami(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "@pat/review", who.Credential.Rack)
+
+	connect := func(credential string, racks ...string) (*mcp.ClientSession, error) {
+		client := mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "0"}, nil)
+		session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint: server + api.MCPPath, HTTPClient: &http.Client{Transport: named{credential, racks}}, MaxRetries: -1,
+		}, nil)
+		if err == nil {
+			t.Cleanup(func() { _ = session.Close() })
+		}
+		return session, err
+	}
+	served := func(credential string, racks ...string) []string {
+		t.Helper()
+		session, err := connect(credential, racks...)
+		require.NoError(t, err)
+		return toolNames(t, session)
+	}
+	// status is what a plain request with that header is answered.
+	status := func(credential string, racks ...string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+api.MCPPath, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		res, err := (&http.Client{Transport: named{credential, racks}}).Do(req)
+		require.NoError(t, err)
+		defer func() { _ = res.Body.Close() }()
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		return res.StatusCode, string(body)
+	}
+
+	// A token is served the rack it was made for, named or not.
+	require.Equal(t, []string{"test__fail"}, served(forReview.Secret))
+	require.Equal(t, []string{"test__fail"}, served(forReview.Secret, "@pat/review"))
+	require.Equal(t, []string{"test__echo"}, served(forDefault.Secret))
+	// Naming another is refused, and the agent is offered nothing.
+	code, body := status(forReview.Secret, "default")
+	require.Equal(t, http.StatusForbidden, code, body)
+	require.Contains(t, body, `"error":"refused"`)
+	_, err = connect(forDefault.Secret, "@pat/review")
+	require.Error(t, err)
+
+	// A CLI sign-in is served what the request names.
+	require.Equal(t, []string{"test__echo"}, served(secret))
+	require.Equal(t, []string{"test__fail"}, served(secret, "review"))
+	require.Equal(t, []string{"test__fail"}, served(secret, "@pat/review"))
+	for _, rack := range []string{"absent", "@sam/default", "@nobody/default"} {
+		code, body = status(secret, rack)
+		require.Equal(t, http.StatusNotFound, code, rack)
+		require.Contains(t, body, `"error":"not_found"`, rack)
+	}
+	// One rack is named, and by a name.
+	code, _ = status(secret, "review", "default")
+	require.Equal(t, http.StatusBadRequest, code)
+	code, _ = status(secret, " ")
+	require.Equal(t, http.StatusBadRequest, code)
+
+	// A call through a rack reaches its tools only, whatever the message
+	// asks for, and its record names the rack.
+	session, err := connect(secret, "review")
+	require.NoError(t, err)
+	_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "test__echo", Arguments: map[string]any{"rack": "default"}})
+	require.Error(t, err)
+	_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "test__fail"})
+	require.NoError(t, err)
+	calls, err := cli.Calls(ctx, "", api.CallFilter{})
+	require.NoError(t, err)
+	require.Len(t, calls.Calls, 1)
+	require.Equal(t, "review", calls.Calls[0].Rack)
+
+	// The racks over REST: what each offers, and removing one ends its
+	// token.
+	list, err := cli.Racks(ctx, "")
+	require.NoError(t, err)
+	require.Len(t, list.Racks, 2)
+	require.Equal(t, "default", list.Racks[0].Name)
+	require.Equal(t, 1, list.Racks[1].Tools)
+	require.Equal(t, 1, list.Racks[1].Tokens)
+	detail, err := cli.Rack(ctx, "", "review")
+	require.NoError(t, err)
+	require.Len(t, detail.Connections, 1)
+	require.Equal(t, 1, detail.Connections[0].Direct)
+	shown, err := cli.Connection(ctx, "", "test", api.ToolFilter{Rack: "review", State: "direct"})
+	require.NoError(t, err)
+	require.Equal(t, "review", shown.Rack)
+	require.Len(t, shown.Tools, 1)
+	require.Equal(t, "fail", shown.Tools[0].Name)
+
+	err = cli.RemoveRack(ctx, "", "default")
+	require.True(t, api.IsProblem(err, api.ProblemInvalid), "%v", err)
+	require.NoError(t, cli.RemoveRack(ctx, "", "review"))
+	_, err = as(server, forReview.Secret).Whoami(ctx)
+	require.Error(t, err)
+	code, _ = status(secret, "review")
+	require.Equal(t, http.StatusNotFound, code)
 }
