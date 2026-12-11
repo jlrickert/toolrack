@@ -618,7 +618,7 @@ func TestEveryWorkflowIsInTheTable(t *testing.T) {
 		"FinishProviderSignIn": "takes the session being replaced, and anyone may sign in",
 		"EndCredential":        "a credential may always end itself: TestLoginWhoamiLogout",
 		"AttachRelay":          "a CLI sign-in or a managing token runs a relay: TestRelayEndpointRefuses",
-		"Serve":                "chooses the rack a request is served: TestAnAgentIsServedOneRack",
+		"Serve":                "chooses the rack a request is served, and holds a token that cannot manage to its own: TestAnAgentIsServedOneRack",
 	}
 	covered := map[string]bool{}
 	for _, wf := range workflows {

@@ -188,11 +188,17 @@ type NewToken struct {
 // CreateToken makes an access token for the actor and returns its secret,
 // which is shown this once. Making a credential is a widening: a person
 // does it, or a token they let manage, and nothing that came through a
-// rack. The token is for one rack, and is served no other.
+// rack. A token that cannot manage is for one rack, and is served no
+// other. One that manages is served whichever of the person's racks is
+// named, so it is made for none: naming one would promise a limit that
+// does not hold.
 func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string, Token, error) {
 	ns, err := s.authorize(a, Widen, Own)
 	if err != nil {
 		return "", Token{}, err
+	}
+	if n.Manage && n.Rack != "" && n.Rack != DefaultRack {
+		return "", Token{}, refusal("A token that may manage is not held to one rack: it is given whichever of your racks is named where it is used. Leave the rack at default, or make a token that cannot manage for the rack " + n.Rack + ".")
 	}
 	// Zero is the maker's default rack, which the engine finds itself.
 	var rack int64
