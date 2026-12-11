@@ -85,15 +85,27 @@ A name that is already connected is not taken over: a second relay with the same
 
 **Disconnect** beside a relay under **Relays** ends its connection. The relay on your machine stops and says why; it does not connect again by itself.
 
-To keep a machine from running a relay at all, sign it out under **Command line** on your **Account** page. The relay is dropped within half a minute.
+To keep a machine from running a relay at all, sign it out under **Command line** on your **Account** page, or revoke the access token it runs on. The relay is dropped within half a minute.
 
 ## Who can run one
 
-A relay runs with the sign-in `toolrack login` made on that machine. An access token, the kind you create for an agent, is refused, so an agent that holds one cannot offer tools to itself. A relay only offers: adding what it offers is done by you, signed in with a browser.
+A relay runs with the sign-in `toolrack login` made on that machine.
+
+Where nobody can sign in, such as a server or a container, a relay runs on an [access token](users.md#access-tokens) that **may manage**:
+
+```sh
+TOOLRACK_TOKEN=trk_... toolrack relay
+```
+
+Make a token for this and nothing else, and keep it on that machine only: a token that may manage can change everything in your namespace. A token that expires, or that you revoke, drops its relay within half a minute.
+
+An ordinary access token, the kind you give an agent, is refused. An agent that could run a relay could connect under the name of your relay and be sent the calls meant for it.
+
+A relay only offers: adding what it offers is your decision, like any other connection.
 
 A relay's servers are yours alone. Nobody else sees the relay, its servers, or their tools, administrators included.
 
-A connected relay keeps its machine signed in. A machine whose relay and command line both go unused for 14 days is signed out, and its relay says to run `toolrack login` again. See [Users and sign-in](users.md#how-long-a-sign-in-lasts).
+A relay that runs on a sign-in keeps its machine signed in. A machine whose relay and command line both go unused for 14 days is signed out, and its relay says to run `toolrack login` again. See [Users and sign-in](users.md#how-long-a-sign-in-lasts).
 
 ## Behind a reverse proxy
 
@@ -105,7 +117,7 @@ The relay holds one WebSocket connection open to `/api/v1/relay`. A reverse prox
 | ------------------------------------------------------ | -------------------------------------------------------------------------- |
 | `not signed in`                                        | Run `toolrack login`.                                                      |
 | `does not offer "relay"`                               | The server is older than this feature. Upgrade `toolrackd`.                |
-| `not with an access token`                             | `TOOLRACK_TOKEN` holds an access token. Unset it and run `toolrack login`. |
+| `this credential is neither`                           | `TOOLRACK_TOKEN` holds an access token that may not manage. Unset it and run `toolrack login`, or use a token made to manage. |
 | `a relay named "laptop" is already connected for you`  | Another relay of yours uses that name. Stop it, or pass `--name`. Right after a lost connection this is the relay's own last one, and it passes within about a minute. |
 | `could not be started` from `relay check`              | The program is not on `PATH`, or it stopped at once. Run it by hand, or pass `--verbose` to see what it wrote. |
 | A server is missing under **Relays**                   | It is not running. The relay's log says why it stopped.                    |

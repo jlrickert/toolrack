@@ -94,7 +94,7 @@ A script or a machine with nobody to approve signs in with an [access token](#ac
 toolrack login --with-token < token-file
 ```
 
-The token is checked with the server and saved in place of a sign-in; a token the server refuses saves nothing. The token is never an argument, so it stays out of your shell history. Setting `TOOLRACK_TOKEN` instead saves nothing at all. Either way an access token cannot run a [relay](relay.md).
+The token is checked with the server and saved in place of a sign-in; a token the server refuses saves nothing. The token is never an argument, so it stays out of your shell history. Setting `TOOLRACK_TOKEN` instead saves nothing at all. Either way, only a token that may manage can run a [relay](relay.md#who-can-run-one).
 
 `toolrack login` saves the sign-in for that server, and that it was the last one signed in to, in `credentials.json` under `foldwise/toolrack` in your state directory (`~/.local/state` on Linux and macOS unless `XDG_STATE_HOME` says otherwise). Only you can read the file. Each server address has its own entry.
 
