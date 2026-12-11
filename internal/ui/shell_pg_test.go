@@ -96,12 +96,10 @@ func TestAPlannedPageSaysSoAndShowsNothingMadeUp(t *testing.T) {
 	b := newBrowser(t, site(t, env))
 	b.signIn("pat", authtest.Password)
 
-	planned := 0
 	for _, p := range ui.NamespacePages(true) {
 		if !p.Planned {
 			continue
 		}
-		planned++
 		path := "/@pat" + p.Path
 		_, page := b.get(path)
 		body := mainOf(t, path, page)
@@ -111,5 +109,4 @@ func TestAPlannedPageSaysSoAndShowsNothingMadeUp(t *testing.T) {
 			require.NotContains(t, body, made, path)
 		}
 	}
-	require.Equal(t, 1, planned, "drafts")
 }

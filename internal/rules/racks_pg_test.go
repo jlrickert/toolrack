@@ -44,14 +44,18 @@ func (r *racked) token(t *testing.T, name, rack string) (string, core.Actor) {
 	return secret, a
 }
 
-// offered lists what an actor that has been served a rack is offered.
+// offered lists what an actor that has been served a rack is offered of
+// its connections' tools. toolrack's own, which come with them, have their
+// own tests.
 func (r *racked) offered(t *testing.T, a core.Actor) []string {
 	t.Helper()
 	tools, err := r.core.OfferedTools(t.Context(), a)
 	require.NoError(t, err)
 	out := []string{}
 	for _, tool := range tools {
-		out = append(out, tool.FullName)
+		if !gateway.IsBuiltin(tool.FullName) {
+			out = append(out, tool.FullName)
+		}
 	}
 	return out
 }

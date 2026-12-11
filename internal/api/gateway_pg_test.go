@@ -39,13 +39,17 @@ func agent(t *testing.T, url, token string) *mcp.ClientSession {
 	return session
 }
 
+// toolNames lists the tools of a rack's connections an agent is offered.
+// toolrack's own tools, which come with them, have their own tests.
 func toolNames(t *testing.T, session *mcp.ClientSession) []string {
 	t.Helper()
 	res, err := session.ListTools(t.Context(), nil)
 	require.NoError(t, err)
 	names := []string{}
 	for _, tool := range res.Tools {
-		names = append(names, tool.Name)
+		if !gateway.IsBuiltin(tool.Name) {
+			names = append(names, tool.Name)
+		}
 	}
 	return names
 }

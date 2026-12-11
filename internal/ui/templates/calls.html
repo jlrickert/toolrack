@@ -27,8 +27,8 @@
             <td data-label="Connection">{{if .ConnectionURL}}<a href="{{.ConnectionURL}}"><code>{{.Connection}}</code></a>{{else}}<span class="state">removed</span>{{end}}</td>
             <td data-label="Rack">{{if .RackURL}}<a href="{{.RackURL}}"><code>{{.Rack}}</code></a>{{else}}<span class="state">removed</span>{{end}}</td>
             <td data-label="For"><code>{{.Username}}</code></td>
-            <td data-label="With">{{if .Credential}}{{.Credential}}{{else}}<span class="state">gone</span>{{end}}</td>
-            <td data-label="Ended"><span class="state {{.OutcomeClass}}">{{.Outcome}}</span></td>
+            <td data-label="With">{{if .DraftURL}}<a href="{{.DraftURL}}">a draft you applied</a>{{else if .Credential}}{{.Credential}}{{else}}<span class="state">gone</span>{{end}}</td>
+            <td data-label="Ended"><span class="state{{if .OutcomeClass}} {{.OutcomeClass}}{{end}}">{{.Outcome}}</span></td>
             <td data-label="Took" class="num">{{.Duration}}</td>
           </tr>
           {{- end}}

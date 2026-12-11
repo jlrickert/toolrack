@@ -33,7 +33,7 @@
     <div class="scroll" role="region" aria-label="Connections in this rack" tabindex="0">
       <table class="data collapse">
         <thead>
-          <tr><th scope="col">Connection</th><th scope="col">Starting mode</th><th scope="col" class="num">Direct</th><th scope="col" class="num">Tools</th><th scope="col">Added since</th></tr>
+          <tr><th scope="col">Connection</th><th scope="col">Starting mode</th><th scope="col" class="num">Direct</th><th scope="col" class="num">Draft</th><th scope="col" class="num">Tools</th><th scope="col">Added since</th></tr>
         </thead>
         <tbody>
           {{- range .Data.Connections}}
@@ -41,6 +41,7 @@
             <th scope="row" data-label="Connection"><a href="{{.URL}}"><code>{{.Name}}</code></a></th>
             <td data-label="Starting mode">{{.Start}}</td>
             <td data-label="Direct" class="num">{{.Direct}}</td>
+            <td data-label="Draft" class="num">{{.Draft}}</td>
             <td data-label="Tools" class="num">{{.Tools}}</td>
             <td data-label="Added since">{{if .Late}}<span class="state warn">{{.Late}} to look at</span>{{else}}none{{end}}</td>
           </tr>

@@ -48,7 +48,9 @@ func TestEveryDoorAnswersByWhoMayUseAConnector(t *testing.T) {
 		require.NoError(t, err)
 		out := []string{}
 		for _, tool := range tools {
-			out = append(out, tool.FullName)
+			if !gateway.IsBuiltin(tool.FullName) {
+				out = append(out, tool.FullName)
+			}
 		}
 		return out
 	}

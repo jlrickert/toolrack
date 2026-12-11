@@ -66,7 +66,10 @@ func offered(t *testing.T, session *mcp.ClientSession) []string {
 	require.NoError(t, err)
 	names := []string{}
 	for _, tool := range list.Tools {
-		names = append(names, tool.Name)
+		// toolrack's own tools come with a rack's, and have their own tests.
+		if !gateway.IsBuiltin(tool.Name) {
+			names = append(names, tool.Name)
+		}
 	}
 	return names
 }

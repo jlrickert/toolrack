@@ -92,6 +92,7 @@
       {{- template "field" (dict "ID" "g-password" "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "off" "Hint" "At least 12 characters. The user chooses their own at first sign-in.")}}
       {{- template "field" (dict "ID" "g-taken" "Name" "taken" "Label" "Username" "Value" "alex" "Autocomplete" "off" "Error" "That username is taken. Choose another.")}}
       {{- template "select" .Data.Expires}}
+      {{- template "field" (dict "ID" "g-note" "Name" "note" "Label" "Note to the agent" "Rows" 3 "Prose" true "Hint" "A value of several lines.")}}
       <div class="field check">
         <input type="checkbox" id="g-admin" name="admin" value="1">
         <label for="g-admin">Administrator</label>

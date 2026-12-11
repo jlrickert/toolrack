@@ -60,13 +60,27 @@ func timedOut(err error) bool {
 		(errors.As(err, &answer) && answer.Code == relay.CodeTimeout)
 }
 
+// unclear are the JSON-RPC codes that say nothing about whether a call
+// ran: the ones the client itself makes up for a connection that closed or
+// a request its transport could not deliver, and a server's "internal
+// error" and "unknown error". Every other code is the server turning the
+// request away.
+var unclear = map[int64]bool{-32001: true, -32003: true, -32004: true, -32005: true, -32603: true}
+
 // refused reports whether err is the server's answer that it will not run
 // the request, as it gives for arguments it does not accept.
 func refused(err error) bool {
 	var answer *jsonrpc.Error
 	var relayed *relay.Error
-	return errors.As(err, &answer) ||
+	return (errors.As(err, &answer) && !unclear[answer.Code]) ||
 		(errors.As(err, &relayed) && (relayed.Code == relay.CodeRefused || relayed.Code == relay.CodeUnknownTool))
+}
+
+// overloaded reports whether err is a relay saying it had too much to do
+// to start the call, which therefore did not run.
+func overloaded(err error) bool {
+	var answer *relay.Error
+	return errors.As(err, &answer) && answer.Code == relay.CodeOverloaded
 }
 
 // offline reports whether err is a relay connection's relay not being

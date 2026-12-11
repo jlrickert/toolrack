@@ -44,7 +44,7 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Contains(t, body, `<td data-label="This connection in it">included, starting mode off</td>`)
 	require.Contains(t, body, `<a href="/@pat/racks/default/connections/notes">Set its tools<span class="visually-hidden"> in default</span></a>`)
 	_, body = b.get("/@pat/racks/default/connections/notes")
-	require.Contains(t, body, "4, of which agents given this rack can call 1")
+	require.Contains(t, body, "4. Agents given this rack can call 1 <span")
 
 	// A name that cannot be a rack's is refused with the form as it was.
 	resp, body = b.post("/@pat/racks", "csrf", csrf, "name", "Not A Name")
@@ -100,7 +100,7 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.code)
 	require.Contains(t, body, `<a href="/@pat/racks" aria-current="true">Racks</a>`)
 	require.Contains(t, body, `<dt>Rack</dt><dd><a href="/@pat/racks/review"><code>review</code></a></dd>`)
-	require.Contains(t, body, "4, of which agents given this rack can call 0")
+	require.Contains(t, body, "4. Agents given this rack can call 0 <span")
 	require.Contains(t, body, `<option value="inherit" selected>as the connection: off</option>`)
 	require.Contains(t, body, `<input type="hidden" name="return" value="/@pat/racks/review/connections/notes">`)
 	require.NotContains(t, body, `value="direct" selected`, "nothing is direct in a rack that started off")
@@ -133,7 +133,7 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	resp, _ = b.post(in+"/start", "csrf", csrf, "mode", gateway.ModeDirect)
 	require.Equal(t, in+"?notice=start-set", resp.header.Get("Location"))
 	_, body = b.get(in)
-	require.Contains(t, body, "4, of which agents given this rack can call 4")
+	require.Contains(t, body, "4. Agents given this rack can call 4 <span")
 	require.Contains(t, body, `<option value="inherit" selected>as the connection: direct</option>`)
 	echo := gatewaytest.ToolIn(t, svc, c, review.ID, "echo")
 	echoID := strconv.FormatInt(echo.ID, 10)

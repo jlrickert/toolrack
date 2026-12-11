@@ -45,6 +45,10 @@ const (
 	// may use, a connection can be added to one, and a hosted connection
 	// has a setup below its own address.
 	CapConnectors = "connectors"
+	// CapDrafts: a tool can be draft in a rack, an agent is offered
+	// toolrack's own tools to write a draft with, and a namespace's drafts
+	// are read and decided below NamespacesPath.
+	CapDrafts = "drafts"
 )
 
 // maxBodyBytes bounds a request's JSON body.
@@ -91,6 +95,11 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Get("/racks/{rack}/connections/{connection}", h.rackConnection)
 			r.Put("/racks/{rack}/connections/{connection}", h.includeConnection)
 			r.Delete("/racks/{rack}/connections/{connection}", h.excludeConnection)
+			r.Get("/drafts", h.drafts)
+			r.Get("/drafts/{draft}", h.draft)
+			r.Delete("/drafts/{draft}", h.discardDraft)
+			r.Post("/drafts/{draft}/apply", h.applyDraft)
+			r.Post("/drafts/{draft}/note", h.noteDraft)
 			r.Post("/connections", h.addConnection)
 			r.Route("/connections/{connection}", func(r chi.Router) {
 				r.Get("/", h.connection)
@@ -419,6 +428,86 @@ func (h *rest) includeConnection(w http.ResponseWriter, r *http.Request) {
 
 func (h *rest) excludeConnection(w http.ResponseWriter, r *http.Request) {
 	if h.fail(w, r, h.core.ExcludeConnection(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"), connectionIn(r))) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) drafts(w http.ResponseWriter, r *http.Request) {
+	limit, ok := h.count(w, r, "limit")
+	if !ok {
+		return
+	}
+	offset, ok := h.count(w, r, "offset")
+	if !ok {
+		return
+	}
+	v, err := h.core.Drafts(r.Context(), actor(r), namespaceIn(r), core.DraftFilter{State: r.URL.Query().Get("state"), Query: r.URL.Query().Get("q"), Limit: limit, Offset: offset})
+	if h.fail(w, r, err) {
+		return
+	}
+	out := Drafts{Drafts: make([]Draft, 0, len(v.Drafts)), Total: v.Total}
+	for _, d := range v.Drafts {
+		out.Drafts = append(out.Drafts, draftOf(d))
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) draft(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "draft")
+	if !ok {
+		return
+	}
+	v, err := h.core.Draft(r.Context(), actor(r), namespaceIn(r), id)
+	if h.fail(w, r, err) {
+		return
+	}
+	out := DraftDetail{Draft: draftOf(v.Draft), Steps: make([]DraftStep, 0, len(v.Steps))}
+	for _, p := range v.Steps {
+		out.Steps = append(out.Steps, DraftStep{
+			ID: p.ID, Position: p.Position, Tool: p.FullName, Arguments: p.Arguments, State: p.State,
+			Mode: p.Mode, Problem: p.Problem, Detail: p.Detail, Result: p.Result, RanAt: p.RanAt,
+		})
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) applyDraft(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "draft")
+	if !ok {
+		return
+	}
+	var in ApplyDraft
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.ApplyDraft(r.Context(), actor(r), namespaceIn(r), id, in.Version, in.Steps)) {
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (h *rest) noteDraft(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "draft")
+	if !ok {
+		return
+	}
+	var in DraftNote
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.NoteDraft(r.Context(), actor(r), namespaceIn(r), id, in.Note)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) discardDraft(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "draft")
+	if !ok {
+		return
+	}
+	if h.fail(w, r, h.core.DiscardDraft(r.Context(), actor(r), namespaceIn(r), id)) {
 		return
 	}
 	h.done(w)

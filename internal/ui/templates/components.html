@@ -16,11 +16,20 @@
 
 {{/* field: Name, Label; optional ID, Type (text), Value, Hint, Error,
      Autocomplete, MinLength, MaxLength, Capitalize, Required, Autofocus,
-     Prose (a value that is ordinary words, so spelling is checked). */}}
+     Prose (a value that is ordinary words, so spelling is checked), Rows
+     (a value of several lines, in a box that many lines tall). */}}
 {{define "field"}}
 {{- $id := or .ID (print "f-" .Name)}}
 <div class="field">
   <label for="{{$id}}">{{.Label}}</label>
+  {{- if .Rows}}
+  <textarea id="{{$id}}" name="{{.Name}}" rows="{{.Rows}}"
+    {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}
+    {{- if not .Prose}} spellcheck="false"{{end}}
+    {{- if or .Hint .Error}} aria-describedby="{{if .Hint}}{{$id}}-hint{{end}}{{if and .Hint .Error}} {{end}}{{if .Error}}{{$id}}-error{{end}}"{{end}}
+    {{- if .Error}} aria-invalid="true"{{end}}
+    {{- if .Required}} required{{end}}>{{.Value}}</textarea>
+  {{- else}}
   <input type="{{or .Type "text"}}" id="{{$id}}" name="{{.Name}}"
     {{- if .Value}} value="{{.Value}}"{{end}}
     {{- if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}
@@ -32,6 +41,7 @@
     {{- if .Error}} aria-invalid="true"{{end}}
     {{- if .Required}} required{{end}}
     {{- if .Autofocus}} autofocus{{end}}>
+  {{- end}}
   {{- if .Hint}}
   <p class="hint" id="{{$id}}-hint">{{.Hint}}</p>
   {{- end}}
@@ -83,12 +93,13 @@
      the change. ID, Open (the button's text), Title, Text, Action, CSRF,
      Submit; optional Class (of the opening button), Danger, Name and Value
      (one hidden field), Field (a field's arguments, for a change that needs
-     one value typed). */}}
+     one value typed), FormID (the form's id, for fields elsewhere on the
+     page that belong to the change). */}}
 {{define "confirm"}}
 <button type="button" class="{{or .Class "button quiet"}}" command="show-modal" commandfor="{{.ID}}">{{.Open}}</button>
 <dialog class="confirm" id="{{.ID}}" aria-labelledby="{{.ID}}-title" aria-describedby="{{.ID}}-text">
   <h2 id="{{.ID}}-title">{{.Title}}</h2>
-  <form method="post" action="{{.Action}}">
+  <form method="post" action="{{.Action}}"{{if .FormID}} id="{{.FormID}}"{{end}}>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{- if .Name}}
     <input type="hidden" name="{{.Name}}" value="{{.Value}}">

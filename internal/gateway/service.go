@@ -107,6 +107,9 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 	}
 	s.newConnectors(opts.Connectors)
 	s.spawn(s.sweep)
+	if pool != nil {
+		s.spawn(s.finishDrafts)
+	}
 	if pool != nil && len(s.connectors) > 0 {
 		s.spawn(s.resume)
 	}
@@ -150,7 +153,8 @@ func (s *Service) Close() {
 	closeAll(open)
 }
 
-// sweep closes idle sessions and forgets old calls, until Close.
+// sweep closes idle sessions and forgets old calls and old drafts, until
+// Close.
 func (s *Service) sweep() {
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
@@ -166,6 +170,9 @@ func (s *Service) sweep() {
 			lastPrune = now
 			if _, err := s.pruneCalls(s.ctx); err != nil && s.ctx.Err() == nil {
 				s.log.Warn("gateway: removing old call records failed", "error", err)
+			}
+			if _, err := s.pruneDrafts(s.ctx); err != nil && s.ctx.Err() == nil {
+				s.log.Warn("gateway: removing old drafts failed", "error", err)
 			}
 		}
 	}

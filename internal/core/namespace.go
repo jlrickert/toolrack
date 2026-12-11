@@ -388,14 +388,19 @@ func (s *Service) ChangeTools(ctx context.Context, a Actor, namespace string, re
 }
 
 // OfferedTools lists the tools of the rack the actor is served: what an
-// agent sees right now. An actor that Serve did not give a rack is
-// ErrNoRack.
+// agent sees right now. A rack that offers any tool also offers toolrack's
+// own, with which an agent writes a draft. An actor that Serve did not give
+// a rack is ErrNoRack.
 func (s *Service) OfferedTools(ctx context.Context, a Actor) ([]Tool, error) {
 	r, err := s.served(a, Read)
 	if err != nil {
 		return nil, err
 	}
-	return s.gateway.OfferedTools(ctx, r.Namespace.ID, r.id, a.Person.ID)
+	offered, err := s.gateway.OfferedTools(ctx, r.Namespace.ID, r.id, a.Person.ID)
+	if err != nil || len(offered) == 0 {
+		return offered, err
+	}
+	return append(offered, gateway.Builtins()...), nil
 }
 
 // CallTool runs the tool that the rack the actor is served knows as
@@ -406,6 +411,11 @@ func (s *Service) CallTool(ctx context.Context, a Actor, fullName string, args j
 	r, err := s.served(a, Call)
 	if err != nil {
 		return nil, err
+	}
+	// toolrack's own tools write drafts in the rack the actor is served,
+	// which Serve chose: nothing the agent sends names another.
+	if gateway.IsBuiltin(fullName) {
+		return s.gateway.CallBuiltin(ctx, r.Namespace.ID, r.id, a.caller(), fullName, args)
 	}
 	return s.gateway.Call(ctx, r.Namespace.ID, r.id, a.caller(), fullName, args)
 }
@@ -441,6 +451,7 @@ const (
 	OutcomeOK        = gateway.OutcomeOK
 	OutcomeToolError = gateway.OutcomeToolError
 	OutcomeFailed    = gateway.OutcomeFailed
+	OutcomeDrafted   = gateway.OutcomeDrafted
 )
 
 // What made a call: an access token, or a machine's CLI sign-in.

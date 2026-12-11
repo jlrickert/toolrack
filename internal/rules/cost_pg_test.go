@@ -2,10 +2,13 @@ package rules_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -89,6 +92,18 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 	echo := gatewaytest.Tool(t, b.gw, b.connection, "echo")
 	mode := core.ModeDirect
 	token := b.program(t, "an agent's token", b.token)
+	step := `"tool":"test__echo","arguments":{"text":"hi"}`
+	draft := b.drafted(t, b.agent.actor, "Say hi", step, step, step)
+	spare := b.drafted(t, b.agent.actor, "Say hi again", step)
+	of := func(tool, args string) func() error {
+		return func() error {
+			res, err := b.core.CallTool(ctx, b.agent.actor, gateway.ReservedName+"__"+tool, json.RawMessage(fmt.Sprintf(args, draft)))
+			if err == nil && res.IsError {
+				err = errors.New(gatewaytest.Text(t, res))
+			}
+			return err
+		}
+	}
 
 	costs := []struct {
 		name string
@@ -138,6 +153,26 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 			return b.core.IncludeConnection(ctx, b.person.actor, core.Own, "spare", core.ByName("test"), core.ModeOff)
 		}},
 		{"list the calls", 1, func() error { _, err := b.core.Calls(ctx, b.person.actor, core.Own, core.CallFilter{}); return err }},
+		// How many there are, and the page of them.
+		{"list the drafts", 2, func() error { _, err := b.core.Drafts(ctx, b.person.actor, core.Own, core.DraftFilter{}); return err }},
+		// The draft, and its steps with what each tool is now, however many
+		// steps it has.
+		{"see a draft", 2, func() error { _, err := b.core.Draft(ctx, b.person.actor, core.Own, draft); return err }},
+		{"send a draft back with a note", 1, func() error { return b.core.NoteDraft(ctx, b.person.actor, core.Own, draft, "Again.") }},
+
+		// What an agent does to a draft, each with a fixed cost however
+		// many steps the draft has. Every one ends by reading the draft and
+		// its steps back for the agent, which is two. Opening finds the
+		// rack and counts its open drafts first. A step that names a tool
+		// looks the tool up as the rack offers it; a change finds the draft,
+		// counts its steps, writes, and moves the draft's version on.
+		{"open a draft", 5, of("draft_open", `{"title":"Another %d"}`)},
+		{"list a rack's drafts", 2, of("draft_list", `{"unused":%d}`)},
+		{"read a draft", 2, of("draft_read", `{"draft":%d}`)},
+		{"add a step to a draft", 8, of("draft_add_step", `{"draft":%d,`+step+`}`)},
+		{"replace a step of a draft", 7, of("draft_replace_step", `{"draft":%d,"position":1,`+step+`}`)},
+		{"move a step of a draft", 6, of("draft_move_step", `{"draft":%d,"position":1,"to":2}`)},
+		{"remove a step of a draft", 7, of("draft_remove_step", `{"draft":%d,"position":1}`)},
 		// Sessions, tokens, CLI sign-ins, and the racks a token can be for.
 		{"see their own account", 4, func() error { _, err := b.core.Account(ctx, b.person.actor); return err }},
 
@@ -175,6 +210,48 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, got, 5, "take a connection out of a rack: %s", listing(got))
+
+	// Discarding and applying a draft happen once each.
+	got = b.sent(func() { err = b.core.DiscardDraft(ctx, b.person.actor, core.Own, spare) })
+	require.NoError(t, err)
+	require.Len(t, got, 1, "discard a draft: %s", listing(got))
+
+	// Applying is counted to its end: taking the draft, then for each step
+	// four statements (the tool as it is now, marking the step sent, the
+	// call's record, how the step went), then closing the draft. The statement that
+	// waits for the end here is not the workflow's and is left out.
+	apply := func(id int64) int {
+		view, err := b.core.Draft(ctx, b.person.actor, core.Own, id)
+		require.NoError(t, err)
+		var steps []int64
+		for _, s := range view.Steps {
+			steps = append(steps, s.ID)
+		}
+		const waiting = `SELECT state /* waiting */ FROM toolrack.drafts WHERE id = $1`
+		count := 0
+		for _, s := range b.sent(func() {
+			require.NoError(t, b.core.ApplyDraft(ctx, b.person.actor, core.Own, id, view.Draft.Version, steps))
+			require.Eventually(t, func() bool {
+				var state string
+				require.NoError(t, b.env.Pool.QueryRow(ctx, waiting, id).Scan(&state))
+				return state != core.DraftApplying
+			}, 10*time.Second, 5*time.Millisecond)
+		}) {
+			if s.SQL != waiting {
+				count++
+			}
+		}
+		done, err := b.core.Draft(ctx, b.person.actor, core.Own, id)
+		require.NoError(t, err)
+		require.Equal(t, core.DraftApplied, done.Draft.State)
+		return count
+	}
+	one := apply(b.drafted(t, b.agent.actor, "One", step))
+	three := apply(b.drafted(t, b.agent.actor, "Three", step, step, step))
+	require.Equal(t, 11, one, "apply a draft of one step")
+	require.Equal(t, 4, (three-one)/2, "each further step of a draft")
+	require.Equal(t, one+2*((three-one)/2), three)
+
 }
 
 // Rule: listing a server's tools costs the same however many it lists. A
@@ -213,6 +290,8 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 	b := newBusy(t, 3)
 	ctx := t.Context()
 	browser := b.browser(t, "a person's browser", "pat")
+	step := `"tool":"test__echo","arguments":{"text":"hi"}`
+	draft := b.drafted(t, b.agent.actor, "Say hi", step, step)
 
 	pages := []struct {
 		path string
@@ -225,8 +304,8 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 		{"/@pat/racks", 2},
 		{"/@pat/racks/spare", 3},
 		{"/@pat/racks/default/connections/test", 5},
-		// A planned page reads nothing: opening the namespace is no statement.
-		{"/@pat/drafts", 1},
+		{"/@pat/drafts", 3},
+		{"/@pat/drafts/" + strconv.FormatInt(draft, 10), 3},
 		{"/account", 5},
 	}
 	for _, p := range pages {
