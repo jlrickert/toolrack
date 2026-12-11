@@ -19,10 +19,10 @@ import (
 	"github.com/jlrickert/toolrack/internal/api"
 )
 
-// Which rack `toolrack mcp` serves is decided where the harness is opened:
-// by the person, in a flag, the environment or their own config file, or by
-// a file in the project that the person has read and approved. An agent's
-// messages never choose it.
+// Which rack `toolrack mcp` serves is decided by the person, where the
+// harness runs: in a flag, the environment, a pin made with `toolrack use`,
+// their own config file, or a file in the project that the person has read
+// and approved. An agent's messages never choose it.
 
 const (
 	// EnvRack names the rack `toolrack mcp` serves.
@@ -44,6 +44,7 @@ const (
 	rackFromDefault = "the server's choice: the rack a token was made for, or your default"
 )
 
+func rackFromPin(dir string) string       { return "pinned with `toolrack use`, for " + dir }
 func rackFromDirectory(dir string) string { return "from the config file, for " + dir }
 func rackFromProject(path string) string  { return "from " + path }
 
@@ -59,60 +60,85 @@ func checkRack(rack, where string) error {
 	return nil
 }
 
-// resolveRack returns the rack `toolrack mcp` asks the server for, and
-// where it came from. It is the only place that decides. First match wins:
-// the flag, the environment, a directory in the person's config file, an
-// approved project file, the person's config file, and then nothing, which
-// leaves the choice to the server.
+// chosen is the rack `toolrack mcp` asks the server for, and where it came
+// from. An empty rack leaves the choice to the server.
+type chosen struct {
+	Rack, Source string
+	// Token is the access token a pin was made with, when a pin decided.
+	// `toolrack mcp` runs on it in place of the person's sign-in, so the
+	// server gives the agent that rack and no other.
+	Token string
+	// PinnedAt is the directory the pin is for.
+	PinnedAt string
+}
+
+// resolveRack returns the rack `toolrack mcp` asks the server for. It is
+// the only place that decides. First match wins: the flag, the environment,
+// a pin made with `toolrack use`, a directory in the person's config file,
+// an approved project file, the person's config file, and then nothing,
+// which leaves the choice to the server.
 //
-// The person's own mapping is above the project file, so a person can
-// always overrule a repository. A project file that was not approved, or
-// has changed since, is an error and never a fall to the next source:
-// quietly serving a different set of tools is worse than serving none.
-func (a *app) resolveRack() (rack, source string, err error) {
+// What the person says for themselves is above the project file, so a
+// person can always overrule a repository. A project file that was not
+// approved, or has changed since, is an error and never a fall to the next
+// source: quietly serving a different set of tools is worse than serving
+// none.
+func (a *app) resolveRack() (chosen, error) {
 	if a.rack != "" {
-		return a.rack, rackFromFlag, checkRack(a.rack, rackFromFlag)
+		return chosen{Rack: a.rack, Source: rackFromFlag}, checkRack(a.rack, rackFromFlag)
 	}
 	if r := strings.TrimSpace(a.rt.Get(EnvRack)); r != "" {
-		return r, rackFromEnv, checkRack(r, rackFromEnv)
+		return chosen{Rack: r, Source: rackFromEnv}, checkRack(r, rackFromEnv)
 	}
 	cfg, err := a.loadConfig()
 	if err != nil {
-		return "", "", err
+		return chosen{}, err
 	}
 	wd, err := a.workingDir()
 	if err != nil {
-		return "", "", err
+		return chosen{}, err
+	}
+	// A pin is a token, and a token in the environment is the credential
+	// already: the two are not mixed.
+	if a.rt.Get(EnvToken) == "" {
+		dir, pinned, err := a.pinFor(wd)
+		if err != nil {
+			return chosen{}, err
+		}
+		if dir != "" {
+			source := rackFromPin(dir)
+			return chosen{Rack: pinned.Rack, Source: source, Token: pinned.Secret, PinnedAt: dir}, checkRack(pinned.Rack, source)
+		}
 	}
 	if dir, r := a.directoryRack(cfg, wd); r != "" {
-		source = rackFromDirectory(dir)
-		return r, source, checkRack(r, source)
+		source := rackFromDirectory(dir)
+		return chosen{Rack: r, Source: source}, checkRack(r, source)
 	}
 	project, err := a.findProject(wd)
 	if err != nil {
-		return "", "", err
+		return chosen{}, err
 	}
 	if project != nil {
 		if err := a.approved(*project); err != nil {
-			return "", "", err
+			return chosen{}, err
 		}
-		return project.Rack, rackFromProject(project.Path), nil
+		return chosen{Rack: project.Rack, Source: rackFromProject(project.Path)}, nil
 	}
 	if cfg.Rack != "" {
-		return cfg.Rack, rackFromConfig, checkRack(cfg.Rack, rackFromConfig)
+		return chosen{Rack: cfg.Rack, Source: rackFromConfig}, checkRack(cfg.Rack, rackFromConfig)
 	}
-	return "", rackFromDefault, nil
+	return chosen{Source: rackFromDefault}, nil
 }
 
 // rackLine says which rack `toolrack mcp` would give an agent started in
 // the working directory, and where that came from, for `toolrack whoami`.
 func (a *app) rackLine(who api.Whoami) string {
-	rack, source, err := a.resolveRack()
+	rack, err := a.resolveRack()
 	switch {
 	case err != nil:
 		return "none: " + err.Error()
-	case rack != "":
-		return rack + " (" + source + ")"
+	case rack.Rack != "":
+		return rack.Rack + " (" + rack.Source + ")"
 	case who.Credential != nil && who.Credential.Rack != "":
 		return who.Credential.Rack + " (the rack this token was made for)"
 	}

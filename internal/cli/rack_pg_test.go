@@ -36,10 +36,18 @@ func agentOver(t *testing.T, h *harness, args ...string) *mcp.ClientSession {
 // message.
 func startAgent(t *testing.T, h *harness, args ...string) (*mcp.ClientSession, error) {
 	t.Helper()
+	return connectAgent(t, h, nil, args...)
+}
+
+// connectAgent is startAgent for an agent with options of its own.
+func connectAgent(t *testing.T, h *harness, opts *mcp.ClientOptions, args ...string) (*mcp.ClientSession, error) {
+	t.Helper()
 	ctx := t.Context()
 	fromAgent, toCommand := io.Pipe()
 	fromCommand, toAgent := io.Pipe()
-	root := cli.NewRootCmd(h.rt, h.version, h.opts)
+	// The command is a process of its own: it has the files, and the
+	// environment and directory it was started with.
+	root := cli.NewRootCmd(h.rt.Clone(), h.version, h.opts)
 	root.SetIn(fromAgent)
 	root.SetOut(toAgent)
 	root.SetErr(io.Discard)
@@ -56,7 +64,7 @@ func startAgent(t *testing.T, h *harness, args ...string) (*mcp.ClientSession, e
 			t.Error("the command did not exit when its input ended")
 		}
 	})
-	return mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "0"}, nil).
+	return mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "0"}, opts).
 		Connect(ctx, &mcp.IOTransport{Reader: fromCommand, Writer: toCommand}, nil)
 }
 
@@ -107,8 +115,8 @@ func newSite(t *testing.T, rest bool) site {
 }
 
 // Rule: `toolrack mcp` gives the agent the rack chosen where it was
-// started, for as long as it runs. An unapproved project file stops it, and
-// `toolrack trust`, run by a person, approves one. A token is given its own
+// started. An unapproved project file stops it, and `toolrack trust`, run
+// by a person, approves one. A token is given its own
 // rack and told when it asks for another.
 func TestMCPServesTheRackChosenWhereItStarts(t *testing.T) {
 	site := newSite(t, false)

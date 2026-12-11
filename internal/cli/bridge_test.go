@@ -3,7 +3,9 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -81,7 +83,8 @@ func answers(t *testing.T, s *stub, input string) map[string]map[string]any {
 	t.Helper()
 	var out bytes.Buffer
 	c := &api.Client{Server: s.URL, Credential: "trk_test"}
-	require.NoError(t, bridge(t.Context(), c, strings.NewReader(input), &out))
+	serve := func(context.Context) (served, error) { return served{c: c}, nil }
+	require.NoError(t, bridge(t.Context(), serve, strings.NewReader(input), &out, 0))
 	got := map[string]map[string]any{}
 	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		if line == "" {
@@ -157,4 +160,86 @@ func TestBridgeAnswersWhenTheServerDoesNot(t *testing.T) {
 	// The long message was never sent, and its id was never read.
 	require.Contains(t, errorText(t, got["null"]), "more than 2 MiB")
 	require.Len(t, s.versions, 4)
+}
+
+// Rule: when what the agent is served changes while it runs, the bridge
+// tells it that its tools changed, and sends what follows with the new
+// credential and rack. It says in the answer to initialize that it will,
+// and says nothing before that answer.
+func TestBridgeTellsTheAgentWhenItsRackChanges(t *testing.T) {
+	s := newStub(t)
+	s.answer = func(w http.ResponseWriter, method string, id json.RawMessage) {
+		if method == "initialize" {
+			rpcResult(w, id, `{"protocolVersion":"2025-06-18","capabilities":{"tools":{},"logging":{}}}`)
+			return
+		}
+		rpcResult(w, id, `{}`)
+	}
+	var (
+		mu   sync.Mutex
+		rack = "one"
+		fail error
+	)
+	set := func(to string, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		rack, fail = to, err
+	}
+	serve := func(context.Context) (served, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if fail != nil {
+			return served{}, fail
+		}
+		return served{c: &api.Client{Server: s.URL, Credential: "trk_" + rack, ServeRack: rack}}, nil
+	}
+	toBridge, agent := io.Pipe()
+	fromBridge, out := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- bridge(t.Context(), serve, toBridge, out, 0) }()
+	lines := bufio.NewReader(fromBridge)
+	say := func(line string) map[string]any {
+		t.Helper()
+		_, err := io.WriteString(agent, line+"\n")
+		require.NoError(t, err)
+		got, err := lines.ReadString('\n')
+		require.NoError(t, err)
+		var message map[string]any
+		require.NoError(t, json.Unmarshal([]byte(got), &message), got)
+		return message
+	}
+
+	// Before initialize is answered nothing is said, whatever changes.
+	set("two", nil)
+	first := say(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+	result := first["result"].(map[string]any)
+	require.Equal(t, "2025-06-18", result["protocolVersion"])
+	capabilities := result["capabilities"].(map[string]any)
+	require.Equal(t, map[string]any{"listChanged": true}, capabilities["tools"])
+	require.Contains(t, capabilities, "logging", "what else the server said is kept")
+
+	// Nothing changed: an answer and no notice.
+	require.EqualValues(t, 2, say(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)["id"])
+
+	// The rack changes: the notice comes first, then the answer.
+	set("three", nil)
+	require.Equal(t, "notifications/tools/list_changed", say(`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`)["method"])
+	got, err := lines.ReadString('\n')
+	require.NoError(t, err)
+	require.Contains(t, got, `"id":3`)
+
+	// Nothing can be served: the agent is told so, and that its tools
+	// changed. When it can be again, it is told again.
+	set("", errors.New("the project file has changed"))
+	require.Equal(t, "notifications/tools/list_changed", say(`{"jsonrpc":"2.0","id":4,"method":"tools/list"}`)["method"])
+	got, err = lines.ReadString('\n')
+	require.NoError(t, err)
+	require.Contains(t, got, "toolrack: the project file has changed")
+	set("three", nil)
+	require.Equal(t, "notifications/tools/list_changed", say(`{"jsonrpc":"2.0","id":5,"method":"tools/list"}`)["method"])
+	_, err = lines.ReadString('\n')
+	require.NoError(t, err)
+
+	require.NoError(t, agent.Close())
+	require.NoError(t, <-done)
 }
