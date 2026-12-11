@@ -16,7 +16,7 @@
   <div class="unit-body">
     <dl class="facts">
       <dt>Server</dt><dd>{{template "server" .}}</dd>
-      {{- if not .Relayed}}
+      {{- if not (or .Relayed .Hosted)}}
       <dt>Credential</dt><dd>{{.Credential}}</dd>
       {{- end}}
       <dt>State</dt><dd><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></dd>
@@ -33,6 +33,10 @@
     </div>
   </div>
 </section>
+{{- end}}
+
+{{- if .Data.Account}}
+{{template "part-account" .}}
 {{- end}}
 
 {{- if .Data.Changed}}
@@ -64,7 +68,7 @@
 
 {{template "part-tools" .}}
 
-{{- if not .Data.C.Relayed}}
+{{- if not (or .Data.C.Relayed .Data.C.Hosted)}}
 <section class="unit" id="credential">
   <div class="unit-label"><h2>Credential</h2></div>
   <div class="unit-body">
@@ -114,6 +118,7 @@
               <td data-label="What the server says it does">{{.Description}}{{if .ReadOnly}} <span class="state">says it only reads</span>{{end}}</td>
               <td data-label="Mode">
                 {{- if .Missing}}<span class="state">gone from the server</span>
+                {{- else if .Off}}<span class="state">turned off</span> Not turned on for you on this server.
                 {{- else if .Unusable}}<span class="state err">cannot be offered</span> {{.Unusable}}
                 {{- else if .Changed}}<span class="state warn">changed</span> <a href="#changed">Read the change</a>
                 {{- else}}
@@ -143,4 +148,66 @@
     {{- end}}
   </div>
 </section>
+{{end}}
+
+{{/* part-account: a hosted connection's account alone. While its setup is
+     waiting it asks for itself again. What it says, but for the state and
+     the last line, is the connector service's own text. */}}
+{{define "part-account"}}
+{{- with .Data.Account}}
+<section class="unit" id="account"{{if .Refresh}} hx-get="{{$.Data.C.URL}}" hx-trigger="every {{.Refresh}}s" hx-target="this" hx-swap="outerHTML"{{end}}>
+  <div class="unit-label"><h2>Account</h2></div>
+  <div class="unit-body">
+    <p><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.StateLabel}}</span>{{if .Own}} {{.Own}}{{else if .Message}} {{.Message}}{{end}}</p>
+    {{- range .Show}}
+    {{- if eq .Kind "image"}}
+    <figure class="picture">
+      <img src="{{.ImageURL}}" alt="{{or .Label "A picture from the service"}}">
+      {{- if .Label}}
+      <figcaption>{{.Label}}</figcaption>
+      {{- end}}
+    </figure>
+    {{- else}}
+    {{- if .Label}}
+    <p class="hint">{{.Label}}</p>
+    {{- end}}
+    {{- if eq .Kind "code"}}
+    <p class="secret">{{.Text}}</p>
+    {{- else}}
+    <p>{{.Text}}</p>
+    {{- end}}
+    {{- end}}
+    {{- end}}
+    {{- if .Form}}
+    <form method="post" action="{{.URL}}" class="stack">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="action" value="{{.Form.Action}}">
+      {{- range .Fields}}
+      {{- template "field" .}}
+      {{- end}}
+      <button type="submit" class="button">{{.Form.Submit}}</button>
+    </form>
+    {{- end}}
+    {{- if .Actions}}
+    <div class="actions">
+      {{- range .Actions}}
+      {{- if .Confirm}}
+      {{- template "confirm" .Confirm}}
+      {{- else}}
+      <form method="post" action="{{$.Data.Account.URL}}">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="action" value="{{.Name}}">
+        <button type="submit" class="button quiet{{if .Danger}} danger{{end}}">{{.Label}}</button>
+      </form>
+      {{- end}}
+      {{- end}}
+    </div>
+    {{- end}}
+    {{- if .Refresh}}
+    <p class="hint">This part of the page checks again every {{.Refresh}} seconds.</p>
+    {{- end}}
+    <p class="hint">The account is at the service behind the connector <code>{{$.Data.C.Connector}}</code>, which this server's operator runs. The words above are that service's own.</p>
+  </div>
+</section>
+{{- end}}
 {{end}}

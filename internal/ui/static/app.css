@@ -165,6 +165,7 @@ input[type="text"],
 input[type="password"],
 input[type="search"],
 input[type="url"],
+input[type="tel"],
 select {
   width: 100%;
   padding: var(--s2) var(--s2);
@@ -176,7 +177,8 @@ select {
 input[type="text"],
 input[type="password"],
 input[type="search"],
-input[type="url"] {
+input[type="url"],
+input[type="tel"] {
   font-family: var(--mono);
 }
 
@@ -735,6 +737,24 @@ p.planned {
   gap: var(--s1);
   font-size: var(--t-small);
   color: var(--ink-dim);
+}
+
+.picture {
+  margin: 0;
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+.picture img {
+  display: block;
+  inline-size: min(100%, var(--column));
+  block-size: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  image-rendering: pixelated;
 }
 
 .scheme select {
