@@ -14,14 +14,14 @@
 {{- end}}
 {{end}}
 
-{{/* field: Name, Label; optional ID, Type (text), Value, Hint, Error,
+{{/* field: Name, Label; optional ID, LabelHidden, Type (text), Value, Hint, Error,
      Autocomplete, MinLength, MaxLength, Capitalize, Required, Autofocus,
      Prose (a value that is ordinary words, so spelling is checked), Rows
      (a value of several lines, in a box that many lines tall). */}}
 {{define "field"}}
 {{- $id := or .ID (print "f-" .Name)}}
 <div class="field">
-  <label for="{{$id}}">{{.Label}}</label>
+  <label for="{{$id}}"{{if .LabelHidden}} class="visually-hidden"{{end}}>{{.Label}}</label>
   {{- if .Rows}}
   <textarea id="{{$id}}" name="{{.Name}}" rows="{{.Rows}}"
     {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}

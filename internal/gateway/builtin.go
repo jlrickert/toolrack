@@ -41,7 +41,7 @@ var builtins = []builtin{
 	{
 		name: builtinOpen, title: "Open a draft",
 		description: "Start a draft: a list of tool calls that a person reads and applies. Nothing in a draft runs until a person applies it. " +
-			"Use a draft for calls to tools that are draft-only, and for any change you want a person to see before it happens. " +
+			"Use a draft for calls you are told need one, and for any change you want a person to see before it happens. " +
 			"Give it a title that says what it is for; the person reads the title and the summary first.",
 		schema: `{"type": "object", "properties": {
 			"title": {"type": "string", "description": "What the draft is for, in a line."},

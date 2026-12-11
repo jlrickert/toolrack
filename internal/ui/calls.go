@@ -79,7 +79,7 @@ func callRowOf(namespace string, c core.CallRecord) callRow {
 	case core.OutcomeFailed:
 		row.Outcome, row.OutcomeClass = "did not reach the tool", "err"
 	case core.OutcomeDrafted:
-		row.Outcome, row.OutcomeClass = "not run: the tool is draft", ""
+		row.Outcome, row.OutcomeClass = "not run: it needs a draft", ""
 	}
 	return row
 }
@@ -132,7 +132,7 @@ func (h *handler) serveCalls(w http.ResponseWriter, r *http.Request) {
 		Filter: filterForm{
 			Action: here, Label: "Tool", Query: query, Filtered: query != "" || outcome != "", Target: callsPart,
 			Select: selectField{Name: "outcome", Label: "Ended", Options: options(outcome,
-				"", "Any way", core.OutcomeOK, "Ok", core.OutcomeToolError, "The tool said it failed", core.OutcomeFailed, "Did not reach the tool", core.OutcomeDrafted, "Not run: the tool is draft")},
+				"", "Any way", core.OutcomeOK, "Ok", core.OutcomeToolError, "The tool said it failed", core.OutcomeFailed, "Did not reach the tool", core.OutcomeDrafted, "Not run: it needs a draft")},
 		},
 	}
 	for _, c := range v.Calls {

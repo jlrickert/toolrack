@@ -21,6 +21,9 @@ type (
 	DraftFilter = gateway.DraftFilter
 )
 
+// MaxRule bounds the rule of a custom tool, in characters.
+const MaxRule = gateway.MaxRule
+
 // MaxDraftNote bounds the note a draft is sent back with, in characters.
 const MaxDraftNote = gateway.MaxDraftNote
 

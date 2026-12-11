@@ -288,7 +288,7 @@ func stepProblem(found, missing bool, hash, accepted, drafted, mode string) stri
 		return "The tool's definition changed and waits to be accepted."
 	case hash != drafted:
 		return "The tool's definition is not the one this step was written against. The agent has to write the step again."
-	case mode != ModeDirect && mode != ModeDraft:
+	case !shown(mode):
 		return "The tool is off in this rack."
 	}
 	return ""
@@ -353,6 +353,14 @@ func (s *Service) OpenDraft(ctx context.Context, nsID, rackID int64, by Caller, 
 }
 
 // nullID is an id for a column that holds none as NULL.
+// nullText is text for a column that is NULL when there is none.
+func nullText(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
+}
+
 func nullID(v int64) any {
 	if v == 0 {
 		return nil

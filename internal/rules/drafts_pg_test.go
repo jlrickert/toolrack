@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/jlrickert/toolrack/internal/api"
 	"github.com/jlrickert/toolrack/internal/core"
 	"github.com/jlrickert/toolrack/internal/gateway"
 	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
@@ -277,4 +278,76 @@ func TestAStepOfAConnectorSwitchedOffDoesNotRun(t *testing.T) {
 	calls, err := w.core.Calls(ctx, person.actor, core.Own, core.CallFilter{})
 	require.NoError(t, err)
 	require.Empty(t, calls.Calls)
+}
+
+// Rule: a custom tool's rule is its owner's. Nothing asked through the
+// agent endpoint sets a mode or a rule, and neither does a token that was
+// not let manage, so an agent cannot write itself a rule that lets its
+// calls through. What the agent is told when a call is held back says
+// nothing of the rule, and the tool it is shown is the server's definition
+// and nothing more.
+func TestAnAgentCannotSetARule(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	pat := w.env.User(t, "pat", false)
+	secret, _ := w.env.CLISignIn(t, pat.ID, "laptop")
+	person := w.program(t, "a person's CLI sign-in", secret)
+	upstream := mcptest.New(t)
+	c := gatewaytest.Connect(t, w.gw, pat.NamespaceID, "test", upstream)
+	echo := gatewaytest.Tool(t, w.gw, c, "echo")
+	set := func(a core.Actor, rule string) error {
+		_, err := w.core.ChangeTools(ctx, a, core.Own, core.ByName("test"), core.ToolChanges{
+			Modes: []core.ModeChange{{Seen: core.Seen{ToolID: echo.ID, Hash: echo.Hash}, Mode: core.ModeCustom, Rule: rule}},
+		})
+		return err
+	}
+	require.NoError(t, set(person.actor, `args.environment == "devel"`))
+	token, _, err := w.core.CreateToken(ctx, person.actor, core.NewToken{Name: "agent"})
+	require.NoError(t, err)
+	plain := w.program(t, "an agent's token", token)
+	agent := w.throughRack(t, plain)
+	personAsAgent := w.throughRack(t, person)
+
+	for name, a := range map[string]core.Actor{
+		"the agent's token, served a rack": agent.actor,
+		"the agent's token":                plain.actor,
+		"the person's CLI, served a rack":  personAsAgent.actor,
+	} {
+		require.Error(t, set(a, `true`), name)
+	}
+	_, err = w.client(token).ChangeTools(ctx, "", "test", api.ToolChanges{
+		Modes: []api.ToolDecision{{Tool: echo.ID, Hash: echo.Hash, Mode: "custom", Rule: "true"}},
+	})
+	require.Error(t, err)
+	require.Equal(t, `args.environment == "devel"`, gatewaytest.Tool(t, w.gw, c, "echo").Rule)
+
+	res, err := w.core.CallTool(ctx, agent.actor, "test__echo", json.RawMessage(`{"environment":"production"}`))
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	require.NotContains(t, gatewaytest.Text(t, res), "environment")
+	require.Empty(t, upstream.Calls())
+	res, err = w.core.CallTool(ctx, agent.actor, "test__echo", json.RawMessage(`{"environment":"devel"}`))
+	require.NoError(t, err)
+	require.False(t, res.IsError)
+	require.Len(t, upstream.Calls(), 1)
+
+	// The person's program sets a rule over REST and reads it back, and a
+	// rule that cannot be used is refused in words.
+	cli := w.client(secret)
+	_, err = cli.ChangeTools(ctx, "", "test", api.ToolChanges{
+		Modes: []api.ToolDecision{{Tool: echo.ID, Hash: echo.Hash, Mode: "custom", Rule: `args.text`}},
+	})
+	require.ErrorContains(t, err, "true or false")
+	done, err := cli.ChangeTools(ctx, "", "test", api.ToolChanges{
+		Modes: []api.ToolDecision{{Tool: echo.ID, Hash: echo.Hash, Mode: "custom", Rule: `args.text == "ok"`}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, done.Changed)
+	detail, err := cli.RackConnection(ctx, "", "", "test", api.ToolFilter{State: "custom"})
+	require.NoError(t, err)
+	require.Len(t, detail.Tools, 1)
+	require.Equal(t, `args.text == "ok"`, detail.Tools[0].Rule)
+	require.Equal(t, "custom", detail.Tools[0].Mode)
+	require.True(t, detail.Tools[0].Offered)
+	require.Equal(t, 1, detail.Connection.Custom)
 }
