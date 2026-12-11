@@ -178,6 +178,7 @@ var workflows = []workflow{
 			_, err := c.AddHostedConnection(ctx, a, core.Own, "absent", "absent")
 			return err
 		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{"name":"absent","connector":"absent"}`},
 	},
 	{
 		name: "see where a hosted connection's account stands", kind: read, method: "ConnectionSetup",
@@ -185,6 +186,7 @@ var workflows = []workflow{
 			_, err := c.ConnectionSetup(ctx, a, core.Own, core.ByName("absent"))
 			return err
 		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/connections/absent/setup"},
 	},
 	{
 		name: "set up a hosted connection's account", kind: manage, method: "SetUpConnection",
@@ -192,6 +194,7 @@ var workflows = []workflow{
 			_, err := c.SetUpConnection(ctx, a, core.Own, core.ByName("absent"), "absent", nil)
 			return err
 		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/setup", json: `{"action":"absent"}`},
 	},
 	{
 		name: "disconnect a relay", kind: manage, method: "DisconnectRelay",
