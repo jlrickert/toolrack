@@ -92,8 +92,10 @@ func (w *world) relay(t *testing.T, p devseed.Plan, credential string) {
 }
 
 // Rule: the seeding makes a managing token for the person it is told, which
-// its relay runs on, a rack with every mode in it, and a token for that rack
-// that cannot manage. Run again, it makes nothing twice.
+// its relay runs on, a rack with every mode in it, and a token for the shell
+// that manages as that person's sign-in does. Run again, it makes nothing
+// twice. A shell token that cannot manage, left by an older seeding, is
+// replaced.
 func TestSeedingMakesEachThingOnce(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
@@ -128,13 +130,17 @@ func TestSeedingMakesEachThingOnce(t *testing.T) {
 	require.Equal(t, "off", modes["hang"])
 	require.Equal(t, "draft", modes["fail"])
 
-	// The shell's token is for the rack, and manages nothing.
+	// The shell's token acts as the person and manages, and is held to no
+	// rack.
 	shell := &api.Client{Server: w.url, Credential: secret(t, token)}
 	who, err = shell.Whoami(ctx)
 	require.NoError(t, err)
-	require.False(t, who.Manage)
-	_, err = shell.AddRack(ctx, "", "more")
-	require.Error(t, err, "the shell's token cannot manage")
+	require.Equal(t, "pat", who.Username)
+	require.True(t, who.Manage)
+	_, err = shell.Raise(ctx, "", plan.Rack, api.NewRaise{Tools: []string{"tickets__echo"}, For: 60})
+	require.NoError(t, err, "the shell's token raises a tool")
+	_, err = shell.EndRaises(ctx, "", plan.Rack, nil)
+	require.NoError(t, err)
 
 	// A person turns a tool off, and the seeding runs again.
 	_, err = pat.ChangeTools(ctx, "", "notes", api.ToolChanges{Rack: plan.Rack, Modes: []api.ToolDecision{{
@@ -169,6 +175,15 @@ func TestSeedingMakesEachThingOnce(t *testing.T) {
 	require.NotEqual(t, before[1], secret(t, token))
 	_, err = (&api.Client{Server: w.url, Credential: secret(t, token)}).Whoami(ctx)
 	require.NoError(t, err)
+
+	// A token that cannot manage, as an older seeding left, is replaced.
+	held, err := pat.CreateToken(ctx, api.NewToken{Name: "older shell", Rack: plan.Rack})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(token, []byte(held.Secret+"\n"), 0o600))
+	require.NoError(t, devseed.Rack(ctx, pat, plan, token))
+	who, err = (&api.Client{Server: w.url, Credential: secret(t, token)}).Whoami(ctx)
+	require.NoError(t, err)
+	require.True(t, who.Manage)
 
 	// The relay's token is revoked: its relay is dropped, and the seeding
 	// makes another, the only one of its name.

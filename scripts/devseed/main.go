@@ -4,10 +4,11 @@
 //	devseed account    make a managing token for the person TOOLRACK_DEV_USER names,
 //	                   straight in the database at TOOLRACK_DATABASE_URL
 //	devseed rack       as that person, at TOOLRACK_SERVER: add the connections the
-//	                   relay offers, make the rack "dev", and write a token for it
+//	                   relay offers, make the rack "dev", and write a managing
+//	                   token for the development shell
 //
-// The managing token is written to DEVSEED_RELAY_TOKEN_FILE, for the relay
-// and for `devseed rack`, and the rack's token to DEVSEED_TOKEN_FILE.
+// The relay's token is written to DEVSEED_RELAY_TOKEN_FILE, for the relay
+// and for `devseed rack`, and the shell's to DEVSEED_TOKEN_FILE.
 package main
 
 import (

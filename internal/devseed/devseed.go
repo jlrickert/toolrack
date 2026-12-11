@@ -1,7 +1,7 @@
 // Package devseed fills a development server with something to try: an
 // access token for one person that a relay runs on, the connections that
-// relay offers, a rack that includes them, and an access token an agent is
-// given for that rack.
+// relay offers, a rack that includes them, and an access token that the
+// development shell signs in with.
 //
 // It is development tooling. Account makes a token nobody asked for, which
 // only something holding the database can do, so nothing here is part of
@@ -114,8 +114,9 @@ func Default() Plan {
 }
 
 // Rack makes the plan as the person c acts for, and writes an access
-// token for the rack to tokenPath. The token reads and calls and cannot
-// manage. What is already there is left as it is, so running it again
+// token to tokenPath for the development shell to sign in with. The token
+// may manage, as the person's own sign-in does: the shell is theirs to work
+// in. What is already there is left as it is, so running it again
 // changes nothing a person has since set.
 func Rack(ctx context.Context, c *api.Client, p Plan, tokenPath string) error {
 	ns, err := offered(ctx, c, p)
@@ -150,7 +151,7 @@ func Rack(ctx context.Context, c *api.Client, p Plan, tokenPath string) error {
 			return err
 		}
 	}
-	return token(ctx, c, p.Rack, tokenPath)
+	return token(ctx, c, tokenPath)
 }
 
 // offered waits until the relay offers every server of the plan, and
@@ -242,11 +243,12 @@ func include(ctx context.Context, c *api.Client, rack string, want Connection) e
 	return err
 }
 
-// token writes an access token for the rack to path, unless the one there
-// still works for the person c acts for: a token left from seeding someone
-// else is replaced. An earlier one is left where it is, since a managing
-// token may make tokens and may not read or revoke its owner's.
-func token(ctx context.Context, c *api.Client, rack, path string) error {
+// token writes an access token that may manage to path, unless the one
+// there still does so for the person c acts for: a token left from seeding
+// someone else, or one that cannot manage, is replaced. An earlier one is
+// left where it is, since a managing token may make tokens and may not read
+// or revoke its owner's.
+func token(ctx context.Context, c *api.Client, path string) error {
 	who, err := c.Whoami(ctx)
 	if err != nil {
 		return err
@@ -254,11 +256,11 @@ func token(ctx context.Context, c *api.Client, rack, path string) error {
 	if old, err := os.ReadFile(path); err == nil { //nolint:gosec // the path is the operator's own setting
 		with := *c
 		with.Credential = strings.TrimSpace(string(old))
-		if have, err := with.Whoami(ctx); err == nil && have.Username == who.Username {
+		if have, err := with.Whoami(ctx); err == nil && have.Username == who.Username && have.Manage {
 			return nil
 		}
 	}
-	made, err := c.CreateToken(ctx, api.NewToken{Name: TokenName, Rack: rack})
+	made, err := c.CreateToken(ctx, api.NewToken{Name: TokenName, Manage: true})
 	if err != nil {
 		return err
 	}

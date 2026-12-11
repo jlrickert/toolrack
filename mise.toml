@@ -95,7 +95,7 @@ run = [
 ]
 
 [tasks.shell]
-description = "Open a shell in a container with Claude Code, signed in to the stack with a token for the rack `dev`"
+description = "Open a shell in a container with Claude Code, signed in to the stack as you with a token that manages"
 depends = ["stack"]
 raw = true
 run = "podman compose --profile stack --profile shell run --rm shell"
