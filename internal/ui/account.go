@@ -332,6 +332,8 @@ type deviceData struct {
 	Entered string
 	// CheckURL is where the typed code is posted.
 	CheckURL string
+	// EnterURL is the page a code is typed into.
+	EnterURL string
 }
 
 // startedAgo says how long ago a sign-in was started.
@@ -351,7 +353,7 @@ func startedAgo(age time.Duration) string {
 func (h *handler) renderDevice(w http.ResponseWriter, r *http.Request, data deviceData, problem string) {
 	v := h.view(r, "Sign in the CLI")
 	v.Error = problem
-	data.CheckURL = api.DeviceCheckPath
+	data.CheckURL, data.EnterURL = api.DeviceCheckPath, api.DevicePath
 	show(h, w, h.t.device, v, data)
 }
 
