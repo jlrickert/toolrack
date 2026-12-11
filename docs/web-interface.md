@@ -2,25 +2,42 @@
 
 `toolrackd` serves a small web interface on its listen address, `http://127.0.0.1:8080` by default.
 
-| Address        | Who can open it  | What it shows                                                                                          |
-| -------------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
-| `/`            | Anyone           | Signed in: your overview, with what needs your attention, your connections, and how to connect an agent. Not signed in: what toolrack is, and the way to sign in. |
-| `/login`       | Anyone           | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured.          |
-| `/account`     | Signed-in users  | Your username and role, the browsers you are signed in on, the machines whose command line is signed in, and your access tokens. |
-| `/account/password` | Signed-in users | The form that changes your password.                                                              |
-| `/connections` | Signed-in users  | Your [connections](connections.md) to MCP servers, the form that adds one, and your [relays](relay.md) with the servers they offer.                    |
-| `/connections/ID` | Its owner      | One connection: its state, its tools and each tool's mode, tools that changed, and its credential, or the relay it is served through.|
-| `/device`      | Signed-in users  | Approval of a `toolrack login` started in a terminal.                                                  |
-| `/admin`       | Administrators   | Instance status: version, start time, database readiness, migration state, totals of connections, tools, and calls, and the build's extensions. |
-| `/admin/users` | Administrators   | The user accounts, and the form that creates one.                                                      |
+| Address | Who can open it | What it shows |
+| --- | --- | --- |
+| `/` | Anyone | Not signed in: what toolrack is, and the way to sign in. Signed in: it takes you to your namespace, `/@you`. |
+| `/login` | Anyone | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured. |
+| `/@NAME` | Its owner | The namespace's overview: what needs your attention, its connections, and how to connect an agent. |
+| `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, and your [relays](relay.md) with the servers they offer. |
+| `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools and each tool's mode, tools that changed, and its credential, or the relay it is served through. |
+| `/@NAME/calls` | Its owner | The calls agents made through the namespace, newest first. |
+| `/@NAME/racks`, `/@NAME/drafts` | Its owner | Planned pages. Each says what it will hold. |
+| `/account` | Signed-in users | Your username and role, the browsers you are signed in on, the machines whose command line is signed in, and your access tokens. |
+| `/account/password` | Signed-in users | The form that changes your password. |
+| `/device` | Signed-in users | Approval of a `toolrack login` started in a terminal. |
+| `/admin` | Administrators | Instance status: version, start time, database readiness, migration state, totals of connections, tools, and calls, and the build's extensions. |
+| `/admin/users` | Administrators | The user accounts, and the form that creates one. |
 | `/admin/users/ID` | Administrators | One account: its role and state, its password reset, its command-line sign-ins, and its access tokens. |
-| `/admin/components` | Administrators | Every part of the interface in each of its states. Only when `TOOLRACK_DEV_GALLERY=1`.            |
+| `/admin/components` | Administrators | Every part of the interface in each of its states. Only when `TOOLRACK_DEV_GALLERY=1`. |
+
+## Namespaces
+
+Everything you connect belongs to a **namespace**, and a namespace's pages are under its name: `/@pat/connections` is the connections of the namespace `pat`. Every person has a namespace of their own, named after their username. The name at the top of the navigation says which namespace the pages below it belong to.
+
+A namespace that is not yours answers "not found", whether or not it exists. That holds for an administrator too: administering the service shows nothing of anyone's namespace.
+
+## Planned pages
+
+The navigation lists every page toolrack is to have, so each has its place before it is built. A page that is not built is marked **planned**, in the navigation and under its own heading. It says what it will hold and shows nothing else: no sample data, and nothing you can press.
+
+## Calls
+
+**Calls** lists each call an agent made through the namespace: when, the tool and its connection, who it was made for, which access token or command-line sign-in made it, how it ended, and how long it took. Filter it by a word in the tool's name and by how the call ended. It shows 50 calls a page; **Older** goes further back. A call's arguments and its result are not kept, so they are not shown.
 
 [Users and sign-in](users.md) covers accounts, the first administrator, and passwords.
 
 The interface has two areas, and the navigation lists the pages of the one you are in.
 
-- **Using toolrack** is `/` and the pages beside it. Everyone who signs in works here, administrators included.
+- **Using toolrack** is your namespace's pages and your account. Everyone who signs in works here, administrators included.
 - **Administering** is everything under `/admin`: the pages that run the service. It shows nothing of anyone's connections or tools.
 
 An administrator has an **Administration** link at the foot of the navigation, and a **Back to toolrack** link on the admin pages. Nobody else is shown a way to `/admin`.
@@ -28,6 +45,8 @@ An administrator has an **Administration** link at the foot of the navigation, a
 The status page refreshes itself every five seconds. If the database stops answering, the page says so; the cause is written to the `toolrackd` log, not to the page.
 
 The users list shows 20 accounts a page. Filter it by part of a username or name, and by role.
+
+After the first page has loaded, following a link or sending a form replaces only the part of the page that changes, and the address in the browser still names the page you are on. With scripts turned off every link and form still works, and loads a whole page.
 
 A change that ends someone's access, such as disabling a user or revoking a token, asks you to confirm it first.
 
@@ -39,7 +58,17 @@ The interface has a light and a dark scheme and follows your system's setting. T
 
 ## Pages from extensions
 
-An extension's admin page supplies its content, and toolrack puts it under the page's heading. Build the content from the same parts as the built-in pages:
+A build of `toolrackd` with extensions can add pages in three places.
+
+| Where | Address | Who can open it |
+| --- | --- | --- |
+| The admin pages | `/admin/ext/EXTENSION/PATH` | Administrators |
+| Your account | `/account/ext/EXTENSION/PATH`, linked from the account page under **More** | Signed-in users |
+| Every namespace | `/@NAME/ext/EXTENSION/PATH`, listed in the navigation under a heading the extension names, or its own name | Its owner |
+
+An extension can mark a page of its own as planned, and the same rule holds: it says what it will hold and shows nothing made up.
+
+An extension's page supplies its content, and toolrack puts it under the page's heading. toolrack may place that content in a page that is already loaded, so it must not depend on being sent with a whole page. Build the content from the same parts as the built-in pages:
 
 ```html
 <section class="unit">

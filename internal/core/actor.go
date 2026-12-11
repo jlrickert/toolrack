@@ -135,8 +135,8 @@ func (s *Service) authorize(a Actor, act Action, namespace string) (Namespace, e
 	if !a.SignedIn() {
 		return Namespace{}, ErrNotSignedIn
 	}
-	// A person is in their own namespace and, until shared ones exist, in
-	// no other. Their namespace carries their username.
+	// A person is in their own namespace and in no other. Their namespace
+	// carries their username.
 	if namespace != Own && namespace != a.Person.Username {
 		return Namespace{}, ErrNotFound
 	}

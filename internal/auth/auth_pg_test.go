@@ -36,7 +36,7 @@ func TestCreateUserRules(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, u.NamespaceID, read.NamespaceID)
 
-	// Names are one pool: a name a shared namespace holds is taken, and the
+	// Names are one pool: a name a namespace that is nobody's own holds is taken, and the
 	// refused account leaves nothing behind.
 	_, err = e.Pool.Exec(ctx, `INSERT INTO toolrack.namespaces (name, kind) VALUES ('team', 'shared')`)
 	require.NoError(t, err)

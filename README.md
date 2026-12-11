@@ -15,7 +15,6 @@ Planned, and not built yet:
 - **Drafts.** A draft call is recorded into a script of tool calls that the agent can keep revising without touching live data. A person reviews the draft and applies it.
 - **Rules on the shape of a call.** The same tool can be direct when a parameter points at a local target and draft-only when it points at production.
 - **Raises.** Direct access granted for a limited time.
-- **Policies and groups**, and sharing a connection between people.
 
 > **Status:** early. Start with [Connections and tools](docs/connections.md) and [Connecting an agent](docs/agents.md).
 
