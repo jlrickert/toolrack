@@ -26,7 +26,7 @@ const (
 )
 
 func (a *app) mcpCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Connect an agent to your tools over stdio",
 		Long: `Connect an agent to your tools over stdio.
@@ -34,7 +34,14 @@ func (a *app) mcpCmd() *cobra.Command {
 An agent that starts MCP servers as programs runs this command. It passes
 each message to the toolrack server you are signed in to and returns the
 answer, so the agent sees the tools you turned on there. Sign in first with
-"toolrack login", or set ` + EnvToken + `.`,
+"toolrack login", or set ` + EnvToken + `.
+
+The agent is given one rack, chosen when this command starts and fixed until
+it ends. The first of these that names one decides: --rack, ` + EnvRack + `, a
+directories: entry in your config file, this project's ` + ProjectFile + ` once
+you approved it with "toolrack trust", and rack: in your config file. When
+none does, the server gives the rack an access token was made for, or your
+default rack. Nothing the agent sends changes it.`,
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{quietAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -49,9 +56,25 @@ answer, so the agent sees the tools you turned on there. Sign in first with
 			if c.Credential == "" {
 				return fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
 			}
+			// The rack is settled once, here, before the agent says
+			// anything, and named to the server with every message.
+			rack, _, err := a.resolveRack()
+			if err != nil {
+				return err
+			}
+			if rack != "" {
+				// A server that knows no racks would serve everything.
+				if err := c.Require(ctx, api.CapRacks); err != nil {
+					return err
+				}
+				c.ServeRack = rack
+			}
 			return bridge(ctx, c, cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}
+	cmd.Flags().StringVar(&a.rack, "rack", "",
+		"the rack to give the agent, as @namespace/rack or a rack of your own by name (overrides "+EnvRack+", the config file, and the project's "+ProjectFile+")")
+	return cmd
 }
 
 // bridge carries MCP between an agent on in and out, one JSON message a

@@ -309,6 +309,14 @@ func (c *Client) MCP(ctx context.Context, message []byte, version string) (int, 
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		body = nil
 	}
+	if resp.StatusCode >= 400 && body != nil {
+		// The server's own word that it will not serve this request, such
+		// as a rack the credential may not have. It is no MCP answer.
+		e := &Error{Status: resp.StatusCode}
+		if json.Unmarshal(body, &e.Problem) == nil && e.Problem.Error != "" {
+			return resp.StatusCode, nil, e
+		}
+	}
 	return resp.StatusCode, body, nil
 }
 

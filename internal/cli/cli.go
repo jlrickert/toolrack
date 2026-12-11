@@ -62,6 +62,8 @@ type app struct {
 	version string
 	opts    Options
 	server  string
+	// rack is the --rack flag of `toolrack mcp`.
+	rack string
 }
 
 // Main runs the toolrack CLI and returns the process exit code.
@@ -92,7 +94,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 
 	versionCmd := boot.VersionCmd("toolrack", version)
 	versionCmd.Annotations = map[string]string{quietAnnotation: "true"}
-	root.AddCommand(a.mcpCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.updateCmd(), versionCmd)
+	root.AddCommand(a.mcpCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.trustCmd(), a.updateCmd(), versionCmd)
 	return root
 }
 
