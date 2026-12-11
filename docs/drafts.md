@@ -11,6 +11,8 @@ A tool's [mode](connections.md#modes) in a rack decides:
 - A **custom** tool has a [rule](connections.md#rules) on the call's arguments. A call the rule is true of runs like a direct one, and every other is treated like a call to a draft tool.
 - A tool that is **off** is not shown and cannot be put in a draft.
 
+A [raise](raises.md) lifts this for a while: until its time, a call to a raised draft or custom tool runs at once.
+
 An agent may also put a call to a direct tool in a draft, so one draft can hold a whole piece of work in order.
 
 ## How an agent writes one

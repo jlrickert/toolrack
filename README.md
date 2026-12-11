@@ -8,15 +8,12 @@ What it does today:
 - **You choose the tools.** A rack includes the connections you pick, and each tool in it is off, direct, draft or custom. An agent sees only the tools that are direct or draft in its rack, and a direct call runs at once.
 - **Drafts.** A call to a draft tool is not run. The agent writes it into a draft, a list of calls it can keep revising without touching live data. You read the draft and apply it, and only then do its calls run.
 - **Rules on the shape of a call.** A tool can be custom: a rule you write on a call's arguments lets it run at once when, say, it points at a local target, and makes it a draft when it points at production.
+- **Raises.** When reading every call would slow the work down, raise a draft tool: for a time you choose, at most eight hours, its calls run at once. Then it needs a draft again.
 - **A changed tool is held.** When a server changes a tool you turned on, agents stop seeing it until you have read the change and accepted it.
 - **Credentials stay with toolrack.** A connection's credential is stored encrypted and sent only to its server. Your agents never hold it.
 - **Accounts for a team.** Each person has their own connections, which nobody else sees. People sign in with a password or through an OpenID Connect provider such as Keycloak, and programs use access tokens.
 
-Planned, and not built yet:
-
-- **Raises.** Direct access granted for a limited time.
-
-> **Status:** early. Start with [Connections and tools](docs/connections.md), [Drafts](docs/drafts.md) and [Connecting an agent](docs/agents.md).
+> **Status:** early. Start with [Connections and tools](docs/connections.md), [Drafts](docs/drafts.md), [Raises](docs/raises.md) and [Connecting an agent](docs/agents.md).
 
 ## Binaries
 

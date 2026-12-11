@@ -124,13 +124,13 @@ A rack decides what an agent is offered. It is a barrier for an agent that does 
 
 ## Commands for people
 
-`toolrack mcp`, `toolrack relay`, `toolrack update`, `toolrack version` and `toolrack login --with-token` run anywhere. Every other command (`login`, `logout`, `whoami`, `trust`, `use`, `server info`) is for a person, and refuses to start when nobody is at a terminal, so an agent with a shell does not sign in, pin a rack or approve a project's file for you. A script uses an access token with the [REST API](api.md).
+`toolrack mcp`, `toolrack relay`, `toolrack update`, `toolrack version` and `toolrack login --with-token` run anywhere. Every other command (`login`, `logout`, `whoami`, `trust`, `use`, `raise`, `raises`, `lower`, `server info`) is for a person, and refuses to start when nobody is at a terminal, so an agent with a shell does not sign in, pin a rack, raise a tool or approve a project's file for you. A script uses an access token with the [REST API](api.md).
 
 ## What an agent can and cannot do
 
 An agent can list the tools of the rack it is given, call the direct ones, and write [drafts](drafts.md) of calls for you to apply.
 
-An agent cannot apply a draft, add a connection, run a relay, read or replace a credential, change a tool's mode, accept a changed tool, or make, fill or remove a rack. What it asks through the MCP endpoint lists tools, calls them and writes drafts, and nothing else, whatever its access token may do. Those changes are yours to make: in a browser, or from a program through the [REST API](api.md) with your command line's sign-in or a token you made to manage. Give an agent a token that reads and calls, which is what a token is unless you choose otherwise.
+An agent cannot apply a draft, [raise a tool](raises.md), add a connection, run a relay, read or replace a credential, change a tool's mode, accept a changed tool, or make, fill or remove a rack. What it asks through the MCP endpoint lists tools, calls them and writes drafts, and nothing else, whatever its access token may do. Those changes are yours to make: in a browser, or from a program through the [REST API](api.md) with your command line's sign-in or a token you made to manage. Give an agent a token that reads and calls, which is what a token is unless you choose otherwise.
 
 Changes take effect on the agent's next request. A tool you turn off is gone from the next list, and a call to it is refused. Revoke the access token, remove its rack, or sign out the machine an agent's `toolrack mcp` runs on, and the agent is refused at once.
 

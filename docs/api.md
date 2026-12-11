@@ -49,10 +49,13 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | `DELETE /api/v1/namespaces/~/drafts/ID` | Discards an open draft. Nothing in it runs. |
 | `GET /api/v1/namespaces/~/racks` | The namespace's racks, each with its address, the tools it offers, and the tokens made for it. |
 | `POST /api/v1/namespaces/~/racks` | Makes a rack: `{"name": "review"}`. It offers nothing until it includes a connection. |
-| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are `direct`, `draft` and `custom` in the rack. |
+| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections and its live `raises`. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are `direct`, `draft` and `custom` in the rack. |
 | `PUT /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Includes a connection in the rack: `{"mode": "off"}`, `{"mode": "direct"}` or `{"mode": "draft"}`, the mode its tools start at. For a connection already in the rack it sets that mode again. |
 | `GET /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | A connection as the rack has it, with its tools and their modes there. `q`, `state`, `limit` and `offset` choose which tools. 404 when the rack does not include it. |
 | `DELETE /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Takes the connection out of the rack, and forgets the modes set for its tools there. |
+| `GET /api/v1/namespaces/~/racks/NAME/raises` | The [raises](raises.md) that are live in the rack: each tool, by the name an agent sees, `until` when, and who granted it. |
+| `POST /api/v1/namespaces/~/racks/NAME/raises` | Raises tools: `{"tools": ["notes__write"], "for": 1800}`. `for` is seconds, from 60 to 28800, and thirty minutes when left out. A tool must be offered in the rack as draft or custom; when one named cannot be raised, none is. Answers the rack's live raises. Needs a credential that manages. A server whose `capabilities` include `raises` has these requests. |
+| `DELETE /api/v1/namespaces/~/racks/NAME/raises?tool=notes__write` | Ends the raises of the tools named, each by a `tool` in the query: `?tool=notes__write&tool=notes__delete` ends both in one step. Without a `tool` it ends every raise in the rack. A tool that is not raised is no error. Answers `{"ended": 1}`. Needs a credential that manages. |
 | `DELETE /api/v1/namespaces/~/racks/NAME` | Removes the rack and revokes the tokens made for it. `default` cannot be removed. |
 
 Add a connection to a server by its address:

@@ -2,7 +2,7 @@
 
 This directory holds user-facing documentation: how to install, configure, and use toolrack.
 
-Toolrack is early. People sign in, connect their MCP servers, including ones on their own machine, choose which tools their agents may call, and agents call them directly or write drafts for a person to apply. A rule on a call's arguments can decide which of the two a call gets. Raises are planned and not built yet.
+Toolrack is early. People sign in, connect their MCP servers, including ones on their own machine, choose which tools their agents may call, and agents call them directly or write drafts for a person to apply. A rule on a call's arguments can decide which of the two a call gets. A draft tool can be raised, so that for a while its calls run at once.
 
 - [Installing and updating](installing.md): Homebrew, release archives, `toolrack update`, and which versions work together.
 - [Configuration](configuration.md): environment variables, the database, and health endpoints.
@@ -10,6 +10,7 @@ Toolrack is early. People sign in, connect their MCP servers, including ones on 
 - [Single sign-on](oidc.md): signing in through an OpenID Connect provider such as Keycloak.
 - [Connections and tools](connections.md): adding an MCP server, choosing which tools agents may call, rules on a call's arguments, and what happens when a tool changes.
 - [Drafts](drafts.md): calls an agent writes down for you to read and apply, and how you review one.
+- [Raises](raises.md): letting a draft tool's calls run at once for a while.
 - [The relay](relay.md): `toolrack relay`, which offers the MCP servers on your own machine.
 - [Hosted connections](connectors.md): connections you sign in to on a page, and the connector services behind them: running one, and the protocol for writing one.
 - [Connecting an agent](agents.md): over HTTP with an access token, or with `toolrack mcp`.
