@@ -8,10 +8,12 @@
 | `/login` | Anyone | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured. |
 | `/@NAME` | Its owner | The namespace's overview: what needs your attention, its connections, and how to connect an agent. |
 | `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, and your [relays](relay.md) with the servers they offer. |
-| `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools and each tool's mode, tools that changed, and its credential, or the relay it is served through. |
+| `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools and each tool's mode in one rack, tools that changed, and its credential, or the relay it is served through. |
 | `/@NAME/calls` | Its owner | The calls agents made through the namespace, newest first. |
-| `/@NAME/racks`, `/@NAME/drafts` | Its owner | Planned pages. Each says what it will hold. |
-| `/account` | Signed-in users | Your username and role, the browsers you are signed in on, the machines whose command line is signed in, and your access tokens. |
+| `/@NAME/racks` | Its owner | Its [racks](connections.md#racks): each one's address, how many tools it offers, how many access tokens are for it, and the form that makes one. |
+| `/@NAME/racks/RACK` | Its owner | One rack: its tools counted by connection, how to give it to an agent, and its removal. |
+| `/@NAME/drafts` | Its owner | A planned page. It says what it will hold. |
+| `/account` | Signed-in users | Your username and role, the browsers you are signed in on, the machines whose command line is signed in, and your access tokens, each with the rack it is for. |
 | `/account/password` | Signed-in users | The form that changes your password. |
 | `/device` | Signed-in users | Approval of a `toolrack login` started in a terminal. |
 | `/admin` | Administrators | Instance status: version, start time, database readiness, migration state, totals of connections, tools, and calls, and the build's extensions. |
@@ -31,7 +33,7 @@ The navigation lists every page toolrack is to have, so each has its place befor
 
 ## Calls
 
-**Calls** lists each call an agent made through the namespace: when, the tool and its connection, who it was made for, which access token or command-line sign-in made it, how it ended, and how long it took. Filter it by a word in the tool's name and by how the call ended. It shows 50 calls a page; **Older** goes further back. A call's arguments and its result are not kept, so they are not shown.
+**Calls** lists each call an agent made through the namespace: when, the tool and its connection, the rack it came through, who it was made for, which access token or command-line sign-in made it, how it ended, and how long it took. Filter it by a word in the tool's name and by how the call ended. It shows 50 calls a page; **Older** goes further back. A call's arguments and its result are not kept, so they are not shown.
 
 [Users and sign-in](users.md) covers accounts, the first administrator, and passwords.
 

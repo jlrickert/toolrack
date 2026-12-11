@@ -140,6 +140,8 @@ server: https://mcp.example.com
 
 An address without a scheme is taken as `https://`. A key in the file that `toolrack` does not know is an error, not ignored.
 
+The same file can name the rack an agent is given, for everything or for a directory: see [Choosing the rack](agents.md#choosing-the-rack).
+
 ### How long a sign-in lasts
 
 A machine stays signed in while you use it. Each use, a connected [relay](relay.md) included, renews the sign-in, and it ends after 14 days without any. Then you run `toolrack login` again.
@@ -152,7 +154,7 @@ A sign-in acts as you. Through the [REST API](api.md) it may do everything you m
 
 An access token lets a script or an agent act as you. It looks like `trk_` followed by 64 characters.
 
-You make one on your account page, give it a name, choose when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
+You make one on your account page, give it a name, choose the [rack](connections.md#racks) it is for, when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. An agent that uses the token is given that rack and no other, and removing the rack revokes the token. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
 
 Give a token to a program through the environment:
 
