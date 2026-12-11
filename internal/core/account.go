@@ -275,9 +275,13 @@ func (s *Service) EndCredential(ctx context.Context, a Actor) error {
 // none.
 const errNoCredential = refusal("This ends the access token or the CLI sign-in a request presents, and this request has neither.")
 
-// TouchCLISignIn records that a CLI sign-in is in use, and reports whether
-// it still stands. A connected relay calls it, so a relay that stays
-// connected stays signed in.
-func (s *Service) TouchCLISignIn(ctx context.Context, id int64) (bool, error) {
-	return s.accounts.TouchCLISession(ctx, id)
+// RelayStands reports whether the credential a relay connected with still
+// lets it run one, and counts as a use of it. A connected relay asks from
+// time to time, so one whose sign-in was closed, or whose token was revoked
+// or has expired, is dropped.
+func (s *Service) RelayStands(ctx context.Context, by RelayCredential) (bool, error) {
+	if by.tokenID != 0 {
+		return s.accounts.TouchToken(ctx, by.tokenID)
+	}
+	return s.accounts.TouchCLISession(ctx, by.signInID)
 }

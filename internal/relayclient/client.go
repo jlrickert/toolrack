@@ -243,9 +243,9 @@ func (r *Relay) connect(ctx context.Context) (served bool, err error) {
 		if res != nil {
 			switch res.StatusCode {
 			case http.StatusUnauthorized:
-				return false, &Refused{"the server does not accept this sign-in. Run `toolrack login`"}
+				return false, &Refused{"the server does not accept this sign-in or token. Run `toolrack login`, or use a token that works"}
 			case http.StatusForbidden:
-				return false, &Refused{"the server accepts a relay only with the sign-in `toolrack login` makes, not with an access token"}
+				return false, &Refused{"the server runs a relay only on the sign-in `toolrack login` makes or on an access token made to manage, and this credential is neither"}
 			case http.StatusNotFound:
 				return false, &Refused{"the server does not accept relays"}
 			}
@@ -332,7 +332,7 @@ func (s *session) ended(env relay.Envelope) error {
 	case relay.CodeDisconnect:
 		return ErrStopped
 	case relay.CodeRevoked:
-		return &Refused{"the sign-in this relay used was revoked. Run `toolrack login`"}
+		return &Refused{"the sign-in or token this relay used has ended. Run `toolrack login`, or use a new token"}
 	case relay.CodeUnsupported:
 		return &Refused{"the server speaks a version of the relay protocol this toolrack does not. Run `toolrack update`"}
 	case relay.CodeNameTaken:

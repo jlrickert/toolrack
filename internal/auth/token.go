@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -195,6 +196,29 @@ func (s *Service) RevokeTokens(ctx context.Context, userID int64) (int64, error)
 //
 //nolint:gosec // a statement, not a credential
 const revokeTokens = `UPDATE toolrack.tokens SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`
+
+// TouchToken reports whether an access token still works and still manages,
+// and counts as a use of it. Something that holds a connection open for
+// one, as a relay does, asks this from time to time: the answer ends the
+// connection when the token is revoked or has expired.
+func (s *Service) TouchToken(ctx context.Context, id int64) (bool, error) {
+	now := s.clock.Now()
+	var used *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT t.last_used_at
+		FROM toolrack.tokens t JOIN toolrack.users u ON u.id = t.user_id
+		WHERE t.id = $1 AND t.manage AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > $2)
+			AND u.disabled_at IS NULL`, id, now).Scan(&used)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("auth: check token %d: %w", id, err)
+	}
+	if used == nil || now.Sub(*used) > tokenTouch {
+		_, _ = s.pool.Exec(ctx, `UPDATE toolrack.tokens SET last_used_at = $2 WHERE id = $1`, id, now)
+	}
+	return true, nil
+}
 
 // AuthenticateToken returns the token and its owner for a presented token,
 // or ErrInvalidToken.

@@ -420,20 +420,43 @@ func (s *Service) CallTool(ctx context.Context, a Actor, fullName string, args j
 	return s.gateway.Call(ctx, r.Namespace.ID, r.id, a.caller(), fullName, args)
 }
 
-// errRelayNeedsCLI refuses a relay that did not sign in as the CLI does.
-const errRelayNeedsCLI = refusal("A relay signs in with `toolrack login`. An access token cannot run one.")
+// errRelayNeedsCredential refuses a relay whose credential may not run one.
+const errRelayNeedsCredential = refusal(RelayNeeds)
 
-// AttachRelay connects a relay that calls itself name for the actor. Only
-// a CLI sign-in may run one: it says "this machine is me", and a relay puts
-// that machine's servers in front of the person's agents.
-func (s *Service) AttachRelay(a Actor, name string, link RelayLink) (*Relay, error) {
+// RelayNeeds says what may run a relay, for a credential that may not.
+const RelayNeeds = "A relay runs on the sign-in `toolrack login` makes, or on an access token made to manage. This credential cannot run one."
+
+// RelayCredential is the credential a relay connected with, for asking
+// later whether it still stands.
+type RelayCredential struct{ signInID, tokenID int64 }
+
+// MayRelay reports whether the actor may run a relay: a CLI sign-in, which
+// says "this machine is me", or an access token its maker let manage. A
+// token made for an agent may not, or an agent could connect under the
+// name of its owner's relay and be sent the calls meant for it. A browser
+// session may not, and nothing asked through a rack may.
+func (a Actor) MayRelay() bool {
+	return a.ByCredential() && !a.ThroughRack() && a.May(Manage)
+}
+
+// AttachRelay connects a relay that calls itself name for the actor, and
+// returns the credential it came with. A relay puts a machine's servers in
+// front of the person's agents; it offers them and adds nothing.
+func (s *Service) AttachRelay(a Actor, name string, link RelayLink) (*Relay, RelayCredential, error) {
 	if s.gateway == nil {
-		return nil, ErrNoGateway
+		return nil, RelayCredential{}, ErrNoGateway
 	}
-	if a.Via != ViaCLI || a.ThroughRack() {
-		return nil, errRelayNeedsCLI
+	if !a.MayRelay() {
+		return nil, RelayCredential{}, errRelayNeedsCredential
 	}
-	return s.gateway.AttachRelay(a.Person.ID, name, link)
+	by := RelayCredential{}
+	if a.Via == ViaToken {
+		by.tokenID = a.Token.ID
+	} else {
+		by.signInID = a.CLI.ID
+	}
+	r, err := s.gateway.AttachRelay(a.Person.ID, name, link)
+	return r, by, err
 }
 
 // CallRecord is one call made through a namespace's connections.

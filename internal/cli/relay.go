@@ -62,8 +62,9 @@ A program gets PATH, HOME and a few other ordinary variables, the ones
 env_from names, and the values env gives. It gets nothing else this command
 was started with.
 
-Sign in first with "toolrack login". "toolrack relay check" tries the file
-without connecting.`,
+Sign in first with "toolrack login". Where nobody can, such as in a
+container, set TOOLRACK_TOKEN to an access token made to manage. "toolrack
+relay check" tries the file without connecting.`,
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {

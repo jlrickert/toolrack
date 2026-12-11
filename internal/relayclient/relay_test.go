@@ -386,7 +386,7 @@ func TestRelayReconnectsAndStops(t *testing.T) {
 func TestRelayGivesUpWhenItIsNotWanted(t *testing.T) {
 	for status, want := range map[int]string{
 		http.StatusUnauthorized: "toolrack login",
-		http.StatusForbidden:    "not with an access token",
+		http.StatusForbidden:    "an access token made to manage",
 		http.StatusNotFound:     "does not accept relays",
 	} {
 		h := newHub(t)
