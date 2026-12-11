@@ -20,6 +20,18 @@
   </div>
 </section>
 
+<section class="unit" id="theme">
+  <div class="unit-label"><h2>Theme</h2></div>
+  <div class="unit-body">
+    <form method="post" action="/account/theme" class="row" hx-boost="false">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{- template "select" .Data.Theme}}
+      <button type="submit" class="button quiet">Set theme</button>
+    </form>
+    <p class="hint">The colors of your pages, in every browser you sign in with. Light or dark is the appearance menu in the bar, and is kept by each browser.</p>
+  </div>
+</section>
+
 <section class="unit">
   <div class="unit-label"><h2>Browsers</h2><span class="count">{{len .Data.Sessions}}</span></div>
   <div class="unit-body">

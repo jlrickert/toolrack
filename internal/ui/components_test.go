@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/auth"
+	"github.com/jlrickert/toolrack/internal/core"
 	"github.com/jlrickert/toolrack/internal/ui"
 )
 
@@ -145,6 +146,20 @@ func themes(t *testing.T) map[string]map[string][2]string {
 		out[block[1]] = colors
 	}
 	return out
+}
+
+// Rule: a person can choose exactly the themes the stylesheet has colors
+// for, and every theme sets every color, so none shows another's.
+func TestEveryThemeHasItsColors(t *testing.T) {
+	styled := themes(t)
+	var names []string
+	for _, theme := range core.Themes() {
+		names = append(names, theme.Name)
+		require.Contains(t, styled, theme.Name, "a theme the stylesheet has no colors for")
+		require.Len(t, styled[theme.Name], len(styled[""]), "the theme %q does not set every color", theme.Name)
+	}
+	require.Len(t, styled, len(names), "the stylesheet has a theme nobody can choose")
+	require.Empty(t, names[0], "the default theme is first")
 }
 
 // Rule: in every theme, light and dark, text can be read: 4.5:1 or more on

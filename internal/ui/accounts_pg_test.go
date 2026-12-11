@@ -236,6 +236,40 @@ func TestAccessTokensOnTheAccountPage(t *testing.T) {
 	require.Contains(t, body, "No access tokens.")
 }
 
+// Rule: a person chooses the theme their own pages are shown in, from the
+// ones there are. It is kept with their account, so it is theirs in every
+// browser, and nobody else's pages change.
+func TestAPersonChoosesTheirTheme(t *testing.T) {
+	env := authtest.New(t)
+	env.User(t, "pat", false)
+	env.User(t, "sam", false)
+	base := site(t, env)
+	b := newBrowser(t, base)
+	b.signIn("pat", authtest.Password)
+
+	_, body := b.get("/account")
+	require.Contains(t, body, `<html lang="en">`, "the default theme is not named")
+	require.Contains(t, body, `<option value="" selected>Cortex</option>`)
+
+	resp, body := b.post("/account/theme", "csrf", b.csrf("/account"), "theme", "none-such")
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Contains(t, body, "Choose one of the themes listed.")
+
+	resp, _ = b.post("/account/theme", "csrf", b.csrf("/account"), "theme", "kanagawa-wave")
+	require.Equal(t, "/account?notice=theme", resp.header.Get("Location"))
+
+	again := newBrowser(t, base)
+	again.signIn("pat", authtest.Password)
+	_, body = again.get("/account")
+	require.Contains(t, body, `<html lang="en" data-theme="kanagawa-wave">`)
+	require.Contains(t, body, `<option value="kanagawa-wave" selected>Kanagawa Wave</option>`)
+
+	other := newBrowser(t, base)
+	other.signIn("sam", authtest.Password)
+	_, body = other.get("/account")
+	require.Contains(t, body, `<html lang="en">`)
+}
+
 func TestCommandLineSignInsOnTheAccountPage(t *testing.T) {
 	env := authtest.New(t)
 	root := env.User(t, "root", true)
