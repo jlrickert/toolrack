@@ -5,7 +5,7 @@ Toolrack is a multi-user gateway for MCP servers. Agents connect to toolrack ins
 What it does today:
 
 - **One address for every server.** You add the MCP servers you use as connections. Your agents connect to toolrack and reach the tools of all of them.
-- **You choose the tools.** Every tool starts hidden. An agent sees and calls only the tools you set to direct, and a direct call runs at once.
+- **You choose the tools.** A rack includes the connections you pick, and each tool in it is off or direct. An agent sees and calls only the tools that are direct in its rack, and a direct call runs at once.
 - **A changed tool is held.** When a server changes a tool you turned on, agents stop seeing it until you have read the change and accepted it.
 - **Credentials stay with toolrack.** A connection's credential is stored encrypted and sent only to its server. Your agents never hold it.
 - **Accounts for a team.** Each person has their own connections, which nobody else sees. People sign in with a password or through an OpenID Connect provider such as Keycloak, and programs use access tokens.

@@ -12,7 +12,7 @@ Open **Connections**. The connectors this server offers are under **Hosted**, ea
 
 1. Press **Add**. Read what the dialog says: it is the service's own warning about what the connection does and what it costs you. Name the connection and confirm.
 2. On the connection's page, follow **Account**. The service says what it needs: a form to fill, a code to type somewhere else, or a picture to scan. While it waits for you, that part of the page checks again by itself.
-3. When the account is ready, its tools are listed. Every tool starts hidden. Turn on the ones your agents may call. If the service does not serve the tools, the connection's state is **unreachable**: press **List tools again** once the service answers.
+3. When the account is ready, its tools are listed. Include the connection in a [rack](connections.md#racks) and turn on the tools your agents may call. If the service does not serve the tools, the connection's state is **unreachable**: press **List tools again** once the service answers.
 
 A hosted connection belongs to you alone, like every connection, and you can have one for each connector. Removing it tells the service to sign the account out and to erase what it holds for you. If the service does not answer, the connection is kept and the page says so: nothing is reported as erased until the service has been told.
 
