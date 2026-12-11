@@ -38,7 +38,8 @@ const (
 	// PeoplePath exist.
 	CapAccounts = "accounts"
 	// CapNamespaces: NamespacesPath exists: connections, their tools, and
-	// the calls made through them.
+	// the calls made through them. CapRacks (gateway.go) adds a
+	// namespace's racks.
 	CapNamespaces = "namespaces"
 )
 
@@ -79,6 +80,10 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 		r.Route(NamespacesPath+"/{namespace}", func(r chi.Router) {
 			r.Get("/", h.namespace)
 			r.Get("/calls", h.calls)
+			r.Get("/racks", h.racks)
+			r.Post("/racks", h.addRack)
+			r.Get("/racks/{rack}", h.rack)
+			r.Delete("/racks/{rack}", h.removeRack)
 			r.Post("/connections", h.addConnection)
 			r.Route("/connections/{connection}", func(r chi.Router) {
 				r.Get("/", h.connection)
@@ -248,7 +253,7 @@ func (h *rest) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret, tok, err := h.core.CreateToken(r.Context(), actor(r), core.NewToken{
-		Name: in.Name, Lifetime: time.Duration(in.ExpiresIn) * time.Second, Manage: in.Manage,
+		Name: in.Name, Lifetime: time.Duration(in.ExpiresIn) * time.Second, Manage: in.Manage, Rack: in.Rack,
 	})
 	if h.fail(w, r, err) {
 		return
@@ -320,6 +325,57 @@ func (h *rest) calls(w http.ResponseWriter, r *http.Request) {
 	h.write(w, http.StatusOK, callsOf(v))
 }
 
+// A namespace's racks.
+
+func (h *rest) racks(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Racks(r.Context(), actor(r), namespaceIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := Racks{Racks: make([]Rack, 0, len(v.Racks))}
+	for _, rack := range v.Racks {
+		out.Racks = append(out.Racks, rackOf(v.Namespace, rack))
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) rack(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Rack(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := RackDetail{Rack: rackOf(v.Namespace, v.Rack), Connections: make([]Connection, 0, len(v.Connections))}
+	for _, c := range v.Connections {
+		out.Connections = append(out.Connections, connectionOf(c))
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) addRack(w http.ResponseWriter, r *http.Request) {
+	var in NewRack
+	if !h.read(w, r, &in) {
+		return
+	}
+	// Opening the namespace again costs no statement, and gives the name
+	// the new rack's address is written with.
+	rack, err := h.core.AddRack(r.Context(), actor(r), namespaceIn(r), in.Name)
+	if h.fail(w, r, err) {
+		return
+	}
+	ns, err := h.core.Open(r.Context(), actor(r), namespaceIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusCreated, rackOf(ns, rack))
+}
+
+func (h *rest) removeRack(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.RemoveRack(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"))) {
+		return
+	}
+	h.done(w)
+}
+
 func (h *rest) addConnection(w http.ResponseWriter, r *http.Request) {
 	var in NewConnection
 	if !h.read(w, r, &in) {
@@ -366,7 +422,7 @@ func (h *rest) connection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, err := h.core.Connection(r.Context(), actor(r), namespaceIn(r), connectionIn(r), "", core.ToolFilter{
+	v, err := h.core.Connection(r.Context(), actor(r), namespaceIn(r), connectionIn(r), q.Get("rack"), core.ToolFilter{
 		Query: q.Get("q"), State: q.Get("state"), Limit: limit, Offset: offset,
 	})
 	if h.fail(w, r, err) {
@@ -374,7 +430,7 @@ func (h *rest) connection(w http.ResponseWriter, r *http.Request) {
 	}
 	h.write(w, http.StatusOK, ConnectionDetail{
 		Connection: connectionOf(v.Connection), Tools: toolsOf(v.Tools), Total: v.Total,
-		Changed: toolsOf(v.Changed), CanStoreCredentials: v.CanStoreCredentials,
+		Changed: toolsOf(v.Changed), CanStoreCredentials: v.CanStoreCredentials, Rack: v.Rack.Name,
 	})
 }
 
@@ -409,7 +465,7 @@ func (h *rest) changeTools(w http.ResponseWriter, r *http.Request) {
 	if !h.read(w, r, &in) {
 		return
 	}
-	var ch core.ToolChanges
+	ch := core.ToolChanges{Rack: in.Rack}
 	for _, d := range in.Modes {
 		ch.Modes = append(ch.Modes, core.ModeChange{Seen: core.Seen{ToolID: d.Tool, Hash: d.Hash}, Mode: d.Mode})
 	}

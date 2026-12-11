@@ -125,6 +125,7 @@ var workflows = []workflow{
 			_, err := c.Racks(ctx, a, core.Own)
 			return err
 		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks"},
 	},
 	{
 		name: "see a rack", kind: read, method: "Rack",
@@ -132,6 +133,7 @@ var workflows = []workflow{
 			_, err := c.Rack(ctx, a, core.Own, "absent")
 			return err
 		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent"},
 	},
 	{
 		name: "make a rack", kind: manage, method: "AddRack",
@@ -139,12 +141,14 @@ var workflows = []workflow{
 			_, err := c.AddRack(ctx, a, core.Own, "")
 			return err
 		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/racks", json: `{}`},
 	},
 	{
 		name: "remove a rack", kind: manage, method: "RemoveRack",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
 			return c.RemoveRack(ctx, a, core.Own, "absent")
 		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/racks/absent"},
 	},
 	{
 		name: "add a connection", kind: manage, method: "AddConnection",

@@ -64,7 +64,10 @@ type Token struct {
 	Name   string `json:"name"`
 	Prefix string `json:"prefix"`
 	// Manage is true when the token may change what a namespace holds.
-	Manage    bool       `json:"manage"`
+	Manage bool `json:"manage"`
+	// Rack is the rack the token was made for, as @namespace/rack: the one
+	// an agent holding it is served.
+	Rack      string     `json:"rack,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	LastUsed  *time.Time `json:"last_used,omitempty"`
@@ -72,9 +75,18 @@ type Token struct {
 
 func tokenOf(t core.Token) Token {
 	return Token{
-		ID: t.ID, Name: t.Name, Prefix: t.Prefix, Manage: t.Manage,
+		ID: t.ID, Name: t.Name, Prefix: t.Prefix, Manage: t.Manage, Rack: rackAddress(t),
 		CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, LastUsed: t.LastUsed,
 	}
+}
+
+// rackAddress is the rack a token was made for, as a person writes it, or
+// empty for a token whose rack is gone.
+func rackAddress(t core.Token) string {
+	if t.Rack == "" {
+		return ""
+	}
+	return "@" + t.RackNamespace + "/" + t.Rack
 }
 
 func tokensOf(in []core.Token) []Token {
@@ -130,6 +142,9 @@ type NewToken struct {
 	// Manage lets the token change what a namespace holds. Without it the
 	// token reads and calls.
 	Manage bool `json:"manage,omitempty"`
+	// Rack names the rack of the caller's own namespace that an agent
+	// holding the token is served. Empty is the default rack.
+	Rack string `json:"rack,omitempty"`
 }
 
 // CreatedToken is a new access token. Secret is the token itself, and this
@@ -323,6 +338,9 @@ type ConnectionDetail struct {
 	// Changed are tools that wait for their new definition to be accepted.
 	Changed             []Tool `json:"changed"`
 	CanStoreCredentials bool   `json:"can_store_credentials"`
+	// Rack names the rack each tool's mode, and the connection's count of
+	// direct tools, are given for.
+	Rack string `json:"rack"`
 }
 
 // ToolFilter chooses which of a connection's tools to list.
@@ -333,6 +351,9 @@ type ToolFilter struct {
 	// every tool.
 	State         string
 	Limit, Offset int
+	// Rack names the rack to give each tool's mode for. Empty is the
+	// default rack.
+	Rack string
 }
 
 // ToolDecision names a tool and the definition the decision was made about.
@@ -346,8 +367,47 @@ type ToolDecision struct {
 // ToolChanges is one batch of decisions about a connection's tools: modes
 // to set, and changed definitions to accept.
 type ToolChanges struct {
+	// Rack names the rack the modes are set in. Empty is the default rack.
+	// Accepting a definition is of the tool, in every rack.
+	Rack   string         `json:"rack,omitempty"`
 	Modes  []ToolDecision `json:"modes,omitempty"`
 	Accept []ToolDecision `json:"accept,omitempty"`
+}
+
+// Rack is a named set of a namespace's tools. An agent is served one rack,
+// and sees the tools that are direct in it.
+type Rack struct {
+	Name string `json:"name"`
+	// Address is the rack as a person writes it: @namespace/rack.
+	Address string `json:"address"`
+	// Tools counts the tools an agent served the rack sees, and Tokens the
+	// access tokens made for it.
+	Tools     int       `json:"tools"`
+	Tokens    int       `json:"tokens"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func rackOf(ns core.Namespace, r core.Rack) Rack {
+	return Rack{Name: r.Name, Address: "@" + ns.Name + "/" + r.Name, Tools: r.Tools, Tokens: r.Tokens, CreatedAt: r.CreatedAt}
+}
+
+// Racks are a namespace's racks, the default first.
+type Racks struct {
+	Racks []Rack `json:"racks"`
+}
+
+// RackDetail is one rack with the namespace's connections. Each
+// connection's count of direct tools is for this rack.
+type RackDetail struct {
+	Rack        Rack         `json:"rack"`
+	Connections []Connection `json:"connections"`
+}
+
+// NewRack asks for a rack.
+type NewRack struct {
+	// Name is lower-case letters and digits, in groups joined by single
+	// hyphens.
+	Name string `json:"name"`
 }
 
 // ToolsChanged says what a batch did: how many modes were set, and how many
@@ -379,6 +439,9 @@ type Call struct {
 	// call, and CredentialKind says which: "token" or "cli".
 	Credential     string `json:"credential,omitempty"`
 	CredentialKind string `json:"credential_kind,omitempty"`
+	// Rack names the rack the call came through. It is absent once that
+	// rack has been removed.
+	Rack string `json:"rack,omitempty"`
 	// Outcome is "ok", "tool_error" or "failed".
 	Outcome    string `json:"outcome"`
 	DurationMS int64  `json:"duration_ms"`
@@ -408,7 +471,7 @@ func callsOf(v core.CallsView) Calls {
 	for _, c := range v.Calls {
 		out.Calls = append(out.Calls, Call{
 			ID: c.ID, At: c.At, Tool: c.Tool, Connection: c.Connection, Username: c.Username,
-			Credential: c.Credential, CredentialKind: c.CredentialKind,
+			Credential: c.Credential, CredentialKind: c.CredentialKind, Rack: c.Rack,
 			Outcome: c.Outcome, DurationMS: c.Duration.Milliseconds(),
 		})
 	}

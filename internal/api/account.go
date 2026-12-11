@@ -79,6 +79,10 @@ type WhoamiCredential struct {
 	// Kind is KindCLI or KindPersonal.
 	Kind   string `json:"kind"`
 	Prefix string `json:"prefix"`
+	// Rack is the rack an access token was made for, as @namespace/rack:
+	// the one an agent holding it is served. A CLI sign-in has none of its
+	// own.
+	Rack string `json:"rack,omitempty"`
 }
 
 // DeviceAuthorization is the answer to starting a CLI sign-in (RFC 8628,
@@ -127,7 +131,7 @@ func actor(r *http.Request) core.Actor {
 func whoamiOf(a core.Actor) Whoami {
 	who := Whoami{Username: a.Person.Username, Name: a.Person.Name(), Admin: a.Person.Admin(), Manage: a.May(core.Manage)}
 	if a.Token != nil {
-		who.Credential = &WhoamiCredential{Name: a.Token.Name, Kind: KindPersonal, Prefix: a.Token.Prefix}
+		who.Credential = &WhoamiCredential{Name: a.Token.Name, Kind: KindPersonal, Prefix: a.Token.Prefix, Rack: rackAddress(*a.Token)}
 	}
 	if a.CLI != nil {
 		who.Credential = &WhoamiCredential{Name: a.CLI.Name, Kind: KindCLI, Prefix: a.CLI.Prefix}
