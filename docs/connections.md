@@ -51,6 +51,7 @@ A connection's page lists its tools. Whether an agent can call one is decided in
 | ------ | --------------------------------------------------- |
 | off    | Agents do not see the tool and cannot call it.      |
 | direct | Agents see the tool. A call runs at once.           |
+| draft  | Agents see the tool. A call is not run: the agent puts it in a [draft](drafts.md), and it runs when you apply the draft. |
 
 A new connection is in no rack, so none of its tools is offered until you include it in one.
 
@@ -60,13 +61,13 @@ A tool that cannot be offered says why. Its name has characters an agent cannot 
 
 ## Racks
 
-A rack is a named set of your connections, with a mode for each of their tools. An agent is given exactly one rack, and a tool that is not direct in that rack does not exist for it: the tool is not listed, and a call to it is refused as an unknown tool.
+A rack is a named set of your connections, with a mode for each of their tools. An agent is given exactly one rack, and a tool that is off in that rack does not exist for it: the tool is not listed, and a call to it is refused as an unknown tool.
 
 Every namespace starts with one rack, `default`. An agent that names no rack is given it, so with one rack nothing here changes how toolrack works. Make another when two agents should see different tools: one rack for the agent that reviews code, another for the one that writes to your notes.
 
 - **Make one** on the **Racks** page. Its name is lower-case letters and digits, in groups joined by single hyphens. A namespace can have 32. A new rack offers nothing.
-- **Include a connection** on the rack's page, with a **starting mode**: the mode every tool of the connection has in the rack until you give a tool its own. Start with off to turn tools on one by one, or with direct to offer them all and turn off the ones you do not want.
-- **Set its tools** by opening the connection from the rack's page. Each tool is off, direct, or **as the connection**, which follows the starting mode. Press **Save modes**. An agent sees the change on its next request. The same tool can be direct in one rack and off in another.
+- **Include a connection** on the rack's page, with a **starting mode**: the mode every tool of the connection has in the rack until you give a tool its own. Start with off to turn tools on one by one, with direct to offer them all and turn off the ones you do not want, or with draft to let an agent propose anything and run nothing unread.
+- **Set its tools** by opening the connection from the rack's page. Each tool is off, direct, draft, or **as the connection**, which follows the starting mode. Press **Save modes**. An agent sees the change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
 - **Take a connection out** with **Remove from rack** on that page. The rack stops offering its tools, and the modes you set for them there are forgotten. The connection itself is kept.
 - **Give it to an agent** with an access token made for the rack, or by naming it where the agent is started. See [Connecting an agent](agents.md#choosing-the-rack).
 - **Remove it** on the rack's own page. Removing a rack revokes the access tokens made for it, at once. `default` cannot be removed.
@@ -75,13 +76,13 @@ A rack is written `@NAME/RACK`, with its namespace in front: `@pat/review`. For 
 
 ### Tools a server adds later
 
-A starting mode of direct covers the tools the connection had when you set it. A tool the server adds afterwards is off in that rack and marked **added since**, however the connection started: nothing becomes callable that you have not seen. Give the tool a mode, or set the starting mode again, which takes in every tool there is by then.
+A starting mode of direct or draft covers the tools the connection had when you set it. A tool the server adds afterwards is off in that rack and marked **added since**, however the connection started: nothing becomes callable that you have not seen. Give the tool a mode, or set the starting mode again, which takes in every tool there is by then.
 
 ## When a tool changes
 
 Servers change their tools. A new description can change what an agent does with a tool, so toolrack does not pass one on unseen.
 
-- When a server changes a tool that is direct in any rack, the tool is held in every rack: agents stop seeing it, and a call to it is refused. The connection's page shows the old and the new definition side by side. **Accept the new definition** offers the tool again, in every rack it is direct in. If you would rather not offer it, turn it off on the connection's page in each rack instead.
+- When a server changes a tool that is direct or draft in any rack, the tool is held in every rack: agents stop seeing it, a call to it is refused, and a step of a draft that names it does not run. The connection's page shows the old and the new definition side by side. **Accept the new definition** offers the tool again, in every rack it is direct or draft in. If you would rather not offer it, turn it off on the connection's page in each rack instead.
 - A tool that is off in every rack takes a new definition as it comes. You read it when you turn the tool on.
 - A tool the server stops listing is kept, marked as gone from the server, and not offered. If it comes back unchanged, it is offered again.
 
@@ -90,6 +91,8 @@ toolrack lists a server's tools again when the server announces a change, and wh
 ## What is recorded
 
 Each call an agent makes is recorded: who made it, with which access token or command-line sign-in, through which rack, which tool, when, how long it took, and whether it worked. The arguments and the result are not kept. Records are removed after 30 days.
+
+A call to a draft tool is recorded too, as not run. A [draft](drafts.md#what-is-kept) is different: its steps' arguments and answers are kept with it, because reading them is what a draft is for.
 
 ## What toolrack passes on
 
