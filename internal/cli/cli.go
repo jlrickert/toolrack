@@ -105,7 +105,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 
 	versionCmd := boot.VersionCmd("toolrack", version)
 	versionCmd.Annotations = map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"}
-	root.AddCommand(a.mcpCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.trustCmd(), a.useCmd(), a.raiseCmd(), a.raisesCmd(), a.lowerCmd(), a.updateCmd(), versionCmd)
+	root.AddCommand(a.mcpCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.useCmd(), a.racksCmd(), a.raiseCmd(), a.raisesCmd(), a.lowerCmd(), a.updateCmd(), versionCmd)
 	return root
 }
 
@@ -113,7 +113,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 // a terminal. It is the one place that decides so: a command is a person's
 // unless it, or a command above it, is marked unattended.
 //
-// What the CLI does for a person (signing in, approving a project's rack)
+// What the CLI does for a person (signing in, choosing a rack, raising a tool)
 // an agent given a shell must not do for them by running the same command.
 // This keeps honest programs out. It does not confine a program that can
 // make itself a terminal.

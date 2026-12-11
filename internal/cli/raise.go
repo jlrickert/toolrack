@@ -17,8 +17,8 @@ const defaultRack = "default"
 
 // raiseRack returns a client that acts as the person and the rack a raise
 // command is about: the one --rack names, or the one an agent started in
-// this directory is given. Raising is a managing act, so it is done with
-// the person's own credential and never with a pin's token.
+// this directory is given. Raising is a managing act: the server refuses
+// it to a token that cannot manage.
 func (a *app) raiseRack(rack string) (*api.Client, string, error) {
 	c, _, err := a.client()
 	if err != nil {
@@ -61,8 +61,9 @@ func explain(cmd *cobra.Command, c *api.Client, err error) error {
 }
 
 // rackFlag gives a raise command its --rack.
-func rackFlag(cmd *cobra.Command, rack *string) {
+func (a *app) rackFlag(cmd *cobra.Command, rack *string) {
 	cmd.Flags().StringVar(rack, "rack", "", "the rack, by its name (default: the one an agent started here is given)")
+	_ = cmd.RegisterFlagCompletionFunc("rack", a.completeRackFlag)
 }
 
 func printRaises(cmd *cobra.Command, rack string, live api.Raises) error {
@@ -118,7 +119,7 @@ Run it yourself, at a terminal: an agent does not raise its own tools.`,
 			return printRaises(cmd, rack, live)
 		},
 	}
-	rackFlag(cmd, &rack)
+	a.rackFlag(cmd, &rack)
 	cmd.Flags().DurationVar(&d, "for", 30*time.Minute, "how long the raise lasts, such as 10m or 2h; at most 8h")
 	return cmd
 }
@@ -141,7 +142,7 @@ func (a *app) raisesCmd() *cobra.Command {
 			return printRaises(cmd, rack, live)
 		},
 	}
-	rackFlag(cmd, &rack)
+	a.rackFlag(cmd, &rack)
 	return cmd
 }
 
@@ -177,7 +178,7 @@ need a draft again. --all ends every raise in the rack.`,
 			return err
 		},
 	}
-	rackFlag(cmd, &rack)
+	a.rackFlag(cmd, &rack)
 	cmd.Flags().BoolVar(&all, "all", false, "end every raise in the rack")
 	return cmd
 }
