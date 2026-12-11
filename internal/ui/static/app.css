@@ -50,6 +50,7 @@
   --warn: light-dark(#855000, #e0a348);
   --err: light-dark(#ab2c25, #f0847b);
   --scrim: light-dark(#16202a99, #000000b3);
+  --shadow: light-dark(#16202a55, #000000a6);
 
   --sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
   --mono: "Commit Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -80,6 +81,10 @@
   --drop: 10vh;
   --radius: 2px;
   --edge: 3px;
+  --toast: 22rem;
+  --lift: 0 0.75rem 2rem -0.75rem;
+  --stay: 8s;
+  --slide: 240ms;
   --underline: 0.2em;
   --quick: 120ms;
 }
@@ -898,6 +903,74 @@ p.planned {
   counter-reset: step;
 }
 
+/* Toasts: what a change answers with. They float over the top right corner,
+ * so nothing in the page moves. An ok toast goes by itself after --stay,
+ * waiting while the pointer or the focus is on it; a warn toast stays until
+ * it is closed. Inside a unit, in the gallery, they are held in place. */
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
+  border-left: var(--edge) solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--lift) var(--shadow);
+  pointer-events: auto;
+}
+
+.toast.ok {
+  border-left-color: var(--ok);
+  animation: toast-retire 0s var(--stay) forwards;
+}
+
+.toast.warn {
+  border-left-color: var(--warn);
+}
+
+.toast:hover,
+.toast:focus-within {
+  animation-play-state: paused;
+}
+
+.toast > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.toast > .link {
+  flex: none;
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+.toasts {
+  position: fixed;
+  top: var(--s4);
+  right: var(--s4);
+  z-index: 2;
+  display: grid;
+  gap: var(--s2);
+  width: min(var(--toast), calc(100vw - var(--s6)));
+  pointer-events: none;
+}
+
+.unit-body .toasts {
+  position: static;
+}
+
+.unit-body .toast {
+  animation: none;
+}
+
+@keyframes toast-retire {
+  to {
+    visibility: hidden;
+  }
+}
+
 .unit {
   display: grid;
   grid-template-columns: var(--gutter) minmax(0, 1fr);
@@ -1094,5 +1167,34 @@ p.planned {
   .button,
   .rail li a {
     transition: background-color var(--quick), border-color var(--quick);
+  }
+
+  .toast {
+    animation: toast-in var(--slide) both;
+  }
+
+  .toast.ok {
+    animation:
+      toast-in var(--slide) both,
+      toast-out var(--slide) var(--stay) forwards;
+  }
+
+  .unit-body .toast {
+    animation: none;
+  }
+
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      translate: var(--s4) 0;
+    }
+  }
+
+  @keyframes toast-out {
+    to {
+      opacity: 0;
+      translate: var(--s4) 0;
+      visibility: hidden;
+    }
   }
 }

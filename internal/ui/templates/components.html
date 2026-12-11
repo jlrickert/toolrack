@@ -3,11 +3,15 @@
 
 {{/* flashes: the view. Shows its Notice, Warning, and Error. */}}
 {{define "flashes"}}
-{{- if .Notice}}
-<p class="flash ok" role="status">{{.Notice}}</p>
-{{- end}}
-{{- if .Warning}}
-<p class="flash warn" role="status">{{.Warning}}</p>
+{{- if or .Notice .Warning}}
+<div class="toasts">
+  {{- if .Notice}}
+  <div class="toast ok" role="status"><p>{{.Notice}}</p><button type="button" class="link" data-close>Close</button></div>
+  {{- end}}
+  {{- if .Warning}}
+  <div class="toast warn" role="status"><p>{{.Warning}}</p><button type="button" class="link" data-close>Close</button></div>
+  {{- end}}
+</div>
 {{- end}}
 {{- if .Error}}
 <p class="flash err" role="alert">{{.Error}}</p>
