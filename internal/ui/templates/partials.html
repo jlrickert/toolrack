@@ -84,6 +84,98 @@
 </div>
 {{end}}
 
+{{/* rack-tools-help: what the modes and a raise are, behind the "?" beside
+     the heading of a connection's tools in a rack. */}}
+{{define "rack-tools-help"}}
+<div class="help">
+  <button type="button" popovertarget="about-tools" aria-label="About modes and raises">?</button>
+  <div id="about-tools" popover>
+    <p>These are the modes in the rack <code>{{.Data.Rack}}</code>, and pressing one sets it at once.</p>
+    <dl class="legend">
+      <dt>{{template "icon" "auto"}} Auto</dt><dd>The tool follows the connection's starting mode.</dd>
+      <dt>{{template "icon" "direct"}} Direct</dt><dd>An agent given the rack calls the tool, and the call runs at once.</dd>
+      <dt>{{template "icon" "draft"}} Draft</dt><dd>The agent puts the call in a draft, and it runs only when you apply the draft.</dd>
+      <dt>{{template "icon" "custom"}} Custom</dt><dd>The tool's rule decides call by call: a call runs at once when the rule is true of its arguments, and needs a draft otherwise. <strong>Rule</strong> opens the tool's rule, to write one or choose another.</dd>
+      <dt>{{template "icon" "off"}} Off</dt><dd>The tool is not shown to the agent.</dd>
+    </dl>
+    <p>The description and the note that a tool only reads are the server's own claims.</p>
+    <p>A raise makes calls to a draft or custom tool run at once for a while, without changing its mode: tick the tools, choose how long, and raise. It ends by itself, when you end it, or when you set the tool's mode. It never turns on a tool that is off.</p>
+  </div>
+</div>
+{{end}}
+
+{{/* rack-tools: the tools of a connection in a rack, each with its mode
+     there, on whichever page shows them: the connection's own page in the
+     rack, or the rack's page with the connection open. It is given the
+     page's CSRF and, as Data, the connection as the rack has it, which
+     says where the list is (ListURL, Return) and which part of the page a
+     change replaces (Part). */}}
+{{define "rack-tools"}}
+{{- if .Data.Problem}}
+<p class="flash err" role="alert">{{.Data.Problem}}</p>
+{{- end}}
+<p>{{.Data.Tools}} in all. Agents given this rack can call {{.Data.Direct}} <span class="mode direct">direct</span> and put {{.Data.Draft}} <span class="mode draft">draft</span> into a draft for you to apply.{{if .Data.Custom}} For {{.Data.Custom}} custom, a rule decides call by call.{{end}}</p>
+{{- template "filters" .Data.Filter}}
+<div id="tools-rows">
+<div hidden hx-get="{{.Data.Return}}" hx-trigger="tools-changed from:body" hx-target="#{{.Data.Part}}" hx-swap="outerHTML"></div>
+{{- if .Data.Rows}}
+<div class="scroll" role="region" aria-label="Tools" tabindex="0">
+  <table class="data collapse">
+    <thead>
+      <tr><th scope="col">Tool</th><th scope="col">What the server says it does</th><th scope="col">Mode</th><th scope="col">Raise</th></tr>
+    </thead>
+    <tbody>
+      {{- range .Data.Rows}}
+      <tr>
+        <th scope="row" data-label="Tool"><code>{{.Name}}</code>{{if .Title}}<br>{{.Title}}{{end}}{{if .Late}}<br><span class="state warn">added since</span>{{end}}</th>
+        <td data-label="What the server says it does">{{.Description}}{{if .ReadOnly}} <span class="state">says it only reads</span>{{end}}</td>
+        <td data-label="Mode">
+          {{- if .Missing}}<span class="state">gone from the server</span>
+          {{- else if .Off}}<span class="state">turned off</span> Not turned on for you on this server.
+          {{- else if .Unusable}}<span class="state err">cannot be offered</span> {{.Unusable}}
+          {{- else}}
+          {{- if .Changed}}<p><span class="state warn">changed</span> <a href="{{$.Data.ConnectionURL}}#changed">Read the change</a></p>{{end}}
+          <div class="mode-set">
+            {{- template "choice" (dict "CSRF" $.CSRF "C" .Modes)}}
+            <button type="button" class="button quiet" command="show-modal" commandfor="editor" hx-get="{{.RuleURL}}" hx-target="#editor-body" hx-swap="innerHTML">Rule<span class="visually-hidden"> of {{.Name}}</span></button>
+          </div>
+          {{- if .Rule}}
+          <p class="rule"><code>{{.Rule}}</code></p>
+          {{- end}}
+          {{- end -}}
+        </td>
+        <td data-label="Raise">
+          {{- if .RaisedUntil}}<span class="state warn">at once until {{.RaisedUntil}}</span> <button type="submit" form="f-lower" name="tool" value="{{.FullName}}" class="button quiet">End</button>
+          {{- else if .Raisable}}<div class="field check"><input type="checkbox" id="raise-{{.ID}}" name="tool" value="{{.FullName}}" form="f-raise"> <label for="raise-{{.ID}}">Raise<span class="visually-hidden"> {{.Name}}</span></label></div>
+          {{- end -}}
+        </td>
+      </tr>
+      {{- template "more" (dict "M" .More "Name" .Name "Cols" 4)}}
+      {{- end}}
+    </tbody>
+  </table>
+</div>
+<form method="post" action="{{.Data.URL}}/lower" id="f-lower">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="return" value="{{.Data.Return}}">
+</form>
+{{- if .Data.Raisable}}
+<form method="post" action="{{.Data.URL}}/raise" id="f-raise" class="stack">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="return" value="{{.Data.Return}}">
+  {{- template "select" .Data.For}}
+  <button type="submit" class="button quiet">Raise</button>
+</form>
+{{- end}}
+{{- template "pager" .Data.Pager}}
+{{- else if .Data.Filter.Filtered}}
+<p class="empty">No tool matches. <a href="{{.Data.ListURL}}">Show every tool</a>.</p>
+{{- else}}
+<p class="empty">No tools yet. When the server is reachable, <a href="{{.Data.ConnectionURL}}">list its tools again</a>.</p>
+{{- end}}
+</div>
+{{end}}
+
 {{/* more: the row under a tool's row in a list, which opens to everything
      the tool's server says about it. M is where that is read and put,
      Name the tool's name and Cols how many columns the list has. It is

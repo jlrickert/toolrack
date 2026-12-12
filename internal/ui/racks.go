@@ -343,9 +343,10 @@ type toolRow struct {
 	More more
 }
 
-// toolRowOf is the row of a tool on the page at here, whose list is at
-// back.
-func toolRowOf(t core.Tool, allowed core.Access, here, back string) toolRow {
+// toolRowOf is the row of a tool of the connection in a rack whose own
+// page is at here. Its list is at back, and a press on it replaces the
+// part of the page named part.
+func toolRowOf(t core.Tool, allowed core.Access, here, back, part string) toolRow {
 	id := strconv.FormatInt(t.ID, 10)
 	at := here + "/tools/" + id
 	// What following the connection comes to for this tool, which is less
@@ -390,7 +391,7 @@ func toolRowOf(t core.Tool, allowed core.Access, here, back string) toolRow {
 		ID:       t.ID, Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
 		Hash: t.Hash, Changed: changed, Missing: t.Missing(), Late: t.Late, Unusable: t.Unusable(),
 		Modes: choice{
-			Action: at + "/mode", Label: "Mode of " + t.Name, Name: "mode", Target: toolsPart,
+			Action: at + "/mode", Label: "Mode of " + t.Name, Name: "mode", Target: part,
 			Keep:    []kept{{Name: "hash", Value: t.Hash}, {Name: "return", Value: back}},
 			Options: signal(buttons),
 		},
@@ -415,8 +416,10 @@ type rackConnectionData struct {
 	Rows                               []toolRow
 	Filter                             filterForm
 	Pager                              pager
-	// Return is the address of this page of the list, for the form on it.
-	Return string
+	// Return is the address of this page of the list, for the form on it,
+	// and ListURL the address of the list with nothing narrowing it. Part
+	// is the id of the part of the page a change to a tool replaces.
+	Return, ListURL, Part string
 	// For is the select of how long a raise lasts, and Raisable whether any
 	// tool on the page can be raised.
 	For      selectField
@@ -429,19 +432,82 @@ const toolsPart = "tools"
 
 var rackToolStates = []string{core.StateDirect, core.StateDraft, core.StateCustom, core.StateOff, core.StateLate, core.StateChanged, core.StateMissing}
 
-// renderRackConnection shows one connection of a rack: its starting mode
-// and each tool's mode there.
-func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, namespace, rack, name, problem string) {
-	ctx := r.Context()
-	q := r.URL.Query()
-	query, state := strings.TrimSpace(q.Get("q")), ""
+// place is where on the pages a connection in a rack is shown: on its own
+// page there, or on the rack's page, opened. What is shown is the same,
+// and every address in it leads back to the page it is on.
+type place struct {
+	// list is the address of the page, and keep what its address carries
+	// besides the list's filter.
+	list string
+	keep url.Values
+	// part is the id of the part of the page that a change to a tool
+	// replaces.
+	part string
+}
+
+// toolsAsked is the filter and the page of a list of a rack's tools that a
+// request's address asks for.
+func toolsAsked(q url.Values) (query, state string, page int) {
+	query = strings.TrimSpace(q.Get("q"))
 	for _, s := range rackToolStates {
 		if q.Get("state") == s {
 			state = s
 		}
 	}
+	return query, state, pageNumber(q.Get("page"))
+}
+
+// inRackOf builds a connection as a rack has it, to be shown at a place:
+// tools is the page of its tools that was read, which is page of total
+// under the filter query and state.
+func inRackOf(view core.RackConnectionView, tools []core.Tool, query, state string, page, total int, at place) rackConnectionData {
+	ns, c := view.Namespace.Name, view.Connection.Connection
+	here := connectionInRackURL(ns, c.Name, view.Rack.Name)
+	filter := url.Values{"q": {query}, "state": {state}}
+	form := filterForm{
+		Action: at.list, Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
+		Select: selectField{Name: "state", Label: "Show", Options: options(state,
+			"", "All", core.StateDirect, "Direct", core.StateDraft, "Draft", core.StateCustom, "Custom", core.StateOff, "Off", core.StateLate, "Added since",
+			core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
+	}
+	for name, values := range at.keep {
+		filter[name] = values
+		form.Keep = append(form.Keep, kept{Name: name, Value: values[0]})
+	}
+	data := rackConnectionData{
+		Name: c.Name, URL: here, ConnectionURL: connectionURL(ns, c.Name),
+		Rack: view.Rack.Name, RackURL: rackURL(ns, view.Rack.Name),
+		Start: startChoice(here, c.Start), StartLabel: modeLabels[c.Start],
+		Direct: c.Direct, Draft: c.Draft, Custom: c.Custom, Tools: c.Tools, Late: c.Late,
+		Filter:  form,
+		Pager:   newPager(at.list, filter, page, toolsPerPage, total),
+		Return:  pageURL(at.list, filter, page),
+		ListURL: pageURL(at.list, at.keep, 1),
+		Part:    at.part,
+		For: selectField{ID: "f-raise-for", Name: "for", Label: "Raise the ticked tools for",
+			Hint:    "Until then a call to them runs at once, as a direct tool's does. Then they are as they were.",
+			Options: options("30", raiseChoices...)},
+	}
+	if len(at.keep) > 0 {
+		data.Filter.Clear = data.ListURL
+	}
+	data.Pager.Target = toolsPart
+	for _, t := range tools {
+		row := toolRowOf(t, view.Allowed, here, data.Return, at.part)
+		row.More = moreOf(ns, t.Connection, t.ID)
+		data.Raisable = data.Raisable || row.Raisable
+		data.Rows = append(data.Rows, row)
+	}
+	return data
+}
+
+// renderRackConnection shows one connection of a rack: its starting mode
+// and each tool's mode there.
+func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, namespace, rack, name, problem string) {
+	ctx := r.Context()
+	query, state, asked := toolsAsked(r.URL.Query())
 	var view core.RackConnectionView
-	tools, page, total, err := fetchPage(pageNumber(q.Get("page")), toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
+	tools, page, total, err := fetchPage(asked, toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
 		var err error
 		view, err = h.core.RackConnection(ctx, actor(r), namespace, rack, core.ByName(name), core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
 		return view.Tools, view.Total, err
@@ -451,31 +517,7 @@ func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, n
 	}
 	ns, c := view.Namespace.Name, view.Connection.Connection
 	here := connectionInRackURL(ns, c.Name, view.Rack.Name)
-	filter := url.Values{"q": {query}, "state": {state}}
-	data := rackConnectionData{
-		Name: c.Name, URL: here, ConnectionURL: connectionURL(ns, c.Name),
-		Rack: view.Rack.Name, RackURL: rackURL(ns, view.Rack.Name),
-		Start: startChoice(here, c.Start), StartLabel: modeLabels[c.Start],
-		Direct: c.Direct, Draft: c.Draft, Custom: c.Custom, Tools: c.Tools, Late: c.Late,
-		Filter: filterForm{
-			Action: here, Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
-			Select: selectField{Name: "state", Label: "Show", Options: options(state,
-				"", "All", core.StateDirect, "Direct", core.StateDraft, "Draft", core.StateCustom, "Custom", core.StateOff, "Off", core.StateLate, "Added since",
-				core.StateChanged, "Changed", core.StateMissing, "Gone from the server")},
-		},
-		Pager:  newPager(here, filter, page, toolsPerPage, total),
-		Return: pageURL(here, filter, page),
-		For: selectField{ID: "f-raise-for", Name: "for", Label: "Raise the ticked tools for",
-			Hint:    "Until then a call to them runs at once, as a direct tool's does. Then they are as they were.",
-			Options: options("30", raiseChoices...)},
-	}
-	data.Pager.Target = toolsPart
-	for _, t := range tools {
-		row := toolRowOf(t, view.Allowed, here, data.Return)
-		row.More = moreOf(namespace, t.Connection, t.ID)
-		data.Raisable = data.Raisable || row.Raisable
-		data.Rows = append(data.Rows, row)
-	}
+	data := inRackOf(view, tools, query, state, page, total, place{list: here, part: toolsPart})
 	v := h.userView(r, c.Name, ns, racksURL(ns))
 	v.Crumb, v.Error = &crumb{Title: view.Rack.Name, URL: data.RackURL}, problem
 	v.address = here
