@@ -106,7 +106,7 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.NotContains(t, body, `value="direct" selected`, "nothing is direct in a rack that started off")
 	requireNothingInline(t, in, body)
 	_, part := b.htmx("tools").get(in + "?state=off")
-	require.Contains(t, part, `<a href="/@pat/racks/review/connections/notes">Clear</a>`)
+	require.Contains(t, part, `<a href="/@pat/racks/review/connections/notes" hx-target="#tools" hx-select="unset" hx-select-oob="unset" hx-swap="outerHTML">Clear</a>`)
 	require.NotContains(t, part, "<h1>")
 	_, body = b.get("/@pat/racks/review")
 	require.Contains(t, body, `<a href="/@pat/racks/review/connections/notes"><code>notes</code></a>`)

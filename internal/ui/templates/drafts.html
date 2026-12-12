@@ -10,9 +10,10 @@
      change nothing else on the page. A title is an agent's own words. */}}
 {{define "part-drafts"}}
 <section class="unit" id="drafts">
-  <div class="unit-label"><h2>Written by agents</h2><span class="count">{{.Data.Pager.Total}}</span></div>
+  <div class="unit-label"><h2>Written by agents</h2><span class="count" id="drafts-count">{{.Data.Pager.Total}}</span></div>
   <div class="unit-body">
     {{- template "filters" .Data.Filter}}
+    <div id="drafts-rows">
     {{- if .Data.Drafts}}
     <div class="scroll" role="region" aria-label="Drafts" tabindex="0">
       <table class="data collapse">
@@ -39,6 +40,7 @@
     {{- else}}
     <p class="empty">No drafts yet. An agent writes one when it wants you to read its calls before they run, and it has to for a tool whose mode is <span class="mode draft">draft</span>.</p>
     {{- end}}
+    </div>
     <p class="hint">A draft is a list of tool calls an agent wrote instead of running them. Nothing in a draft runs until you apply it. Applied and discarded drafts are removed after 30 days.</p>
   </div>
 </section>

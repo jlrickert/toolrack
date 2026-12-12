@@ -13,6 +13,7 @@
   <div class="unit-label"><h2>Made by agents</h2></div>
   <div class="unit-body">
     {{- template "filters" .Data.Filter}}
+    <div id="calls-rows">
     {{- if .Data.Calls}}
     <div class="scroll" role="region" aria-label="Calls" tabindex="0">
       <table class="data collapse">
@@ -54,6 +55,7 @@
     {{- else}}
     <p class="empty">No calls yet. When an agent calls a tool you set to direct, the call is listed here.</p>
     {{- end}}
+    </div>
     <p class="hint">A call is kept as who made it, which tool it was and through which rack, how it ended and how long it took. What an agent sent to a tool and what the tool answered are not kept.</p>
   </div>
 </section>

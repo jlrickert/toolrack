@@ -86,11 +86,25 @@ func TestAPageWithoutTheRailIsLoadedWhole(t *testing.T) {
 
 // Rule: a filter or a pager changes its list and nothing else, so htmx is
 // sent the list alone.
+//
+// Rule: a filter narrows its list as it is typed, and what is replaced then
+// is the list's rows and never the filter: the box being typed in stays as
+// it is. With scripts off the form is sent with Apply.
 func TestAFilterIsSentOnlyItsList(t *testing.T) {
 	b, pages := railPages(t)
 	for target, path := range map[string]string{"tools": pages[5], "accounts": pages[9], "calls": "/@root/calls?q=echo"} {
 		_, whole := b.get(path)
-		require.Contains(t, whole, `hx-target="#`+target+`" hx-swap="outerHTML"`, path)
+		// The filter asks as it is typed, for the rows.
+		require.Contains(t, whole, `hx-trigger="submit, input changed delay:300ms from:find [type=search], change from:find select" hx-sync="this:replace" hx-target="#`+target+`-rows" hx-select="#`+target+`-rows"`, path)
+		require.Contains(t, whole, `<noscript><button type="submit" class="button quiet">Apply</button></noscript>`, path)
+		require.Equal(t, 1, strings.Count(whole, `id="`+target+`-rows"`), path)
+		form, rows := strings.Index(whole, `class="filters"`), strings.Index(whole, `id="`+target+`-rows"`)
+		closed := strings.Index(whole[form:], "</form>") + form
+		require.Less(t, closed, rows, "%s: the filter is inside what it replaces", path)
+		// It is answered with the same part, of which htmx takes the rows.
+		_, asRows := b.htmx(target + "-rows").get(path)
+		_, asPart := b.htmx(target).get(path)
+		require.Equal(t, asPart, asRows, path)
 
 		resp, list := b.htmx(target).get(path)
 		require.Equal(t, http.StatusOK, resp.code, path)

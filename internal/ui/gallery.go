@@ -1,6 +1,9 @@
 package ui
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 // The component gallery: every component of the interface, in each of its
 // states, on one page. It is the reference for anyone writing a page, an
@@ -79,7 +82,7 @@ var gallerySample = galleryData{
 		Options: options("90", "30", "in 30 days", "90", "in 90 days", "never", "never")},
 	Lifetime: selectField{ID: "g-lifetime", Name: "lifetime", Label: "Expires", Options: options("90", "90", "in 90 days")},
 	Filter: filterForm{
-		Action: GalleryPath, Label: "Username or name", Filtered: true,
+		Action: GalleryPath, Label: "Username or name", Target: peoplePart,
 		Select: selectField{ID: "g-role", Name: "role", Label: "Role", Options: options("", "", "Any", "admin", "Administrator", "user", "User")},
 	},
 	Diff: diffTable{Label: "Sample change to CHANGELOG.md", Lines: []diffLine{
@@ -93,10 +96,26 @@ var gallerySample = galleryData{
 	}},
 }
 
+// peoplePart is the id of the gallery's sample list.
+const peoplePart = "people"
+
+// serveGallery shows the components. Its sample list is narrowed by its
+// filter, so that the filter can be tried as it works on a real page.
 func (h *handler) serveGallery(w http.ResponseWriter, r *http.Request) {
 	v := h.adminView(r, "Components", GalleryPath)
 	v.Crumb = &crumb{Title: "Development"}
-	show(h, w, h.t.gallery, v, gallerySample)
+	data := gallerySample
+	query, role := strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("role")
+	data.Filter.Query, data.Filter.Filtered = query, query != "" || role != ""
+	data.Filter.Select.Options = options(role, "", "Any", "admin", "Administrator", "user", "User")
+	data.Rows = nil
+	for _, row := range gallerySample.Rows {
+		named := strings.Contains(strings.ToLower(row.Username+" "+row.Name), strings.ToLower(query))
+		if named && strings.HasPrefix(row.Role, role) {
+			data.Rows = append(data.Rows, row)
+		}
+	}
+	show(h, w, h.t.gallery, v, data)
 }
 
 // withoutRule is the sample's buttons as a tool with no rule has them:

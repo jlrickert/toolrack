@@ -105,7 +105,10 @@ func partOf(r *http.Request) part {
 	if r.Header.Get("HX-Request") != "true" || r.Header.Get("HX-History-Restore-Request") == "true" {
 		return part{}
 	}
-	p := part{asked: true, target: r.Header.Get("HX-Target")}
+	// A filter that narrows a list as it is typed replaces the list's rows
+	// and leaves its own form alone. It is answered with the same part,
+	// of which htmx takes the rows.
+	p := part{asked: true, target: strings.TrimSuffix(r.Header.Get("HX-Target"), rowsSuffix)}
 	if r.Method == http.MethodGet {
 		p.here = r.URL.RequestURI()
 	}
@@ -115,6 +118,11 @@ func partOf(r *http.Request) part {
 // partPrefix starts the name of a template that renders one region of a
 // page alone: "part-tools" renders the element whose id is "tools".
 const partPrefix = "part-"
+
+// rowsSuffix ends the id of the element, inside a part, that holds what a
+// filter narrows: "tools-rows" in the part "tools". The filters component
+// writes the same suffix.
+const rowsSuffix = "-rows"
 
 // pageView is a view with the data of one page. A template reads the view's
 // fields directly and the page's own under .Data.

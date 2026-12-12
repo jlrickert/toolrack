@@ -1399,7 +1399,8 @@ p.planned {
   container-type: inline-size;
 }
 
-.unit-body > * + form {
+.unit-body > * + form,
+.unit-body > [id$="-rows"] > * + form {
   margin-top: var(--s4);
 }
 

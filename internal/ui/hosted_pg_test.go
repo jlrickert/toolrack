@@ -49,7 +49,7 @@ func TestHostedConnectionPages(t *testing.T) {
 	require.Contains(t, body, `<input type="hidden" name="action" value="sign-in">`)
 	require.Contains(t, body, `type="tel" id="setup-phone" name="field-phone"`)
 	require.NotContains(t, body, `id="credential"`, "a hosted connection has no credential of the person's")
-	require.NotContains(t, body, "hx-trigger", "a page with a form to fill does not replace itself")
+	require.NotContains(t, body, `hx-trigger="every`, "a page with a form to fill does not replace itself")
 	requireNothingInline(t, "/@pat/connections/phone", body)
 
 	// A step without the session's token changes nothing.
@@ -93,7 +93,7 @@ func TestHostedConnectionPages(t *testing.T) {
 	require.Equal(t, "true", resp.header.Get("HX-Refresh"))
 	_, body = b.get("/@pat/connections/phone")
 	require.Contains(t, body, `<span class="state ok">ready</span> Signed in as 555 0100.`)
-	require.NotContains(t, body, "hx-trigger")
+	require.NotContains(t, body, `hx-trigger="every`)
 	// An action that asks first is a dialog.
 	require.Contains(t, body, `<dialog class="confirm" id="setup-sign-out"`)
 	require.Contains(t, body, "The test account is signed out.")

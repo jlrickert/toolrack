@@ -28,9 +28,10 @@
      nothing else on the page. */}}
 {{define "part-accounts"}}
 <section class="unit" id="accounts">
-  <div class="unit-label"><h2>Accounts</h2><span class="count">{{.Data.Pager.Total}}</span></div>
+  <div class="unit-label"><h2>Accounts</h2><span class="count" id="accounts-count">{{.Data.Pager.Total}}</span></div>
   <div class="unit-body">
     {{- template "filters" .Data.Filter}}
+    <div id="accounts-rows">
     {{- if .Data.Users}}
     <div class="scroll" role="region" aria-label="Accounts" tabindex="0">
       <table class="data collapse">
@@ -56,6 +57,7 @@
     {{- else}}
     <p class="empty">No accounts yet. Create one below.</p>
     {{- end}}
+    </div>
   </div>
 </section>
 {{end}}
