@@ -1,10 +1,24 @@
-# The relay
+# Relays
 
 A toolrack server reaches an MCP server by its address. A server that exists only on your machine has none the toolrack server can use: a program an agent would start, or something listening on `127.0.0.1`.
 
-`toolrack relay` is the way around that. You run it on your machine. It starts the servers you list, connects out to the toolrack server, and offers them there. You add the ones you want on the **Connections** page, and from then on they are [connections](connections.md) like any other: you include one in a rack, choose which of its tools are direct, and a tool that changes is held until you accept it.
+`toolrack relay` is the way around that. You run it on your machine. It starts the servers you list, connects out to the toolrack server, and offers them there. You add the ones you want on the relay's page, and from then on they are [connections](connections.md) like any other: you include one in a rack, choose which of its tools are direct, and a tool that changes is held until you accept it.
 
 Nothing connects in to your machine. The relay makes one outgoing connection and keeps it.
+
+## The two kinds
+
+A relay is a program on your machine that runs MCP servers and offers them to the toolrack server. There are two, and **Relays** in the web interface lists both.
+
+| | A machine's relay | A project's relay |
+| --- | --- | --- |
+| Started by | you, with `toolrack relay` | `toolrack mcp`, when an agent starts in a project |
+| Its servers | the ones in the relay's file | the ones in the project's `.toolrack.yaml` |
+| How a server becomes tools | you add it on the relay's page and name the connection | by itself: the file declares it |
+| Who sets a tool's mode | you, in each rack | the project's file |
+| Which agents are offered them | those of the racks you include the connection in | those working in that directory |
+
+This page is about the first. [A project's own servers](projects.md) describes the second. Both are remembered after they disconnect, so the list shows a relay that is off with when it was last connected.
 
 ## Setting one up
 
@@ -12,8 +26,8 @@ Nothing connects in to your machine. The relay makes one outgoing connection and
 2. Write the relay's file (below).
 3. Try it: `toolrack relay check` starts each server, prints the tools it would offer, and stops. Nothing is sent anywhere.
 4. Run it: `toolrack relay`. It runs until you stop it with Ctrl-C.
-5. Open **Connections** in the web interface. Under **Relays** you see the relay and each server it offers. Give one a name and press **Add**.
-6. Open the new connection and set the tools you want to **direct**.
+5. Open **Relays** in the web interface, and then the relay. You see each server it offers. Give one a name and press **Add**.
+6. Include the new connection in a [rack](connections.md#racks) and set the tools you want to **direct**.
 
 ## The file
 
@@ -34,7 +48,7 @@ servers:
     tools: {allow: ["read_*"], deny: ["delete_*"]}
 ```
 
-`name` tells your relays apart when you run more than one. It is lower-case letters, digits, and hyphens, at most 32 characters. Leave it out and the relay uses the machine's name. `--name` overrides the file.
+`name` tells your relays apart when you run more than one, and is the relay's address on the Relays page. It is lower-case letters, digits, and hyphens, at most 32 characters. Leave it out and the relay uses the machine's name. `--name` overrides the file.
 
 Each entry under `servers` is one MCP server, under the name the toolrack server will know it by. The name follows the same rule as the relay's. A server is either a program to start or an address, never both.
 
@@ -73,17 +87,19 @@ A tool's result does pass through the toolrack server on its way to your agent, 
 - When a server announces that its tools changed, the toolrack server lists them again. A changed tool you had set to direct is held until you accept it.
 - Stopping the relay stops the programs it started.
 
-While a relay is not running, its connections stay where they are, with their tools and modes. Their page says **relay offline**. An agent that calls one of their tools is told at once that the relay is not connected; nothing is queued for later. Start the relay again and they work, with nothing to add again.
+While a relay is not running, it stays on the Relays page, and its connections stay where they are, with their tools and modes. Their page says **relay offline**. An agent that calls one of their tools is told at once that the relay is not connected; nothing is queued for later. Start the relay again and they work, with nothing to add again.
 
 ## Several machines
 
-Run a relay on each, with a different `name`. Each shows up by its name under **Relays**. The same server name on two machines is two offers, and you can add both under different connection names. You can have four relays connected at a time.
+Run a relay on each, with a different `name`. Each shows up by its name under **Relays**. The same server name on two machines is two offers, and you can add both under different connection names. You can have four of your machines' relays connected at a time, and 16 remembered: forget one you no longer use to make room.
 
 A name that is already connected is not taken over: a second relay with the same name is refused, says so, and tries again until the first one stops. Stop the first, or give the second another name.
 
 ## Stopping one from the web interface
 
-**Disconnect** beside a relay under **Relays** ends its connection. The relay on your machine stops and says why; it does not connect again by itself.
+**Disconnect** on a relay's page ends its connection. The relay on your machine stops and says why; it does not connect again by itself. It stays on the list, and its connections and their settings are kept.
+
+**Forget** removes the relay from the list, and with it every connection you added from it: they leave every rack, and the modes you set for their tools are gone. The page says how many connections that is before you confirm. Nothing on your machine is changed, and a relay of that name that connects later is a new one.
 
 To keep a machine from running a relay at all, sign it out under **Command line** on your **Account** page, or revoke the access token it runs on. The relay is dropped within half a minute.
 
@@ -118,7 +134,8 @@ The relay holds one WebSocket connection open to `/api/v1/relay`. A reverse prox
 | `not signed in`                                        | Run `toolrack login`.                                                      |
 | `does not offer "relay"`                               | The server is older than this feature. Upgrade `toolrackd`.                |
 | `this credential is neither`                           | `TOOLRACK_TOKEN` holds an access token that may not manage. Unset it and run `toolrack login`, or use a token made to manage. |
-| `a relay named "laptop" is already connected for you`  | Another relay of yours uses that name. Stop it, or pass `--name`. Right after a lost connection this is the relay's own last one, and it passes within about a minute. |
+| `a relay named "laptop" is already connected for you`  | Another relay of yours uses that name, or a project's relay does. Stop it, or pass `--name`. Right after a lost connection this is the relay's own last one, and it passes within about a minute. |
 | `could not be started` from `relay check`              | The program is not on `PATH`, or it stopped at once. Run it by hand, or pass `--verbose` to see what it wrote. |
-| A server is missing under **Relays**                   | It is not running. The relay's log says why it stopped.                    |
+| A server is missing on the relay's page                | It is not running. The relay's log says why it stopped.                    |
+| `as many relays connected, or remembered`              | Four of your machines' relays are connected, or 16 are remembered. Stop one, or forget one on the Relays page. |
 | A connection says **relay offline** while the relay runs | That server is down on your machine, or the relay runs under another name than the one the connection was added from. |

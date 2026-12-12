@@ -61,7 +61,7 @@ Each step is checked again just before it runs, against what is true at that mom
 - its tool or connection was removed, or the server no longer offers the tool;
 - the tool's definition changed since the step was written, or waits for you to [accept a change](connections.md#when-a-tool-changes);
 - the tool is off in the draft's rack;
-- the tool belongs to a [hosted connection](connectors.md) that is no longer turned on for you.
+- the tool belongs to a [hosted connection](hosted.md) that is no longer turned on for you.
 
 Such a step is marked on the draft's page before you apply, and has no tick.
 

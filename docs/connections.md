@@ -2,9 +2,9 @@
 
 A **connection** is an MCP server that toolrack reaches for you. You add it once, in the web interface, and then choose which of its tools your agents may call. Your agents connect to toolrack, not to the server: see [Connecting an agent](agents.md).
 
-A server that exists only on your own machine, such as a program an agent would start, is reached through [the relay](relay.md). Once added it is a connection like the ones described here, without an address or a credential of its own.
+A server that exists only on your own machine, such as a program an agent would start, is reached through [a relay](relay.md). You add it from the relay's page, under **Relays**, and it is then a connection like the ones described here, without an address or a credential of its own.
 
-A server's operator can also offer [hosted connections](connectors.md): you sign in to an account of yours on the connection's page, and its tools are then chosen like any others.
+A server's operator can also offer [hosted connections](hosted.md): you sign in to an account of yours on the connection's page, and its tools are then chosen like any others.
 
 A connection belongs to the person who added it. Nobody else sees it, uses its tools, or reads its credential, and that includes administrators. The administrator's status page shows only how many connections, tools, and calls there are in all.
 
@@ -41,7 +41,7 @@ toolrack refuses to connect to private, loopback, and link-local addresses, what
 
 An administrator can allow specific private addresses with `TOOLRACK_UPSTREAM_ALLOW`. See [Configuration](configuration.md#private-addresses).
 
-For a server on your own machine, use [the relay](relay.md) instead. It needs nothing allowed.
+For a server on your own machine, use [a relay](relay.md) instead. It needs nothing allowed.
 
 ## Modes
 

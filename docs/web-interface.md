@@ -7,8 +7,10 @@
 | `/` | Anyone | Not signed in: what toolrack is, and the way to sign in. Signed in: it takes you to your namespace, `/@you`. |
 | `/login` | Anyone | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured. |
 | `/@NAME` | Its owner | The namespace's overview: what needs your attention, its connections, and how to connect an agent. |
-| `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, your [relays](relay.md) with the servers they offer, and the [hosted connections](connectors.md) this server offers. |
+| `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, and the [hosted services](hosted.md) this server offers. |
 | `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools, the racks that include it, tools that changed, and its credential, the relay it is served through, or, for a hosted connection, its account. |
+| `/@NAME/relays` | Its owner | Its [relays](relay.md): those of your machines and those of your [projects](projects.md), connected or not. |
+| `/@NAME/relays/RELAY` | Its owner | One relay. A machine's: the servers it offers, each with the connection that uses it or the form that adds one. A project's: its servers, their tools, and the mode the project's file gives each. Both: disconnecting it and forgetting it. |
 | `/@NAME/calls` | Its owner | The calls agents made through the namespace, newest first. |
 | `/@NAME/racks` | Its owner | Its [racks](connections.md#racks): each one's address, how many tools it offers, how many access tokens are for it, and the form that makes one. |
 | `/@NAME/racks/RACK` | Its owner | One rack: the connections it includes, with their tools counted by mode, the form that includes one, how to give the rack to an agent, and its removal. |

@@ -176,4 +176,4 @@ Changes take effect on the agent's next request. A tool you turn off is gone fro
 | `toolrack could not reach this tool's server`         | The connection's server is down or its credential stopped working. Press **List tools again** to see which. |
 | `This tool's server refused the call`                 | The server answered, and would not run the call. Most often the arguments are not what the tool expects. |
 | `This tool's server did not answer in time`           | The call took longer than 50 seconds. It may still have run.                |
-| `the relay there is not connected`                    | The tool is on your own machine, and `toolrack relay` is not running there, or its server is down. See [The relay](relay.md). |
+| `the relay there is not connected`                    | The tool is on your own machine, and `toolrack relay` is not running there, or its server is down. See [Relays](relay.md). |

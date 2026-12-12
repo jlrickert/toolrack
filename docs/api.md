@@ -34,12 +34,12 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 
 | Request | What it does |
 | --- | --- |
-| `GET /api/v1/namespaces/~` | The namespace at a glance: its connections, each with its state and tool counts, your connected relays, and the connectors you may add a hosted connection to. |
+| `GET /api/v1/namespaces/~` | The namespace at a glance: its connections, each with its state and tool counts, and the hosted services you may add a hosted connection to, listed as `connectors`. |
 | `POST /api/v1/namespaces/~/connections` | Adds a connection and lists its tools at once. The answer is the connection with its tools counted. |
 | `GET /api/v1/namespaces/~/connections/NAME` | One connection with its tools, and the tools whose definition changed. `q`, `state`, `limit` and `offset` choose which tools; `rack` names the rack the modes are read for, `default` without it. `racks` says which racks include it. |
 | `PUT /api/v1/namespaces/~/connections/NAME/credential` | Replaces how the connection signs in to its server. |
 | `POST /api/v1/namespaces/~/connections/NAME/refresh` | Lists the connection's tools again and says what changed. |
-| `GET /api/v1/namespaces/~/connections/NAME/setup` | Where a [hosted connection](connectors.md)'s account stands, and what you can do next. 404 for any other connection. |
+| `GET /api/v1/namespaces/~/connections/NAME/setup` | Where a [hosted connection](hosted.md)'s account stands, and what you can do next. 404 for any other connection. |
 | `POST /api/v1/namespaces/~/connections/NAME/setup` | Takes one step of that setup: `{"action": "sign-in", "fields": {"phone": "..."}}`. The answer is where the account then stands. |
 | `POST /api/v1/namespaces/~/connections/NAME/tools` | Decides about several tools in one request: modes to set, and changed definitions to accept. |
 | `DELETE /api/v1/namespaces/~/connections/NAME` | Removes the connection, its tools and its credential. |
@@ -49,9 +49,10 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | `POST /api/v1/namespaces/~/drafts/ID/apply` | Starts the steps you name, of the version you read. Answers 202: the steps run afterwards. |
 | `POST /api/v1/namespaces/~/drafts/ID/note` | Sends the draft back to its agent: `{"note": "..."}`. |
 | `DELETE /api/v1/namespaces/~/drafts/ID` | Discards an open draft. Nothing in it runs. |
-| `GET /api/v1/namespaces/~/projects` | Your [projects](projects.md), the one forwarded last first: each with its `key`, its `label`, whether it is `connected`, and how many servers and tools it has. |
-| `GET /api/v1/namespaces/~/projects/KEY` | One project with its servers and each server's tools, with the mode the project's file gives each. |
-| `DELETE /api/v1/namespaces/~/projects/KEY` | Forgets the project: its servers and their tools are removed, and its forwarding stops. Needs a credential that manages. |
+| `GET /api/v1/namespaces/~/relays` | Your [relays](relay.md), the one that connected last first: those of your machines, and those of your [projects](projects.md), which have `"directory": true`. Each has its `name`, a project's `label`, whether it is `connected` and `since` when, when it was last seen, and how many servers and tools it has. |
+| `GET /api/v1/namespaces/~/relays/NAME` | One relay. A machine's has `offers`: each server with whether it is `offered` now and the `connection` that uses it. A project's has `servers`: each with its tools and the mode the project's file gives each. |
+| `POST /api/v1/namespaces/~/relays/NAME/disconnect` | Disconnects the relay. It stays in the list, with the connections that use it. Needs a credential that manages. |
+| `DELETE /api/v1/namespaces/~/relays/NAME` | Forgets the relay: it is disconnected, and the connections that use it are removed with their tools. Needs a credential that manages. |
 | `GET /api/v1/namespaces/~/racks` | The namespace's racks, each with its address, the tools it offers, and the tokens made for it. |
 | `POST /api/v1/namespaces/~/racks` | Makes a rack: `{"name": "review"}`. It offers nothing until it includes a connection. |
 | `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections and its live `raises`. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are `direct`, `draft` and `custom` in the rack. |
@@ -76,9 +77,9 @@ curl -sS https://mcp.example.com/api/v1/namespaces/~/connections \
        "credential": {"kind": "bearer", "value": "..."}}'
 ```
 
-To add a server one of your relays offers, send `{"name": ..., "relay": ..., "server": ...}` instead.
+To add a server the relay of one of your machines offers, send `{"name": ..., "relay": ..., "server": ...}` instead. A project's servers are not added: its file declares them.
 
-To add a hosted connection, send `{"name": ..., "connector": ...}` with the name of a connector the namespace lists. Its account is then set up a step at a time. Each answer is a setup document: a `state` (`needed`, `waiting`, `ready`, `failed`, `off` when the connector is not turned on for you, `unreachable` when its service did not answer), a `message`, things to `show`, a `form` to fill, and `actions` to choose from. All of its text is the connector service's own. A picture arrives as a PNG in base64. Reading where a setup stands needs only a credential that reads; taking a step manages.
+To add a hosted connection, send `{"name": ..., "connector": ...}` with the name of a hosted service the namespace lists. Its account is then set up a step at a time. Each answer is a setup document: a `state` (`needed`, `waiting`, `ready`, `failed`, `off` when the hosted service is not turned on for you, `unreachable` when its service did not answer), a `message`, things to `show`, a `form` to fill, and `actions` to choose from. All of its text is the hosted service's own. A picture arrives as a PNG in base64. Reading where a setup stands needs only a credential that reads; taking a step manages.
 
 A tool of a hosted connection carries `allowed`, which is false for a tool that belongs to a `feature` not turned on for you. Such a tool is never `offered`, whatever its mode.
 
@@ -143,7 +144,6 @@ Reading drafts needs a credential that reads. Applying, sending back and discard
 | `DELETE /api/v1/account/sign-ins/ID` | Signs a machine out. |
 | `DELETE /api/v1/account/sessions` | Signs your other browsers out. |
 | `PUT /api/v1/account/password` | Changes your password: `{"current": "...", "new": "..."}`. |
-| `DELETE /api/v1/account/relays/NAME` | Disconnects one of your relays. |
 
 The answer to making a token is the only one that ever holds the token itself, as `secret`. Keep it then.
 

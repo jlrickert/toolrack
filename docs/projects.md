@@ -2,7 +2,7 @@
 
 Some MCP servers make sense only inside one project: a server that reads the project's database, runs its tests, or knows its files. A project lists those in its `.toolrack.yaml`, and `toolrack mcp` forwards them while it serves an agent there. The agent is offered their tools beside its rack's. An agent working anywhere else is not.
 
-This is [the relay](relay.md) for one directory. The servers run on your machine, in the project, as you. toolrack sends each call to them and decides, by the mode the file gives, whether the call runs at once or goes into a [draft](drafts.md).
+This is [a relay](relay.md#the-two-kinds) for one directory: `toolrack mcp` runs it, and the project's file says what it offers. The servers run on your machine, in the project, as you. toolrack sends each call to them and decides, by the mode the file gives, whether the call runs at once or goes into a [draft](drafts.md).
 
 ## The file
 
@@ -50,7 +50,7 @@ When nothing forwards a project, an agent there is still shown its tools, and a 
 
 ## Seeing a project
 
-**Projects** in the web interface lists the projects you have forwarded, and each one's page shows its servers, their tools and the mode of each. Nothing is set there: the file is where a project's modes are written. **Forget** removes a project with its tools and stops its forwarding. A project that is forwarded again later is a new one.
+**Relays** in the web interface lists the projects you have forwarded, beside the relays of your machines, with **Project** as their kind. A project's page shows its servers, their tools and the mode of each. Nothing is set there: the file is where a project's modes are written. **Disconnect** stops its forwarding until an agent starts there again. **Forget** removes a project with its tools and stops its forwarding. A project that is forwarded again later is a new one.
 
 A project's servers are not among your connections and are in no rack. If you have a connection of your own with the same name as a project's server, yours is the one an agent is offered.
 
