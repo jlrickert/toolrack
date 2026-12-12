@@ -65,6 +65,8 @@
   --form: 24rem;
   --form-wide: 44rem;
   --dialog: 28rem;
+  --editor: 72rem;
+  --schema: 22rem;
   --label: 7rem;
   --column: 16rem;
   --number: 2rem;
@@ -565,6 +567,107 @@ p.planned {
   cursor: not-allowed;
 }
 
+.choice {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.choice button {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 2.25rem;
+  min-block-size: 2.25rem;
+  padding: var(--s1) var(--s3);
+  background: transparent;
+  color: var(--ink-dim);
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  font-size: var(--t-small);
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.choice button:has(> .icon) {
+  padding: var(--s1);
+}
+
+.choice button:first-of-type {
+  border-inline-start: 0;
+}
+
+.choice button:hover {
+  background: var(--surface-high);
+  color: var(--ink);
+}
+
+.choice button:focus-visible {
+  outline-offset: -2px;
+}
+
+.choice button[aria-pressed="true"] {
+  background: var(--surface-high);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+
+.choice button.direct[aria-pressed="true"] {
+  color: var(--direct);
+}
+
+.choice button.draft[aria-pressed="true"] {
+  color: var(--draft);
+}
+
+.choice button[aria-disabled="true"],
+.choice button[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--ink-dim);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse) {
+  .choice button {
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+}
+
+.icon {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  vertical-align: -0.2em;
+}
+
+.mode-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.legend {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s1) var(--s3);
+  margin-block: var(--s2);
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+.legend dt {
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.legend dd {
+  margin: 0;
+}
+
 .code {
   margin: 0;
   padding: var(--s2) var(--s3);
@@ -714,6 +817,88 @@ p.planned {
 
 .diff .del {
   background: color-mix(in srgb, var(--err) 14%, var(--surface-raised));
+}
+
+.editor {
+  width: min(var(--editor), calc(100vw - var(--s6)));
+  max-height: calc(100dvh - var(--s6));
+  padding: var(--s4);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--lift) var(--shadow);
+}
+
+.editor:modal {
+  overscroll-behavior: contain;
+}
+
+.editor::backdrop {
+  background: var(--scrim);
+}
+
+.editor > div {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--s5);
+  align-items: start;
+}
+
+.editor h2 {
+  margin-block-end: var(--s2);
+}
+
+.editor h3 {
+  margin-block: var(--s4) var(--s2);
+  font-size: inherit;
+}
+
+.editor-help {
+  padding-inline-start: var(--s5);
+  border-inline-start: 1px solid var(--line);
+  font-size: var(--t-small);
+}
+
+.editor-help h3:first-child {
+  margin-block-start: 0;
+}
+
+.editor-main textarea {
+  font-family: var(--mono);
+}
+
+/* The form in the editor takes its column: the rule is the page's work. */
+.editor-main .stack {
+  align-items: stretch;
+  max-width: none;
+}
+
+.editor-main .hint {
+  max-width: none;
+}
+
+.schema {
+  margin-block-start: var(--s3);
+}
+
+.schema + .hint {
+  margin-block-start: var(--s2);
+}
+
+.schema summary {
+  width: fit-content;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.schema .code {
+  max-height: var(--schema);
+  margin-block-start: var(--s2);
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-size: var(--t-small);
 }
 
 .empty {
@@ -923,6 +1108,11 @@ p.planned {
   padding: var(--s1);
   font-size: var(--t-small);
   color: var(--ink);
+}
+
+.rule {
+  margin-block: var(--s2) 0;
+  font-size: var(--t-small);
 }
 
 .scroll {
@@ -1296,6 +1486,17 @@ p.planned {
  * across the page under it. */
 
 @media (max-width: 45rem) {
+  .editor > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .editor-help {
+    padding-inline-start: 0;
+    padding-block-start: var(--s4);
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+  }
+
   .shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;

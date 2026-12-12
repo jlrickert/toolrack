@@ -90,7 +90,7 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 	ctx := t.Context()
 	browser := b.browser(t, "a person's browser", "pat")
 	echo := gatewaytest.Tool(t, b.gw, b.connection, "echo")
-	mode := core.ModeDirect
+	mode, submitted := core.ModeDirect, 0
 	token := b.program(t, "an agent's token", b.token)
 	fail := gatewaytest.Tool(t, b.gw, b.connection, "fail")
 	_, err := b.core.ChangeTools(ctx, b.person.actor, core.Own, core.ByName("test"), core.ToolChanges{
@@ -213,6 +213,25 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 			if err == nil && did.Changed != 1 {
 				err = fmt.Errorf("changed %d tools", did.Changed)
 			}
+			return err
+		}},
+		// A rule is written apart from the tool's mode. Reading it finds the
+		// connection, the tool, and its versions with the working copy.
+		// Keeping what is typed finds the connection and writes one row.
+		// Submitting finds the connection, locks the tool, reads the newest
+		// version, makes the next, and takes the working copy away; each
+		// time it is asked the rule differs, so there is one to make.
+		{"read the rule of a tool", 3, func() error {
+			_, err := b.core.Rule(ctx, b.person.actor, core.Own, core.RuleRef{Connection: core.ByName("test"), Tool: echo.ID})
+			return err
+		}},
+		{"keep a rule being written", 2, func() error {
+			_, err := b.core.EditRule(ctx, b.person.actor, core.Own, core.RuleRef{Connection: core.ByName("test"), Tool: echo.ID}, "true")
+			return err
+		}},
+		{"submit a version of a rule", 5, func() error {
+			submitted++
+			_, err := b.core.SubmitRule(ctx, b.person.actor, core.Own, core.RuleRef{Connection: core.ByName("test"), Tool: echo.ID}, fmt.Sprintf("args.n == %d", submitted))
 			return err
 		}},
 	}

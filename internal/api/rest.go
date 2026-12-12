@@ -98,6 +98,9 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Get("/racks/{rack}/connections/{connection}", h.rackConnection)
 			r.Put("/racks/{rack}/connections/{connection}", h.includeConnection)
 			r.Delete("/racks/{rack}/connections/{connection}", h.excludeConnection)
+			r.Get("/racks/{rack}/connections/{connection}/tools/{tool}/rule", h.rule)
+			r.Put("/racks/{rack}/connections/{connection}/tools/{tool}/rule/edit", h.editRule)
+			r.Post("/racks/{rack}/connections/{connection}/tools/{tool}/rule/versions", h.submitRule)
 			r.Get("/racks/{rack}/raises", h.raises)
 			r.Post("/racks/{rack}/raises", h.raise)
 			r.Delete("/racks/{rack}/raises", h.endRaises)
@@ -678,7 +681,7 @@ func (h *rest) changeTools(w http.ResponseWriter, r *http.Request) {
 	}
 	ch := core.ToolChanges{Rack: in.Rack}
 	for _, d := range in.Modes {
-		ch.Modes = append(ch.Modes, core.ModeChange{Seen: core.Seen{ToolID: d.Tool, Hash: d.Hash}, Mode: d.Mode, Rule: d.Rule})
+		ch.Modes = append(ch.Modes, core.ModeChange{Seen: core.Seen{ToolID: d.Tool, Hash: d.Hash}, Mode: d.Mode, Rule: d.Rule, Version: d.Version})
 	}
 	for _, d := range in.Accept {
 		ch.Accept = append(ch.Accept, core.Seen{ToolID: d.Tool, Hash: d.Hash})
@@ -688,6 +691,59 @@ func (h *rest) changeTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.write(w, http.StatusOK, ToolsChanged{Changed: did.Changed, Stale: did.Stale})
+}
+
+// ruleIn is the tool in a rack a request's address names. A tool that is
+// not a number names none.
+func ruleIn(r *http.Request) core.RuleRef {
+	tool, err := strconv.ParseInt(chi.URLParam(r, "tool"), 10, 64)
+	if err != nil {
+		tool = 0
+	}
+	return core.RuleRef{Rack: chi.URLParam(r, "rack"), Connection: connectionIn(r), Tool: tool}
+}
+
+func ruleVersionOf(v core.RuleVersion) RuleVersion {
+	return RuleVersion{Version: v.N, Rule: v.Rule, MadeBy: v.MadeBy, MadeAt: v.MadeAt, Live: v.Live}
+}
+
+func (h *rest) rule(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Rule(r.Context(), actor(r), namespaceIn(r), ruleIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := Rule{Tool: v.Tool.ID, Hash: v.Tool.Hash, Mode: v.Tool.Own, Versions: []RuleVersion{}, Edit: v.Edit, Problem: v.Problem}
+	for _, version := range v.Versions {
+		out.Versions = append(out.Versions, ruleVersionOf(version))
+	}
+	if v.Edit != "" {
+		out.EditedAt = &v.Edited
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) editRule(w http.ResponseWriter, r *http.Request) {
+	var in RuleText
+	if !h.read(w, r, &in) {
+		return
+	}
+	c, err := h.core.EditRule(r.Context(), actor(r), namespaceIn(r), ruleIn(r), in.Rule)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, RuleChecked{Problem: c.Problem, Unlisted: c.Unlisted, Tidy: c.Tidy})
+}
+
+func (h *rest) submitRule(w http.ResponseWriter, r *http.Request) {
+	var in RuleText
+	if !h.read(w, r, &in) {
+		return
+	}
+	v, err := h.core.SubmitRule(r.Context(), actor(r), namespaceIn(r), ruleIn(r), in.Rule)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusCreated, ruleVersionOf(v))
 }
 
 // Every account, for administrators.

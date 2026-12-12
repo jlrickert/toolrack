@@ -378,7 +378,7 @@ func (s *Service) ChangeTools(ctx context.Context, a Actor, namespace string, re
 		}
 	}
 	if len(ch.Modes) > 0 || len(ch.Accept) == 0 {
-		if out.Changed, out.Stale, err = s.gateway.SetModes(ctx, ns.ID, id, rack, ch.Modes); err != nil {
+		if out.Changed, out.Stale, err = s.gateway.SetModes(ctx, ns.ID, id, rack, a.Person.ID, ch.Modes); err != nil {
 			return out, found(err)
 		}
 	}

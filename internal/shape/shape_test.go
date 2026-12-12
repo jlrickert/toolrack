@@ -125,3 +125,63 @@ func TestARuleAnswersTheSameFromManyCallers(t *testing.T) {
 		require.True(t, <-done)
 	}
 }
+
+// Rule: tidying a rule changes how it is written and never what it means.
+// A rule that cannot be used, and one with a comment, come back as a
+// problem and are not rewritten.
+func TestTidyRewritesARuleInOneLayout(t *testing.T) {
+	r := shape.New()
+	for in, want := range map[string]string{
+		`args.text=="a"&&true`:                `args.text == "a" && true`,
+		`  ( args.count<=10 )&&!args.force `:  `args.count <= 10 && !args.force`,
+		`args.environment in['devel','test']`: `args.environment in ["devel", "test"]`,
+		`has( args.dry_run )&&args.dry_run`:   `has(args.dry_run) && args.dry_run`,
+		`args.path.startsWith( "/tmp/" )`:     `args.path.startsWith("/tmp/")`,
+		`args.url == "http://example.com//a"`: `args.url == "http://example.com//a"`,
+		// What reads every item of a list is written as it was.
+		`args.to.all(r,r.endsWith('@example.com'))`:  `args.to.all(r, r.endsWith("@example.com"))`,
+		`args.tags.exists( t, t=="urgent" )`:         `args.tags.exists(t, t == "urgent")`,
+		`args.n.filter(x,x>1).map(x,x*2).size()==1`:  `args.n.filter(x, x > 1).map(x, x * 2).size() == 1`,
+		`args["a b"] == 'it''s'.size() > 0 || false`: ``,
+	} {
+		got, err := r.Tidy(in)
+		if want == "" {
+			require.Error(t, err, in)
+			continue
+		}
+		require.NoError(t, err, in)
+		require.Equal(t, want, got, in)
+		// Tidying what is tidy changes nothing.
+		again, err := r.Tidy(got)
+		require.NoError(t, err)
+		require.Equal(t, got, again)
+	}
+
+	long := `args.environment == "devel" && args.region == "eu-west-1" && args.count <= 10 && !args.force`
+	got, err := r.Tidy(long)
+	require.NoError(t, err)
+	require.Contains(t, got, "\n", "a long rule is broken at its operators")
+	require.NoError(t, r.Check(got))
+	for _, args := range []string{`{"environment":"devel","region":"eu-west-1","count":3,"force":false}`, `{"environment":"devel","region":"eu-west-1","count":30,"force":false}`} {
+		before, _ := r.Direct(t.Context(), long, json.RawMessage(args))
+		after, _ := r.Direct(t.Context(), got, json.RawMessage(args))
+		require.Equal(t, before, after, args)
+	}
+
+	var problem shape.Problem
+	for _, bad := range []string{``, `args.text ==`, `args.count + 1`, "args.a == 1 // only one\n&& true", `true // done`} {
+		_, err := r.Tidy(bad)
+		require.ErrorAs(t, err, &problem, bad)
+	}
+	_, err = r.Tidy("args.a == 1 // only one")
+	require.ErrorContains(t, err, "comment")
+}
+
+func TestReadsNamesTheArgumentsARuleReads(t *testing.T) {
+	r := shape.New()
+	require.Equal(t, []string{"environment", "dry_run", "a b"},
+		r.Reads(`args.environment == "devel" && has(args.dry_run) && args["a b"] == 1 && args.environment != "x"`))
+	require.Equal(t, []string{"path"}, r.Reads(`args.path.startsWith("/tmp/") && other.name == "args.no"`))
+	require.Empty(t, r.Reads(`true`))
+	require.Empty(t, r.Reads(`args.text ==`))
+}

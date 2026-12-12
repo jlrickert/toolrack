@@ -373,6 +373,47 @@ func showCode[T any](h *handler, w http.ResponseWriter, t *template.Template, v 
 	h.render(w, t, name, pageView[T]{view: v, Data: data}, code)
 }
 
+// choice is a row of buttons of which one is pressed, each of which makes
+// its change at once: the arguments of the choice component.
+type choice struct {
+	// Action is where a press is posted, Label what is chosen, for a screen
+	// reader, and Name the name the pressed value is posted under.
+	Action, Label, Name string
+	// Keep are values posted with it as they are.
+	Keep    []kept
+	Options []chosen
+	// Target is the id of the region htmx replaces alone, or empty.
+	Target string
+}
+
+// chosen is one button of a choice.
+type chosen struct {
+	// ID is the button's id, which keeps the keyboard's focus on it when
+	// the region it is in is replaced.
+	ID, Value, Label string
+	// Pressed is "true" or "false", as aria-pressed takes it.
+	Pressed string
+	// Title is shown when the pointer rests on the button.
+	Title string
+	// Class is "direct" or "draft" for the two modes that have a color.
+	Class string
+	// Icon names the picture the button shows in place of its label, which
+	// is then read out and not seen: one the icon component draws.
+	Icon string
+	// Disabled says the button cannot be pressed now. Title says why.
+	Disabled bool
+}
+
+// press builds the buttons of a choice from value and label pairs, with the
+// one whose value is pressed marked. id starts each button's id.
+func press(id, pressed string, pairs ...string) []chosen {
+	out := make([]chosen, 0, len(pairs)/2)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out = append(out, chosen{ID: id + "-" + pairs[i], Value: pairs[i], Label: pairs[i+1], Pressed: strconv.FormatBool(pairs[i] == pressed)})
+	}
+	return out
+}
+
 // noticeParam is the query parameter that names a notice.
 const noticeParam = "notice"
 
@@ -423,7 +464,6 @@ var (
 	noticeRelayDisconnected = newNotice("relay-disconnected", "The relay was disconnected. It stays away until it is started again on its machine.")
 	noticeRefreshed         = newNotice("refreshed", "The tools were listed again.")
 	noticeCredentialSaved   = newNotice("credential-saved", "The credential was replaced.")
-	noticeModesSaved        = newNotice("modes-saved", "The modes were saved.")
 	noticeRackAdded         = newNotice("rack-added", "The rack was made. It offers nothing until you include a connection.")
 	noticeRackRemoved       = newNotice("rack-removed", "The rack was removed, and the access tokens made for it were revoked.")
 	noticeIncluded          = newNotice("included", "The connection is in the rack. Set the tools that should differ from its starting mode.")

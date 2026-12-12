@@ -93,7 +93,7 @@ func TestAToolNotInARackDoesNotExistForIt(t *testing.T) {
 	_, err = svc.Call(ctx, pat.NamespaceID, theirs.ID, by, "test__echo", nil)
 	require.ErrorIs(t, err, gateway.ErrNoSuchTool)
 	echo := gatewaytest.Tool(t, svc, c, "echo")
-	_, _, err = svc.SetModes(ctx, pat.NamespaceID, c.ID, theirs.ID, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: echo.ID, Hash: echo.Hash}, Mode: gateway.ModeDirect}})
+	_, _, err = svc.SetModes(ctx, pat.NamespaceID, c.ID, theirs.ID, 0, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: echo.ID, Hash: echo.Hash}, Mode: gateway.ModeDirect}})
 	require.ErrorIs(t, err, gateway.ErrNotFound)
 	_, err = svc.Rack(ctx, sam.NamespaceID, "review")
 	require.ErrorIs(t, err, gateway.ErrNotFound)

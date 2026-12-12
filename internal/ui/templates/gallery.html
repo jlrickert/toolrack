@@ -213,6 +213,57 @@
 </section>
 
 <section class="unit">
+  <div class="unit-label"><h2>Choice</h2><span class="count">choice, mode-set, icon, legend, rule</span></div>
+  <div class="unit-body">
+    <div class="mode-set">
+      {{- template "choice" (dict "CSRF" $.CSRF "C" .Data.Choice)}}
+      <button type="button" class="button quiet">Rule</button>
+    </div>
+    <p class="rule"><code>args.environment == "devel"</code></p>
+    <dl class="legend">
+      <dt>{{template "icon" "auto"}} Auto</dt><dd>icon "auto"</dd>
+      <dt>{{template "icon" "direct"}} Direct</dt><dd>icon "direct"</dd>
+      <dt>{{template "icon" "draft"}} Draft</dt><dd>icon "draft"</dd>
+      <dt>{{template "icon" "custom"}} Custom</dt><dd>icon "custom"</dd>
+      <dt>{{template "icon" "off"}} Off</dt><dd>icon "off"</dd>
+    </dl>
+    <p class="hint">A row of buttons, one pressed, each of which makes its change at once. A button shows a picture or a word; with a picture, its word is the tooltip and what a screen reader says. Only direct and draft have a color, and only when pressed. A button that cannot be pressed now says why in its tooltip. A legend names the pictures where they are used.</p>
+  </div>
+</section>
+
+<section class="unit">
+  <div class="unit-label"><h2>Editor</h2><span class="count">editor, editor-main, editor-help, schema</span></div>
+  <div class="unit-body">
+    <div class="actions">
+      <button type="button" class="button quiet" command="show-modal" commandfor="editor">Open the editor</button>
+    </div>
+    <dialog class="editor" id="editor" aria-label="Editor">
+      <div>
+        <div class="editor-main">
+          <h2>Rule of <code>deploy</code></h2>
+          {{- template "field" (dict "ID" "g-editor" "Name" "rule" "Label" "Rule" "Rows" 5 "Value" "args.environment == \"devel\"")}}
+          <p class="actions"><button type="button" class="button quiet" command="close" commandfor="editor">Close</button></p>
+          <details class="schema">
+            <summary>Full schema</summary>
+            <pre class="code" tabindex="0">{
+  "type": "object",
+  "properties": {
+    "environment": {"type": "string"}
+  }
+}</pre>
+          </details>
+        </div>
+        <aside class="editor-help" aria-label="Help">
+          <h3>How to write a rule</h3>
+          <p>What helps with the writing sits beside it.</p>
+        </aside>
+      </div>
+    </dialog>
+    <p class="hint">The one dialog of a page in which something is written at length, with its help beside it. What is written takes the width of its column. A schema is a long reference that opens under it and scrolls in its own block.</p>
+  </div>
+</section>
+
+<section class="unit">
   <div class="unit-label"><h2>Code</h2><span class="count">code, secret, picture, names</span></div>
   <div class="unit-body">
     <p>Inline: set it as <code>TOOLRACK_TOKEN</code>.</p>

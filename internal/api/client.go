@@ -560,6 +560,32 @@ func (c *Client) Raise(ctx context.Context, namespace, rack string, n NewRaise) 
 	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "racks", rack, "raises"), n, &out)
 }
 
+// Rule returns the rule of a tool of a connection in a rack: its versions
+// and the caller's working copy.
+func (c *Client) Rule(ctx context.Context, namespace, rack, connection string, tool int64) (Rule, error) {
+	var out Rule
+	return out, c.rest(ctx, http.MethodGet, rulePath(namespace, rack, connection, tool), nil, &out)
+}
+
+// EditRule keeps a rule as the caller's working copy for a tool in a rack,
+// or takes the copy away when the rule is empty.
+func (c *Client) EditRule(ctx context.Context, namespace, rack, connection string, tool int64, rule string) (RuleChecked, error) {
+	var out RuleChecked
+	return out, c.rest(ctx, http.MethodPut, rulePath(namespace, rack, connection, tool, "edit"), RuleText{Rule: rule}, &out)
+}
+
+// SubmitRule makes a rule the next version for a tool in a rack. A tool is
+// set to a version with ChangeTools.
+func (c *Client) SubmitRule(ctx context.Context, namespace, rack, connection string, tool int64, rule string) (RuleVersion, error) {
+	var out RuleVersion
+	return out, c.rest(ctx, http.MethodPost, rulePath(namespace, rack, connection, tool, "versions"), RuleText{Rule: rule}, &out)
+}
+
+func rulePath(namespace, rack, connection string, tool int64, more ...string) string {
+	parts := append([]string{"racks", rack, "connections", connection, "tools", strconv.FormatInt(tool, 10), "rule"}, more...)
+	return namespacePath(namespace, parts...)
+}
+
 // EndRaises ends the raises of the named tools in a rack, all or none, or
 // every raise there when tools is empty, and returns how many it ended.
 func (c *Client) EndRaises(ctx context.Context, namespace, rack string, tools []string) (int, error) {

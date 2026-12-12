@@ -49,6 +49,11 @@ type Tool struct {
 	// of a call's arguments the call runs at once. It is the tool's
 	// owner's to read, and never an agent's.
 	Rule string
+	// RuleN is the number of the version Rule is, of those submitted for
+	// the tool in the rack, or zero. Versioned says a rule was submitted
+	// for it there, whatever its mode is now.
+	RuleN     int
+	Versioned bool
 	// RaisedUntil is when the tool's raise in that rack ends, or nil when
 	// it has none. A raise that has ended may still be read; Raised says
 	// whether one counts.
@@ -510,7 +515,8 @@ func selectTools(rack int) string {
 	return `SELECT t.id, t.connection_id, t.name, t.title, t.description, t.input_schema, t.read_only,
 		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
 		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `, COALESCE(rt.rule, ''),
-		t.missing_at, c.name, c.connector, t.feature, ra.until` + fromTools(rack) + raiseIn(rackSQL(rack))
+		t.missing_at, c.name, c.connector, t.feature, ra.until, COALESCE(rt.rule_n, 0),
+		EXISTS (SELECT 1 FROM toolrack.rule_versions rv WHERE rv.tool_id = t.id AND rv.rack_id = ` + rackSQL(rack) + `)` + fromTools(rack) + raiseIn(rackSQL(rack))
 }
 
 // raiseIn joins a tool, aliased t, to its raise in a rack, aliased ra. Only
@@ -541,7 +547,7 @@ func scanTool(row pgx.CollectableRow) (Tool, error) {
 	var schema, accepted []byte
 	err := row.Scan(&t.ID, &t.ConnectionID, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
 		&t.Hash, &t.AcceptedHash, &t.AcceptedTitle, &t.AcceptedDescription, &accepted,
-		&t.Mode, &t.Own, &t.Late, &t.Rule, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature, &t.RaisedUntil)
+		&t.Mode, &t.Own, &t.Late, &t.Rule, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature, &t.RaisedUntil, &t.RuleN, &t.Versioned)
 	t.Schema, t.AcceptedSchema = schema, accepted
 	t.FullName = t.Connection + separator + t.Name
 	return t, err

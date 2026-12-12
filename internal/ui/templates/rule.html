@@ -1,0 +1,145 @@
+{{define "content"}}
+<header class="page-head">
+  <div>
+    {{- template "crumbs" .}}
+    <h1>{{.Title}}</h1>
+  </div>
+</header>
+<section class="unit" id="rule">
+  <div class="unit-label"><h2>Rule</h2></div>
+  <div class="unit-body">
+    {{- template "part-editor-body" .}}
+    <p><a href="{{.Data.BackURL}}">Back to the tools of {{.Data.Connection}}</a></p>
+  </div>
+</section>
+{{end}}
+
+{{/* part-editor-body: the editor's content, for the dialog on the page of a
+     connection in a rack. */}}
+{{define "part-editor-body"}}
+<div class="editor-main">
+  <h2>Rule of <code>{{.Data.Tool}}</code></h2>
+  <p class="hint">In the rack <code>{{.Data.Rack}}</code>. A call to the tool runs at once when its rule is true of the call's arguments, and needs a draft otherwise.</p>
+  {{- if .Error}}
+  <p class="flash err" role="alert">{{.Error}}</p>
+  {{- end}}
+  <form method="post" action="{{.Data.URL}}/submit" class="stack" hx-target="#editor-body" hx-swap="innerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="field">
+      <label for="rule-text">Rule</label>
+      <textarea id="rule-text" name="rule" rows="8" maxlength="{{.Data.Max}}" spellcheck="false" autofocus aria-describedby="rule-check rule-hint"
+        hx-post="{{.Data.URL}}/edit" hx-trigger="input changed delay:600ms" hx-target="#rule-check" hx-swap="innerHTML" hx-sync="this:replace">{{.Data.Text}}</textarea>
+      <p id="rule-check" role="status">{{template "part-rule-check" .}}</p>
+      <p class="hint" id="rule-hint">Your working copy follows you to any browser you are signed in to. No call reads it until you submit it and use the version.</p>
+    </div>
+    <p class="actions">
+      {{- template "part-rule-submit" .}}
+      <button type="submit" class="button quiet" formaction="{{.Data.URL}}/tidy" hx-post="{{.Data.URL}}/tidy" hx-target="#editor-body" hx-swap="innerHTML" title="Write the rule in the standard layout. It means the same.">Tidy</button>
+      {{- if .Data.Copy}}
+      <button type="submit" class="button quiet" form="f-rule-discard">Discard the working copy</button>
+      {{- end}}
+      <button type="button" class="button quiet" command="close" commandfor="editor">Close</button>
+    </p>
+  </form>
+  <form method="post" action="{{.Data.URL}}/discard" id="f-rule-discard" hx-target="#editor-body" hx-swap="innerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+  </form>
+  <h3>What <code>{{.Data.Tool}}</code> takes</h3>
+  {{- if .Data.About}}
+  <p>{{.Data.About}}</p>
+  {{- end}}
+  {{- if .Data.Args}}
+  <div class="scroll" role="region" aria-label="Arguments of the tool" tabindex="0">
+    <table class="data">
+      <thead>
+        <tr><th scope="col">Write</th><th scope="col">Kind</th><th scope="col">The server says</th></tr>
+      </thead>
+      <tbody>
+        {{- range .Data.Args}}
+        <tr><td><code>{{.Write}}</code></td><td>{{.Type}}{{if .Required}}, always sent{{end}}</td><td>{{.About}}</td></tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+  {{- else}}
+  <p class="empty">The tool names no arguments.</p>
+  {{- end}}
+  {{- if .Data.Schema}}
+  <details class="schema">
+    <summary>Full schema</summary>
+    <pre class="code" tabindex="0">{{.Data.Schema}}</pre>
+    {{- if .Data.SchemaCut}}
+    <p class="hint">The schema is longer than is shown here.</p>
+    {{- end}}
+  </details>
+  {{- end}}
+  <p class="hint">The description, the names and the schema are the server's own claim about the tool.</p>
+  <h3>Versions</h3>
+  {{- if .Data.Versions}}
+  <div class="scroll" role="region" aria-label="Versions of the rule" tabindex="0">
+    <table class="data">
+      <thead>
+        <tr><th scope="col">Version</th><th scope="col">Rule</th><th scope="col">Submitted</th><th scope="col">Use</th></tr>
+      </thead>
+      <tbody>
+        {{- range .Data.Versions}}
+        <tr>
+          <th scope="row">{{.N}}</th>
+          <td><code>{{.Rule}}</code></td>
+          <td>{{.At}}{{if .By}} by {{.By}}{{end}}</td>
+          <td>
+            {{- if .Live}}<span class="state ok">in use</span>
+            {{- else}}
+            <form method="post" action="{{$.Data.ModeURL}}" hx-target="#editor-body" hx-swap="innerHTML">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input type="hidden" name="hash" value="{{.Hash}}">
+              <input type="hidden" name="mode" value="custom">
+              <input type="hidden" name="after" value="rule">
+              <button type="submit" class="button quiet" id="{{.UseID}}" name="version" value="{{.N}}">Use<span class="visually-hidden"> version {{.N}}</span></button>
+            </form>
+            {{- end -}}
+          </td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">Using a version sets the tool to custom with that rule, at once.{{if not .Data.Custom}} The tool is not custom now, so no call reads any of these.{{end}}</p>
+  {{- else}}
+  <p class="empty">No rule was submitted for this tool yet. Write one above and submit it.</p>
+  {{- end}}
+</div>
+<aside class="editor-help" aria-label="How to write a rule">
+  <h3>How to write a rule</h3>
+  <p>A rule is one expression that is true or false. It sees one thing: <code>args</code>, the arguments of the call as the agent sent them.</p>
+  <table class="data">
+    <thead>
+      <tr><th scope="col">Rule</th><th scope="col">A call runs at once when</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>args.environment == "devel"</code></td><td>its <code>environment</code> is <code>devel</code></td></tr>
+      <tr><td><code>args.environment in ["devel", "test"]</code></td><td>it is one of the two</td></tr>
+      <tr><td><code>args.path.startsWith("/tmp/")</code></td><td>its <code>path</code> starts with <code>/tmp/</code></td></tr>
+      <tr><td><code>args.count &lt;= 10 &amp;&amp; !args.force</code></td><td>both hold</td></tr>
+      <tr><td><code>has(args.dry_run) &amp;&amp; args.dry_run</code></td><td><code>dry_run</code> was sent and is true</td></tr>
+      <tr><td><code>args.name.matches("^tmp-[a-z0-9]+$")</code></td><td>its <code>name</code> matches the pattern</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>A rule can only let a call through. A call it is not true of needs a draft; it is never refused and the tool is never turned off.</li>
+    <li>An argument that was not sent, or one the rule cannot read, is not a match: the call needs a draft.</li>
+    <li>A rule sees only what the agent sent. It is as good as the argument it reads: use one that decides where the call lands.</li>
+    <li>Join conditions with <code>&amp;&amp;</code> and <code>||</code>, and turn one around with <code>!</code>. Text goes in double quotes.</li>
+  </ul>
+  <p class="hint">The language is CEL. Its <a href="https://github.com/google/cel-spec/blob/master/doc/langdef.md" rel="noreferrer">language definition</a> lists every operator and function.</p>
+</aside>
+{{end}}
+
+{{/* part-rule-check: how the working copy stands, alone, for the answer to
+     what was typed. Sent alone, it brings the button that submits the
+     rule, which htmx puts in its own place. */}}
+{{define "part-rule-check"}}{{with .Data.Check}}{{if .Text}}<span class="{{.Class}}">{{.Text}}</span>{{end}}{{range .Warnings}} <span class="state warn">{{.}}</span>{{end}}{{end}}{{if .Data.Check.Alone}}{{template "part-rule-submit" .}}{{end}}{{end}}
+
+{{/* part-rule-submit: the button that submits the rule, which cannot be
+     pressed while the rule cannot be used. */}}
+{{define "part-rule-submit"}}<button type="submit" class="button" id="rule-submit"{{if .Data.Check.Alone}} hx-swap-oob="true"{{end}}{{if .Data.Check.Blocked}} disabled title="{{.Data.Check.Why}}"{{end}}>Submit as a version</button>{{end}}

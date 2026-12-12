@@ -31,7 +31,7 @@ func TestARackOffersTheConnectionsItIncludes(t *testing.T) {
 	set := func(rack int64, c gateway.Connection, name, mode string) {
 		t.Helper()
 		tool := gatewaytest.ToolIn(t, svc, c, rack, name)
-		changed, stale, err := svc.SetModes(ctx, pat.NamespaceID, c.ID, rack, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: tool.ID, Hash: tool.Hash}, Mode: mode}})
+		changed, stale, err := svc.SetModes(ctx, pat.NamespaceID, c.ID, rack, 0, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: tool.ID, Hash: tool.Hash}, Mode: mode}})
 		require.NoError(t, err)
 		require.Equal(t, 1, changed)
 		require.Zero(t, stale)

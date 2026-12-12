@@ -324,7 +324,34 @@ var workflows = []workflow{
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/tools", json: `{}`},
-		page: &request{method: "POST", path: "/@{me}/racks/absent/connections/absent/modes", form: none},
+		page: &request{method: "POST", path: "/@{me}/racks/absent/connections/absent/tools/1/mode", form: none},
+	},
+	{
+		name: "see the rule of a tool in a rack", kind: read, method: "Rule",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Rule(ctx, a, core.Own, core.RuleRef{Rack: "absent", Connection: core.ByName("absent"), Tool: 1})
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent/connections/absent/tools/1/rule"},
+		page: &request{method: "GET", path: "/@{me}/racks/absent/connections/absent/tools/1/rule"},
+	},
+	{
+		name: "keep a rule that is being written", kind: manage, method: "EditRule",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.EditRule(ctx, a, core.Own, core.RuleRef{Rack: "absent", Connection: core.ByName("absent"), Tool: 1}, "true")
+			return err
+		},
+		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/racks/absent/connections/absent/tools/1/rule/edit", json: `{"rule":"true"}`},
+		page: &request{method: "POST", path: "/@{me}/racks/absent/connections/absent/tools/1/rule/edit", form: form("rule", "true")},
+	},
+	{
+		name: "submit a version of a rule", kind: manage, method: "SubmitRule",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.SubmitRule(ctx, a, core.Own, core.RuleRef{Rack: "absent", Connection: core.ByName("absent"), Tool: 1}, "true")
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/racks/absent/connections/absent/tools/1/rule/versions", json: `{"rule":"true"}`},
+		page: &request{method: "POST", path: "/@{me}/racks/absent/connections/absent/tools/1/rule/submit", form: form("rule", "true")},
 	},
 	{
 		name: "remove a connection", kind: manage, method: "RemoveConnection",

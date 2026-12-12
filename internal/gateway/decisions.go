@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -34,7 +35,15 @@ type ModeChange struct {
 	// call's arguments that is true when the call may run at once. It is
 	// left out for every other mode.
 	Rule string
+	// Version names the rule of a tool set to ModeCustom by the number it
+	// was submitted under, in place of Rule, or is NewestVersion. Zero
+	// means Rule says it.
+	Version int
 }
+
+// NewestVersion names the rule a tool was last given in a rack, whatever
+// its number.
+const NewestVersion = -1
 
 // MaxRule bounds the rule of a custom tool, in characters.
 const MaxRule = shape.MaxRule
@@ -52,8 +61,8 @@ var (
 	// A tool whose own setting changes loses its raise: its person has
 	// decided again.
 	setTool = `WITH lowered AS (DELETE FROM toolrack.raises WHERE rack_id = $1 AND tool_id = $2)
-		INSERT INTO toolrack.rack_tools (rack_id, tool_id, mode, rule) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (rack_id, tool_id) DO UPDATE SET mode = EXCLUDED.mode, rule = EXCLUDED.rule`
+		INSERT INTO toolrack.rack_tools (rack_id, tool_id, mode, rule, rule_n) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (rack_id, tool_id) DO UPDATE SET mode = EXCLUDED.mode, rule = EXCLUDED.rule, rule_n = EXCLUDED.rule_n`
 	unsetTool = `WITH lowered AS (DELETE FROM toolrack.raises WHERE rack_id = $1 AND tool_id = $2)
 		DELETE FROM toolrack.rack_tools WHERE rack_id = $1 AND tool_id = $2`
 	includeQuiet = `INSERT INTO toolrack.rack_connections (rack_id, connection_id, mode, set_at)
@@ -65,7 +74,11 @@ var (
 // ErrNotFound. A tool whose definition is no longer the one its owner was
 // looking at is left as it was; stale counts those. A tool that ends up off
 // in every rack takes its newest definition.
-func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID int64, changes []ModeChange) (changed, stale int, err error) {
+//
+// The rule of a tool set to custom is one of the tool's versions in the
+// rack: the one Version names, or the one that holds Rule, which is made
+// when there is none. userID is who made it, or zero.
+func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID, userID int64, changes []ModeChange) (changed, stale int, err error) {
 	for i, m := range changes {
 		if !settable(m.Mode) {
 			return 0, 0, UserError("Choose a mode for each tool.")
@@ -73,8 +86,17 @@ func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID int64
 		// A rule belongs to a custom tool and to no other, and one that
 		// cannot be evaluated is not stored.
 		if m.Mode != ModeCustom {
+			changes[i].Rule, changes[i].Version = "", 0
+			continue
+		}
+		if m.Version > 0 || m.Version == NewestVersion {
+			// A version was checked when it was submitted, and is read
+			// below, in the transaction that uses it.
 			changes[i].Rule = ""
 			continue
+		}
+		if m.Version < 0 {
+			return 0, 0, errNoVersion
 		}
 		changes[i].Rule = strings.TrimSpace(m.Rule)
 		if changes[i].Rule == "" {
@@ -109,6 +131,16 @@ func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID int64
 		if err != nil {
 			return fail(err)
 		}
+		if m.Version != 0 {
+			err := tx.QueryRow(ctx, `SELECT n, rule FROM toolrack.rule_versions WHERE rack_id = $1 AND tool_id = $2 AND ($3 = `+strconv.Itoa(NewestVersion)+` OR n = $3)
+				ORDER BY n DESC LIMIT 1`, *rack, m.ToolID, m.Version).Scan(&m.Version, &m.Rule)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return 0, 0, errNoVersion
+			}
+			if err != nil {
+				return fail(err)
+			}
+		}
 		switch {
 		case own == m.Mode && rule == m.Rule:
 			continue
@@ -126,7 +158,15 @@ func (s *Service) SetModes(ctx context.Context, nsID, connectionID, rackID int64
 				}
 				included = true
 			}
-			if _, err := tx.Exec(ctx, setTool, *rack, m.ToolID, m.Mode, nullText(m.Rule)); err != nil {
+			var n *int
+			if m.Mode == ModeCustom {
+				v, err := versionOf(ctx, tx, *rack, m.ToolID, userID, m.Rule, m.Version, s.clock.Now())
+				if err != nil {
+					return fail(err)
+				}
+				n = &v
+			}
+			if _, err := tx.Exec(ctx, setTool, *rack, m.ToolID, m.Mode, nullText(m.Rule), n); err != nil {
 				return fail(err)
 			}
 		}

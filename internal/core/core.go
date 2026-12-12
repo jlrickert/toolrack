@@ -126,6 +126,8 @@ const (
 	ModeInherit = gateway.ModeInherit
 	ModeDraft   = gateway.ModeDraft
 	ModeCustom  = gateway.ModeCustom
+	// NewestVersion names the rule a tool was last given, for ModeChange.
+	NewestVersion = gateway.NewestVersion
 
 	StateDirect  = gateway.StateDirect
 	StateOff     = gateway.StateOff

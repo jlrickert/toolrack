@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -30,7 +31,12 @@ func (h *handler) mountRacks(r chi.Router) {
 	r.Post(in, h.postRackInclude)
 	r.Get(in+"/{connection}", h.serveRackConnection)
 	r.Post(in+"/{connection}/start", h.postRackStart)
-	r.Post(in+"/{connection}/modes", h.postRackModes)
+	r.Post(in+"/{connection}/tools/{tool}/mode", h.postToolMode)
+	r.Get(in+"/{connection}/tools/{tool}/rule", h.serveRule)
+	r.Post(in+"/{connection}/tools/{tool}/rule/edit", h.postRuleEdit)
+	r.Post(in+"/{connection}/tools/{tool}/rule/tidy", h.postRuleTidy)
+	r.Post(in+"/{connection}/tools/{tool}/rule/discard", h.postRuleDiscard)
+	r.Post(in+"/{connection}/tools/{tool}/rule/submit", h.postRuleSubmit)
 	r.Post(in+"/{connection}/raise", h.postRackRaise)
 	r.Post(in+"/{connection}/lower", h.postRackLower)
 	r.Post(in+"/{connection}/remove", h.postRackExclude)
@@ -120,19 +126,43 @@ func (h *handler) postRack(w http.ResponseWriter, r *http.Request) {
 var modeLabels = map[string]string{core.ModeOff: "off", core.ModeDirect: "direct", core.ModeDraft: "draft", core.ModeCustom: "custom"}
 
 // modeChoices are the modes a connection can start at, as the pairs
-// options takes, and toolChoices those a tool can be given: the same, and
-// custom, which needs a rule on one tool's arguments.
-var (
-	modeChoices = []string{core.ModeOff, "off", core.ModeDirect, "direct", core.ModeDraft, "draft"}
-	toolChoices = append(append([]string{}, modeChoices...), core.ModeCustom, "custom, by its rule")
-)
+// options takes.
+var modeChoices = []string{core.ModeOff, "off", core.ModeDirect, "direct", core.ModeDraft, "draft"}
 
-// startField is the select of a connection's starting mode in a rack.
+// startField is the select of a connection's starting mode in a rack, on
+// the form that includes it.
 func startField(id, selected string) selectField {
 	return selectField{
 		ID: id, Name: "mode", Label: "Starting mode",
 		Hint:    "The mode every tool of the connection has in this rack until you set the tool itself.",
 		Options: options(selected, modeChoices...),
+	}
+}
+
+// modeIcons names the picture of each mode's button.
+var modeIcons = map[string]string{
+	core.ModeInherit: "auto", core.ModeDirect: "direct", core.ModeDraft: "draft", core.ModeCustom: "custom", core.ModeOff: "off",
+}
+
+// signal makes buttons the buttons of modes: each shows its mode's
+// picture, and the two modes that have a color get their class.
+func signal(buttons []chosen) []chosen {
+	for i := range buttons {
+		v := buttons[i].Value
+		buttons[i].Icon = modeIcons[v]
+		if v == core.ModeDirect || v == core.ModeDraft {
+			buttons[i].Class = v
+		}
+	}
+	return buttons
+}
+
+// startChoice is the buttons that set a connection's starting mode in a
+// rack, at the address here.
+func startChoice(here, pressed string) choice {
+	return choice{
+		Action: here + "/start", Label: "Starting mode", Name: "mode",
+		Options: signal(press("start", pressed, core.ModeDirect, "Direct", core.ModeDraft, "Draft", core.ModeOff, "Off")),
 	}
 }
 
@@ -277,10 +307,12 @@ type toolRow struct {
 	Description string
 	ReadOnly    bool
 	Hash        string
-	// Mode is the select that sets the tool's mode, and Rule the field for
-	// the rule of a tool set to custom.
-	Mode    selectField
-	Rule    map[string]any
+	// Modes are the buttons that set the tool's mode. Rule is the rule a
+	// call to it meets, when it is custom, and RuleURL where the rule is
+	// written.
+	Modes   choice
+	Rule    string
+	RuleURL string
 	Changed bool
 	Missing bool
 	// Late says the server added the tool after the connection's starting
@@ -300,22 +332,39 @@ type toolRow struct {
 	RaisedUntil string
 }
 
-func toolRowOf(t core.Tool, allowed core.Access) toolRow {
+// toolRowOf is the row of a tool on the page at here, whose list is at
+// back.
+func toolRowOf(t core.Tool, allowed core.Access, here, back string) toolRow {
 	id := strconv.FormatInt(t.ID, 10)
+	at := here + "/tools/" + id
 	// What following the connection comes to for this tool, which is less
 	// than the starting mode for one the server added later.
-	follows := "as the connection: " + modeLabels[t.Mode]
-	if t.Own != core.ModeInherit {
-		follows = "as the connection"
+	follows := "Auto: as the connection"
+	if t.Own == core.ModeInherit {
+		follows += ": " + modeLabels[t.Mode]
 	}
 	changed := t.Changed() && !t.Missing()
-	choices := append([]string{core.ModeInherit, follows}, toolChoices...)
+	buttons := press("mode-"+id, t.Own, core.ModeInherit, "Auto", core.ModeDirect, "Direct", core.ModeDraft, "Draft", core.ModeCustom, "Custom", core.ModeOff, "Off")
 	if changed {
 		// Until its new definition is read a changed tool can be left as
 		// it is or turned off here, and nothing else.
-		choices = []string{core.ModeInherit, follows, core.ModeOff, "off"}
+		kept, label := core.ModeInherit, "Auto"
 		if t.Own == core.ModeDirect || t.Own == core.ModeDraft || t.Own == core.ModeCustom {
-			choices = []string{t.Own, t.Own + ", once the change is accepted", core.ModeOff, "off"}
+			kept, label = t.Own, strings.ToUpper(t.Own[:1])+t.Own[1:]
+		}
+		buttons = press("mode-"+id, t.Own, kept, label, core.ModeOff, "Off")
+	}
+	for i := range buttons {
+		switch b := &buttons[i]; b.Value {
+		case core.ModeInherit:
+			b.Title = follows
+		case core.ModeCustom:
+			b.Title = "Custom: its rule decides call by call"
+			// A tool nobody wrote a rule for has none to be set to. The
+			// buttons only set a mode: a rule is written with Rule.
+			if !t.Versioned && !changed {
+				b.Disabled, b.Title = true, "Custom: write a rule first, with Rule"
+			}
 		}
 	}
 	off := t.Connector != "" && !allowed.Allows(t.Feature)
@@ -329,32 +378,25 @@ func toolRowOf(t core.Tool, allowed core.Access) toolRow {
 		Off:      off,
 		ID:       t.ID, Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
 		Hash: t.Hash, Changed: changed, Missing: t.Missing(), Late: t.Late, Unusable: t.Unusable(),
-		Mode: selectField{
-			ID: modeField + id, Name: modeField + id, Label: "Mode of " + t.Name, LabelHidden: true,
-			Options: options(t.Own, choices...),
+		Modes: choice{
+			Action: at + "/mode", Label: "Mode of " + t.Name, Name: "mode", Target: toolsPart,
+			Keep:    []kept{{Name: "hash", Value: t.Hash}, {Name: "return", Value: back}},
+			Options: signal(buttons),
 		},
-		Rule: map[string]any{
-			"ID": ruleField + id, "Name": ruleField + id, "Label": "Rule of " + t.Name, "LabelHidden": true,
-			"Value": t.Rule, "MaxLength": core.MaxRule,
-		},
+		Rule: t.Rule, RuleURL: at + "/rule",
 	}
 }
-
-// The modes form posts, for each tool, its mode and the hash of the
-// definition its owner was shown, in fields named by the tool's id.
-const (
-	modeField = "mode-"
-	hashField = "hash-"
-	ruleField = "rule-"
-)
 
 type rackConnectionData struct {
 	// Name is the connection's name, URL this page, ConnectionURL the
 	// connection's own page, Rack the rack's name and RackURL its page.
 	Name, URL, ConnectionURL, Rack, RackURL string
-	// Start is the select of the starting mode, and StartLabel its word.
-	Start      selectField
+	// Start is the buttons of the starting mode, and StartLabel its word.
+	Start      choice
 	StartLabel string
+	// Problem is why a press on the list was refused, when the list is
+	// shown alone: the page says it above itself otherwise.
+	Problem string
 	// Direct and Draft are how many tools an agent served the rack sees in
 	// each mode, of Tools, and Late how many the server added since the
 	// starting mode was set.
@@ -402,7 +444,7 @@ func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, n
 	data := rackConnectionData{
 		Name: c.Name, URL: here, ConnectionURL: connectionURL(ns, c.Name),
 		Rack: view.Rack.Name, RackURL: rackURL(ns, view.Rack.Name),
-		Start: startField("f-start", c.Start), StartLabel: modeLabels[c.Start],
+		Start: startChoice(here, c.Start), StartLabel: modeLabels[c.Start],
 		Direct: c.Direct, Draft: c.Draft, Custom: c.Custom, Tools: c.Tools, Late: c.Late,
 		Filter: filterForm{
 			Action: here, Label: "Name or description", Query: query, Filtered: query != "" || state != "", Target: toolsPart,
@@ -418,18 +460,16 @@ func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, n
 	}
 	data.Pager.Target = toolsPart
 	for _, t := range tools {
-		row := toolRowOf(t, view.Allowed)
-		// A form that was refused is shown as the person filled it in: a
-		// rule they wrote is theirs to mend, not to write again.
-		if problem != "" {
-			row.keep(r.PostForm)
-		}
+		row := toolRowOf(t, view.Allowed, here, data.Return)
 		data.Raisable = data.Raisable || row.Raisable
 		data.Rows = append(data.Rows, row)
 	}
 	v := h.userView(r, c.Name, ns, racksURL(ns))
 	v.Crumb, v.Error = &crumb{Title: view.Rack.Name, URL: data.RackURL}, problem
 	v.address = here
+	if v.part.asked && v.part.target == toolsPart {
+		data.Problem = problem
+	}
 	show(h, w, h.t.rackConnection, v, data)
 }
 
@@ -437,59 +477,53 @@ func (h *handler) serveRackConnection(w http.ResponseWriter, r *http.Request) {
 	h.renderRackConnection(w, r, namespaceIn(r), rackIn(r), connectionIn(r), "")
 }
 
-// modeChanges reads the modes form: the mode of every tool on the page that
-// was posted, each with the hash of the definition its owner was shown.
-// keep shows a row with the mode and the rule a refused form held for it,
-// when it held any.
-func (row *toolRow) keep(form url.Values) {
-	id := strconv.FormatInt(row.ID, 10)
-	if posted, ok := form[modeField+id]; ok && len(posted) == 1 {
-		for i := range row.Mode.Options {
-			row.Mode.Options[i].Selected = row.Mode.Options[i].Value == posted[0]
-		}
-	}
-	if posted, ok := form[ruleField+id]; ok && len(posted) == 1 {
-		row.Rule["Value"] = posted[0]
-	}
-}
+// errToolStale is said when a press was about a definition that has
+// changed since the page was shown.
+const errToolStale = "The tool changed while you were looking, and was left as it was. Read the change, then set its mode."
 
-func modeChanges(form url.Values) []core.ModeChange {
-	var changes []core.ModeChange
-	for name, values := range form {
-		id, isMode := strings.CutPrefix(name, modeField)
-		toolID, err := strconv.ParseInt(id, 10, 64)
-		if !isMode || err != nil || len(values) != 1 {
-			continue
-		}
-		changes = append(changes, core.ModeChange{
-			Seen: core.Seen{ToolID: toolID, Hash: form.Get(hashField + id)},
-			Mode: values[0], Rule: form.Get(ruleField + id),
-		})
-	}
-	return changes
-}
-
-// postRackModes saves the modes the form holds, and goes back to the page
-// of the list the person was on.
-func (h *handler) postRackModes(w http.ResponseWriter, r *http.Request) {
+// postToolMode sets one tool's mode in the rack, at once, and shows the
+// list again. A press of custom names the rule: a version the form gives,
+// or the one the tool was last given.
+func (h *handler) postToolMode(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	namespace, rack, name := namespaceIn(r), rackIn(r), connectionIn(r)
-	if r.ParseForm() != nil {
+	tool, ok := pathID(r, "tool")
+	if !ok || r.ParseForm() != nil {
 		http.NotFound(w, r)
 		return
 	}
-	done, err := h.core.ChangeTools(r.Context(), actor(r), namespace, core.ByName(name), core.ToolChanges{Rack: rack, Modes: modeChanges(r.PostForm)})
+	ch := core.ModeChange{Seen: core.Seen{ToolID: tool, Hash: r.PostForm.Get("hash")}, Mode: r.PostForm.Get("mode")}
+	if ch.Mode == core.ModeCustom {
+		if ch.Version, _ = strconv.Atoi(r.PostForm.Get("version")); ch.Version <= 0 {
+			ch.Version = core.NewestVersion
+		}
+	}
+	done, err := h.core.ChangeTools(r.Context(), actor(r), namespace, core.ByName(name), core.ToolChanges{Rack: rack, Modes: []core.ModeChange{ch}})
 	here := connectionInRackURL(namespace, name, rack)
-	c := change{
-		what:  "tool modes saved",
-		attrs: []any{"namespace", namespace, "connection", name, "rack", rack, "changed", done.Changed, "stale", done.Stale},
-		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, name, problem) },
-		to:    backToTools(r.PostForm, here), notice: noticeModesSaved,
+	again := func(problem string) { h.renderRackConnection(w, r, namespace, rack, name, problem) }
+	to := backToTools(r.PostForm, here)
+	if r.PostForm.Get("after") == "rule" {
+		// The press was made in the editor, which is shown again and has
+		// the list behind it read again.
+		again = func(problem string) { h.renderRule(w, r, namespace, rack, name, tool, "", problem, false) }
+		to = ruleURL(here, tool) + "?" + changedParam + "=1"
 	}
-	if done.Stale > 0 {
-		c.notice = noticeModesStale
+	switch text := core.UserText(err); {
+	case errors.Is(err, core.ErrNotFound):
+		http.NotFound(w, r)
+	case errors.Is(err, core.ErrRefused), errors.Is(err, core.ErrNotSignedIn):
+		http.Error(w, refused, http.StatusForbidden)
+	case text != "":
+		again(text)
+	case err != nil:
+		h.fail(w, "failed: tool mode set", err)
+	case done.Stale > 0:
+		again(errToolStale)
+	default:
+		h.log.Info("tool mode set", "by", actor(r).Person.Username, "namespace", namespace, "connection", name, "rack", rack, "tool", tool, "mode", ch.Mode)
+		// No notice: the pressed button is the answer.
+		seeOther(w, r, to)
 	}
-	h.settle(w, r, err, c)
 }
 
 // raiseChoices are how long a raise made on the page lasts, in minutes.

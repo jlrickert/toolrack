@@ -16,8 +16,10 @@ import (
 )
 
 var (
-	modeSelect = regexp.MustCompile(`<select id="mode-(\d+)" name="mode-\d+">`)
-	hashField  = regexp.MustCompile(`name="hash-(\d+)" value="([0-9a-f]{64})"`)
+	// modeSelect finds the buttons that set a tool's mode, and hashField the
+	// definition each row was shown with, by the tool's id.
+	modeSelect = regexp.MustCompile(`/tools/(\d+)/mode" class="choice"`)
+	hashField  = regexp.MustCompile(`/tools/(\d+)/mode" class="choice"[^>]*>\s*<input type="hidden" name="csrf" value="[0-9a-f]+">\s*<input type="hidden" name="hash" value="([0-9a-f]{64})"`)
 	pictureURL = regexp.MustCompile(`<img src="(/@pat/connections/phone/setup/image/1\?v=[0-9a-f]{12})"`)
 	acceptForm = regexp.MustCompile(`action="(/@[a-z]+/connections/[a-z]+/tools/\d+/accept)">\s*<input type="hidden" name="csrf" value="[0-9a-f]+">\s*<input type="hidden" name="hash" value="([0-9a-f]{64})"`)
 )
@@ -85,7 +87,8 @@ func TestConnectionsPages(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.code)
 	require.Contains(t, body, `<p class="crumbs"><a href="/@pat/racks/default">default</a></p>`)
 	require.Len(t, modeSelect.FindAllString(body, -1), 4)
-	require.NotContains(t, body, `value="direct" selected`, "every tool follows the starting mode, which is off")
+	require.NotContains(t, body, `value="direct" class="direct" aria-pressed="true"`, "every tool follows the starting mode, which is off")
+	require.Len(t, regexp.MustCompile(`value="inherit" aria-pressed="true" title="Auto: as the connection: off"`).FindAllString(body, -1), 4)
 	_, body = b.get(page)
 	require.Contains(t, body, `<td data-label="This connection in it">included, starting mode off</td>`)
 	_, body = b.get(in)
@@ -100,7 +103,7 @@ func TestConnectionsPages(t *testing.T) {
 	require.Len(t, conns, 1)
 	all, _, err := svc.Tools(t.Context(), pat.NamespaceID, conns[0].ID, 0, gateway.ToolFilter{})
 	require.NoError(t, err)
-	var form []string
+	// A press sets one tool at once and returns to the list it was made on.
 	ids := map[string]string{}
 	for _, tool := range all {
 		id := strconv.FormatInt(tool.ID, 10)
@@ -109,13 +112,12 @@ func TestConnectionsPages(t *testing.T) {
 		if tool.Name == "echo" || tool.Name == "change" {
 			mode = gateway.ModeDirect
 		}
-		form = append(form, "mode-"+id, mode, "hash-"+id, hashes[id])
+		resp, _ = b.post(in+"/tools/"+id+"/mode", "csrf", csrf, "return", in+"?state=off", "mode", mode, "hash", hashes[id])
+		require.Equal(t, http.StatusSeeOther, resp.code)
+		require.Equal(t, in+"?state=off", resp.header.Get("Location"))
 	}
-	resp, _ = b.post(in+"/modes", append([]string{"csrf", csrf, "return", in + "?state=off"}, form...)...)
-	require.Equal(t, http.StatusSeeOther, resp.code)
-	require.Equal(t, in+"?state=off&notice=modes-saved", resp.header.Get("Location"))
 	_, body = b.get(in)
-	require.Contains(t, body, "4. Agents given this rack can call 2 <span")
+	require.Contains(t, body, "4 in all. Agents given this rack can call 2 <span")
 	_, body = b.get(in + "?state=direct")
 	require.Len(t, modeSelect.FindAllString(body, -1), 2)
 	_, body = b.get(in + "?state=off")
@@ -124,8 +126,8 @@ func TestConnectionsPages(t *testing.T) {
 	require.Len(t, modeSelect.FindAllString(body, -1), 1)
 
 	// A return address that leaves the page is not followed.
-	resp, _ = b.post(in+"/modes", "csrf", csrf, "return", "https://example.com/")
-	require.Equal(t, in+"?notice=modes-saved", resp.header.Get("Location"))
+	resp, _ = b.post(in+"/tools/"+ids["fail"]+"/mode", "csrf", csrf, "return", "https://example.com/", "mode", gateway.ModeOff, "hash", hashes[ids["fail"]])
+	require.Equal(t, in, resp.header.Get("Location"))
 
 	// The server rewrites a tool that is on. It is held, the change is shown
 	// as text, and accepting it takes the definition that was read.
@@ -140,7 +142,8 @@ func TestConnectionsPages(t *testing.T) {
 	require.NotContains(t, body, "<script>alert")
 	_, inBody := b.get(in + "?q=echo")
 	require.Contains(t, inBody, `<span class="state warn">changed</span> <a href="/@pat/connections/test#changed">Read the change</a>`)
-	require.Contains(t, inBody, `<option value="direct" selected>direct, once the change is accepted</option>`, "a changed tool is left as it is or turned off until it is read")
+	require.Contains(t, inBody, `name="mode" value="direct" class="direct" aria-pressed="true" title="Direct">`)
+	require.NotContains(t, inBody, `id="mode-`+ids["echo"]+`-draft"`, "a changed tool is left as it is or turned off until it is read")
 	accept := acceptForm.FindStringSubmatch(body)
 	require.NotNil(t, accept)
 
@@ -172,9 +175,8 @@ func TestConnectionsPages(t *testing.T) {
 	resp, _ = other.get(in)
 	require.Equal(t, http.StatusNotFound, resp.code)
 	for _, path := range []string{page + "/refresh", page + "/credential", page + "/remove", page + "/tools/" + ids["echo"] + "/accept",
-		in + "/modes", in + "/start", in + "/remove", "/@pat/racks/default/connections"} {
-		resp, _ = other.post(path, "csrf", otherCSRF, "auth", "none", "connection", "test", "mode", "direct",
-			"mode-"+ids["fail"], "direct", "hash-"+ids["fail"], hashes[ids["fail"]], "hash", accept[2])
+		in + "/tools/" + ids["fail"] + "/mode", in + "/tools/" + ids["fail"] + "/rule/submit", in + "/tools/" + ids["fail"] + "/rule/edit", in + "/start", in + "/remove", "/@pat/racks/default/connections"} {
+		resp, _ = other.post(path, "csrf", otherCSRF, "auth", "none", "connection", "test", "mode", "direct", "rule", "true", "hash", accept[2])
 		require.Equal(t, http.StatusNotFound, resp.code, path)
 	}
 	// The administrator's status page counts, and names nothing.

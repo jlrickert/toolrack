@@ -142,7 +142,7 @@ func SetModeIn(t testing.TB, svc *gateway.Service, c gateway.Connection, rackID 
 		tool := ToolIn(t, svc, c, rackID, name)
 		changes = append(changes, gateway.ModeChange{Seen: gateway.Seen{ToolID: tool.ID, Hash: tool.Hash}, Mode: mode})
 	}
-	changed, stale, err := svc.SetModes(t.Context(), c.NamespaceID, c.ID, rackID, changes)
+	changed, stale, err := svc.SetModes(t.Context(), c.NamespaceID, c.ID, rackID, 0, changes)
 	require.NoError(t, err)
 	require.Equal(t, len(names), changed)
 	require.Zero(t, stale)

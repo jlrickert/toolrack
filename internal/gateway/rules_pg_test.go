@@ -16,7 +16,7 @@ import (
 func (d *drafting) custom(name, rule string) error {
 	d.t.Helper()
 	tool := gatewaytest.Tool(d.t, d.svc, d.c, name)
-	_, _, err := d.svc.SetModes(d.t.Context(), d.pat.NamespaceID, d.c.ID, 0, []gateway.ModeChange{{
+	_, _, err := d.svc.SetModes(d.t.Context(), d.pat.NamespaceID, d.c.ID, 0, 0, []gateway.ModeChange{{
 		Seen: gateway.Seen{ToolID: tool.ID, Hash: tool.Hash}, Mode: gateway.ModeCustom, Rule: rule,
 	}})
 	return err
@@ -145,7 +145,7 @@ func TestARuleIsCheckedWhenItIsSaved(t *testing.T) {
 	require.True(t, res.IsError, "the old rule no longer lets a call through")
 
 	// Another mode forgets the rule, whatever is sent with it.
-	changed, _, err := d.svc.SetModes(ctx, d.pat.NamespaceID, d.c.ID, 0, []gateway.ModeChange{{
+	changed, _, err := d.svc.SetModes(ctx, d.pat.NamespaceID, d.c.ID, 0, 0, []gateway.ModeChange{{
 		Seen: gateway.Seen{ToolID: echo.ID, Hash: echo.Hash}, Mode: gateway.ModeDraft, Rule: `true`,
 	}})
 	require.NoError(t, err)
@@ -175,4 +175,35 @@ func TestACustomToolThatChangedIsHeld(t *testing.T) {
 	echo := gatewaytest.Tool(t, d.svc, d.c, "echo")
 	require.True(t, echo.Changed())
 	require.False(t, echo.Offered())
+}
+
+// Rule: keeping a rule that is being written says how it stands: why it
+// cannot be submitted, or else how it reads tidied and which arguments it
+// reads that the tool does not list.
+func TestKeepingARuleSaysHowItStands(t *testing.T) {
+	d := newDrafting(t)
+	svc, pat, c := d.svc, d.pat, d.c
+	echo := gatewaytest.Tool(t, svc, c, "echo")
+	ctx := t.Context()
+
+	got, err := svc.EditRule(ctx, pat.NamespaceID, c.ID, 0, echo.ID, pat.ID, `args.text=="a"&&args.txt=="b"`)
+	require.NoError(t, err)
+	require.Equal(t, gateway.RuleCheck{Unlisted: []string{"txt"}, Tidy: `args.text == "a" && args.txt == "b"`}, got)
+
+	got, err = svc.EditRule(ctx, pat.NamespaceID, c.ID, 0, echo.ID, pat.ID, `args.text ==`)
+	require.NoError(t, err)
+	require.NotEmpty(t, got.Problem)
+	require.Empty(t, got.Tidy)
+	require.Empty(t, got.Unlisted)
+
+	// A comment keeps a rule from being tidied, and not from being a rule.
+	got, err = svc.EditRule(ctx, pat.NamespaceID, c.ID, 0, echo.ID, pat.ID, "args.text == \"a\" // first")
+	require.NoError(t, err)
+	require.Equal(t, gateway.RuleCheck{}, got)
+
+	view, err := svc.Rule(ctx, pat.NamespaceID, c.ID, 0, echo.ID, pat.ID)
+	require.NoError(t, err)
+	require.Empty(t, view.Unlisted)
+	_, err = svc.EditRule(ctx, pat.NamespaceID, c.ID, 0, echo.ID+9999, pat.ID, `true`)
+	require.ErrorIs(t, err, gateway.ErrNotFound)
 }

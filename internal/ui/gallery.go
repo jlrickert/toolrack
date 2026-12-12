@@ -27,9 +27,15 @@ type galleryData struct {
 	// filter form.
 	Expires, Lifetime selectField
 	Filter            filterForm
+	// Choice is the sample row of mode buttons.
+	Choice choice
 }
 
 var gallerySample = galleryData{
+	Choice: choice{
+		Action: GalleryPath, Label: "Mode of deploy", Name: "mode",
+		Options: withoutRule(signal(press("g-mode", "draft", "inherit", "Auto", "direct", "Direct", "draft", "Draft", "custom", "Custom", "off", "Off"))),
+	},
 	Rows: []galleryRow{
 		{"alex", "Alex Doe", "administrator", "active", "ok"},
 		{"kim", "Kim Roe", "user", "must change password", "warn"},
@@ -91,4 +97,15 @@ func (h *handler) serveGallery(w http.ResponseWriter, r *http.Request) {
 	v := h.adminView(r, "Components", GalleryPath)
 	v.Crumb = &crumb{Title: "Development"}
 	show(h, w, h.t.gallery, v, gallerySample)
+}
+
+// withoutRule is the sample's buttons as a tool with no rule has them:
+// Custom cannot be pressed.
+func withoutRule(buttons []chosen) []chosen {
+	for i := range buttons {
+		if buttons[i].Value == "custom" {
+			buttons[i].Disabled, buttons[i].Title = true, "Custom: write a rule first, with Rule"
+		}
+	}
+	return buttons
 }

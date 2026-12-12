@@ -539,6 +539,51 @@ type ToolDecision struct {
 	// Rule goes with "custom": an expression on the call's arguments, as
 	// args, that is true when the call may run at once.
 	Rule string `json:"rule,omitempty"`
+	// Version goes with "custom" in place of Rule: the number of a rule
+	// already submitted for the tool in the rack.
+	Version int `json:"version,omitempty"`
+}
+
+// RuleVersion is one rule submitted for a tool in a rack.
+type RuleVersion struct {
+	Version int    `json:"version"`
+	Rule    string `json:"rule"`
+	// MadeBy is the username of who submitted it.
+	MadeBy string    `json:"made_by,omitempty"`
+	MadeAt time.Time `json:"made_at"`
+	// Live says a call to the tool reads this version now.
+	Live bool `json:"live"`
+}
+
+// Rule is the rule of a tool in a rack, as its person works on it.
+type Rule struct {
+	// Tool is the tool's id, Hash its definition's, and Mode its own
+	// setting in the rack.
+	Tool int64  `json:"tool"`
+	Hash string `json:"hash"`
+	Mode string `json:"mode"`
+	// Versions are the rules submitted, newest first.
+	Versions []RuleVersion `json:"versions"`
+	// Edit is the caller's working copy, when they have one, and Problem
+	// why it cannot be submitted as it is.
+	Edit     string     `json:"edit,omitempty"`
+	EditedAt *time.Time `json:"edited_at,omitempty"`
+	Problem  string     `json:"problem,omitempty"`
+}
+
+// RuleText is a rule being written or submitted.
+type RuleText struct {
+	Rule string `json:"rule"`
+}
+
+// RuleChecked says how a working copy that was kept stands. Problem is
+// empty when it could be submitted. Unlisted names the arguments it reads
+// that the tool's own schema does not list, and Tidy is the rule in the
+// standard layout, when it has no problem.
+type RuleChecked struct {
+	Problem  string   `json:"problem,omitempty"`
+	Unlisted []string `json:"unlisted,omitempty"`
+	Tidy     string   `json:"tidy,omitempty"`
 }
 
 // ToolChanges is one batch of decisions about a connection's tools: modes

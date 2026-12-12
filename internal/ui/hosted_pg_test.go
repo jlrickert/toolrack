@@ -174,9 +174,9 @@ func TestAPageShowsWhatIsNotTurnedOn(t *testing.T) {
 	gatewaytest.Include(t, svc, conns[0], 0, gateway.ModeDirect)
 	_, body = b.get("/@pat/racks/default/connections/hosted?q=send")
 	require.Contains(t, body, `<span class="state">turned off</span>`)
-	require.NotContains(t, body, `<select id="mode-`)
+	require.NotContains(t, body, `class="choice" role="group" aria-label="Mode of`)
 	_, body = b.get("/@pat/racks/default/connections/hosted?q=echo")
-	require.Contains(t, body, `<select id="mode-`)
+	require.Contains(t, body, `class="choice" role="group" aria-label="Mode of`)
 
 	use.Store(false)
 	_, body = b.get("/@pat/connections")

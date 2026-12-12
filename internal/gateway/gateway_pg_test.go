@@ -156,7 +156,7 @@ func TestToolsStartOffAndCallsAreTheOwners(t *testing.T) {
 	_, _, err = svc.Tools(ctx, sam.NamespaceID, c.ID, 0, gateway.ToolFilter{})
 	require.NoError(t, err)
 	tool := gatewaytest.Tool(t, svc, c, "change")
-	_, _, err = svc.SetModes(ctx, sam.NamespaceID, c.ID, 0, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: tool.ID, Hash: tool.Hash}, Mode: gateway.ModeDirect}})
+	_, _, err = svc.SetModes(ctx, sam.NamespaceID, c.ID, 0, 0, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: tool.ID, Hash: tool.Hash}, Mode: gateway.ModeDirect}})
 	require.ErrorIs(t, err, gateway.ErrNotFound)
 
 	// Arguments must be an object.
@@ -269,7 +269,7 @@ func TestAChangedToolIsHeldUntilAccepted(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, r.Changed)
 	require.False(t, gatewaytest.Tool(t, svc, c, "fail").Changed())
-	n, stale, err := svc.SetModes(ctx, pat.NamespaceID, c.ID, 0, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: off.ID, Hash: off.Hash}, Mode: gateway.ModeDirect}})
+	n, stale, err := svc.SetModes(ctx, pat.NamespaceID, c.ID, 0, 0, []gateway.ModeChange{{Seen: gateway.Seen{ToolID: off.ID, Hash: off.Hash}, Mode: gateway.ModeDirect}})
 	require.NoError(t, err)
 	require.Zero(t, n)
 	require.Equal(t, 1, stale)
