@@ -46,6 +46,9 @@ type switcher struct {
 	// Name is the namespace the page is in, as it is addressed: @name.
 	Name  string
 	Items []navItem
+	// All is where every namespace the person is in is listed, and where
+	// a shared one is made.
+	All string
 }
 
 // crumb is what a page shows above its heading: where the page sits. URL is
@@ -189,9 +192,30 @@ func (h *handler) view(r *http.Request, title string) view {
 func (h *handler) userView(r *http.Request, title, namespace, active string) view {
 	v := h.view(r, title)
 	home := namespaceURL(namespace)
-	// The namespaces a person is in. The core knows of one: their own.
-	v.Switch = &switcher{Name: "@" + namespace, Items: []navItem{{Title: "@" + namespace, URL: home, Current: "true"}}}
+	// The namespaces a person is in came with them: their own, then the
+	// shared ones they are a member of. The page's is the one the core
+	// answered with, so asking it again costs nothing and says which kind
+	// it is.
+	in := core.Namespace{Name: namespace, Personal: true}
+	v.Switch = &switcher{Name: "@" + namespace, All: namespacesPath}
+	if v.User != nil {
+		if ns, err := h.core.Open(r.Context(), actor(r), namespace); err == nil {
+			in = ns
+		}
+		v.Switch.Items = append(v.Switch.Items, navItem{Title: "@" + v.User.Username, URL: namespaceURL(v.User.Username)})
+		for _, m := range v.User.Shared {
+			v.Switch.Items = append(v.Switch.Items, navItem{Title: "@" + m.Name, URL: namespaceURL(m.Name)})
+		}
+		for i := range v.Switch.Items {
+			if v.Switch.Items[i].URL == home {
+				v.Switch.Items[i].Current = "true"
+			}
+		}
+	}
 	for _, p := range h.pages {
+		if !p.in(in) {
+			continue
+		}
 		item := navItem{Title: p.Title, URL: home + p.Path, Planned: p.Planned()}
 		if n := len(v.Nav); n > 0 && v.Nav[n-1].Title == p.Group {
 			v.Nav[n-1].Items = append(v.Nav[n-1].Items, item)
@@ -509,6 +533,11 @@ var (
 	noticeCLIApproved   = newNotice("cli-approved", "The CLI is signed in. You can close this page.")
 	noticeCLIClosed     = newNotice("cli-closed", "The machine was signed out. Anything using its sign-in, a relay included, stops.")
 	noticeCLIDenied     = newNotice("cli-denied", "The sign-in was denied. The CLI was not signed in.")
+
+	noticeNamespaceAdded   = newNotice("namespace-added", "The namespace was made. It has one rack, default, and no connections yet.")
+	noticeNamespaceMade    = newNotice("namespace-made", "The namespace was made. Its owner finds it in the list of namespaces at the top of their pages.")
+	noticeNamespaceRemoved = newNotice("namespace-removed", "The namespace was removed, with everything it held.")
+	noticeSharingSaved     = newNotice("sharing-saved", "The change was saved.")
 
 	noticeConnectionAdded   = newNotice("connection-added", "The connection was added. Include it in a rack to offer its tools to agents.")
 	noticeHostedAdded       = newNotice("hosted-added", "The connection was added. Set up its account below, then include it in a rack to offer its tools to agents.")

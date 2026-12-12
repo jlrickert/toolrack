@@ -82,6 +82,9 @@
       {{- range .Items}}
       <li><a href="{{.URL}}"{{with .Current}} aria-current="{{.}}"{{end}}><code>{{.Title}}</code></a></li>
       {{- end}}
+      {{- with .All}}
+      <li><a href="{{.}}">All namespaces</a></li>
+      {{- end}}
     </ul>
   </details>
 </nav>

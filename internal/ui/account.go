@@ -190,7 +190,13 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, newToken
 	if len(account.Racks) > 0 {
 		data.Rack = selectField{Name: "rack", Label: "For the rack"}
 		for _, rack := range account.Racks {
-			data.Rack.Options = append(data.Rack.Options, option{Value: rack.Name, Label: rack.Name, Selected: rack.Name == core.DefaultRack})
+			// A rack of the person's own namespace goes by its name, and
+			// one of a shared namespace by its address.
+			o := option{Value: rack.Address(), Label: rack.Address()}
+			if rack.Own {
+				o = option{Value: rack.Name, Label: rack.Name, Selected: rack.Name == core.DefaultRack}
+			}
+			data.Rack.Options = append(data.Rack.Options, o)
 		}
 	}
 	for _, p := range h.accountExt {

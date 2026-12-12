@@ -52,6 +52,11 @@ func (s *Service) Namespace(ctx context.Context, a Actor, namespace string) (Nam
 	for _, c := range list {
 		v.Connections = append(v.Connections, s.stateOf(c))
 	}
+	// A connector reaches a person's own account somewhere, so only their
+	// own namespace is offered one.
+	if !ns.Personal {
+		return v, nil
+	}
 	if v.Connectors, err = s.gateway.ConnectorOffers(ctx, a.Person.ID); err != nil {
 		return NamespaceView{}, err
 	}
@@ -237,6 +242,13 @@ func (s *Service) AddConnection(ctx context.Context, a Actor, namespace string, 
 	return s.listed(ctx, ns, c), nil
 }
 
+// What a shared namespace is told when it is asked to take what is a
+// person's.
+const (
+	errRelaysArePersonal     = refusal("A relay runs on one person's machine, so its servers are added to that person's own namespace. A shared namespace takes connections to servers by their address.")
+	errConnectorsArePersonal = refusal("A connector reaches one person's account, so it is added to that person's own namespace. A shared namespace takes connections to servers by their address.")
+)
+
 // AddRelayConnection adds a connection to a server one of the actor's own
 // relays offers. A relay offers, and only its person adds. A relay is a
 // person's, so the namespace it is added to is their own.
@@ -244,6 +256,9 @@ func (s *Service) AddRelayConnection(ctx context.Context, a Actor, namespace, na
 	ns, err := s.tools(a, Manage, namespace)
 	if err != nil {
 		return Added{}, err
+	}
+	if !ns.Personal {
+		return Added{}, errRelaysArePersonal
 	}
 	c, err := s.gateway.AddRelayConnection(ctx, a.Person.ID, name, relay, server)
 	if err != nil {
@@ -262,6 +277,9 @@ func (s *Service) AddHostedConnection(ctx context.Context, a Actor, namespace, n
 	ns, err := s.tools(a, Manage, namespace)
 	if err != nil {
 		return Added{}, err
+	}
+	if !ns.Personal {
+		return Added{}, errConnectorsArePersonal
 	}
 	c, err := s.gateway.AddHostedConnection(ctx, a.Person.ID, name, connector)
 	if err != nil {

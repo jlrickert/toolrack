@@ -488,6 +488,35 @@ func (c *Client) Namespace(ctx context.Context, namespace string) (Namespace, er
 	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace), nil, &out)
 }
 
+// Namespaces lists the namespaces the caller is in: their own, then the
+// shared ones.
+func (c *Client) Namespaces(ctx context.Context) (Namespaces, error) {
+	var out Namespaces
+	return out, c.rest(ctx, http.MethodGet, NamespacesPath, nil, &out)
+}
+
+// AddNamespace makes a shared namespace.
+func (c *Client) AddNamespace(ctx context.Context, n NewNamespace) (NamespaceRef, error) {
+	var out NamespaceRef
+	return out, c.rest(ctx, http.MethodPost, NamespacesPath, n, &out)
+}
+
+// RemoveNamespace removes a shared namespace with everything it holds.
+func (c *Client) RemoveNamespace(ctx context.Context, namespace string) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace), nil, nil)
+}
+
+// Sharing returns who may make shared namespaces, for an administrator.
+func (c *Client) Sharing(ctx context.Context) (Sharing, error) {
+	var out Sharing
+	return out, c.rest(ctx, http.MethodGet, SharingPath, nil, &out)
+}
+
+// SetSharing decides who may make shared namespaces.
+func (c *Client) SetSharing(ctx context.Context, n NewSharing) error {
+	return c.rest(ctx, http.MethodPut, SharingPath, n, nil)
+}
+
 // Calls lists the calls made through a namespace's connections, newest
 // first.
 func (c *Client) Calls(ctx context.Context, namespace string, f CallFilter) (Calls, error) {

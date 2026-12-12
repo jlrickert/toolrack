@@ -59,6 +59,26 @@ func (s *Service) Racks(ctx context.Context, nsID int64) ([]Rack, error) {
 	return out, nil
 }
 
+// RacksOf names the racks of several namespaces, by namespace: each one's
+// default first, then the others by name. It counts nothing, so only ID,
+// NamespaceID and Name are set.
+func (s *Service) RacksOf(ctx context.Context, nsIDs []int64) (map[int64][]Rack, error) {
+	rows, err := s.pool.Query(ctx, `SELECT r.id, r.namespace_id, r.name FROM toolrack.racks r
+		WHERE r.namespace_id = ANY($1) ORDER BY r.name <> '`+DefaultRack+`', r.name`, nsIDs)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: name the racks of namespaces: %w", err)
+	}
+	out := map[int64][]Rack{}
+	var r Rack
+	if _, err := pgx.ForEachRow(rows, []any{&r.ID, &r.NamespaceID, &r.Name}, func() error {
+		out[r.NamespaceID] = append(out[r.NamespaceID], r)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("gateway: name the racks of namespaces: %w", err)
+	}
+	return out, nil
+}
+
 // Rack returns the rack a namespace knows by name, or ErrNotFound.
 func (s *Service) Rack(ctx context.Context, nsID int64, name string) (Rack, error) {
 	rows, err := s.pool.Query(ctx, selectRacks+` AND r.name = $3`, nsID, s.clock.Now(), name)

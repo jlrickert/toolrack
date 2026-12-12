@@ -45,6 +45,64 @@ func as(server, credential string) *api.Client {
 	return &api.Client{Server: server, Credential: credential}
 }
 
+// Rule: what the pages do with shared namespaces a program does over REST:
+// an administrator decides who makes them and makes one for a person; its
+// owner lists their namespaces, works in it by its name, makes a token for
+// its rack, and removes it. Nobody else finds it.
+func TestAProgramWorksWithSharedNamespacesOverREST(t *testing.T) {
+	env, server := restServer(t)
+	ctx := t.Context()
+	pat, sam, root := env.User(t, "pat", false), env.User(t, "sam", false), env.User(t, "root", true)
+	secret := func(id int64) string { s, _ := env.CLISignIn(t, id, "laptop"); return s }
+	owner, outsider, admin := as(server, secret(pat.ID)), as(server, secret(sam.ID)), as(server, secret(root.ID))
+
+	_, err := owner.AddNamespace(ctx, api.NewNamespace{Name: "team"})
+	require.True(t, api.IsProblem(err, api.ProblemInvalid), "%v", err)
+	require.True(t, api.IsProblem(owner.SetSharing(ctx, api.NewSharing{PeopleMayMake: true, MostPerPerson: 5}), api.ProblemRefused))
+	made, err := admin.AddNamespace(ctx, api.NewNamespace{Name: "team", Owner: "pat"})
+	require.NoError(t, err)
+	require.Equal(t, api.NamespaceRef{Name: "team"}, made)
+	sharing, err := admin.Sharing(ctx)
+	require.NoError(t, err)
+	require.Equal(t, api.Sharing{MostPerPerson: 10, Namespaces: 1}, sharing)
+
+	list, err := owner.Namespaces(ctx)
+	require.NoError(t, err)
+	require.Equal(t, api.Namespaces{
+		Namespaces:    []api.NamespaceRef{{Name: "pat", Personal: true}, {Name: "team", Role: "owner"}},
+		MostPerPerson: 10,
+	}, list)
+	ns, err := owner.Namespace(ctx, "team")
+	require.NoError(t, err)
+	require.Equal(t, "owner", ns.Role)
+	require.False(t, ns.Personal)
+	_, err = owner.AddRack(ctx, "team", "review")
+	require.NoError(t, err)
+	token, err := owner.CreateToken(ctx, api.NewToken{Name: "agent", Rack: "@team/review"})
+	require.NoError(t, err)
+	require.Equal(t, "@team/review", token.Rack)
+
+	for _, other := range []*api.Client{outsider, admin} {
+		_, err = other.Namespace(ctx, "team")
+		require.True(t, api.IsProblem(err, api.ProblemNotFound))
+		require.True(t, api.IsProblem(other.RemoveNamespace(ctx, "team"), api.ProblemNotFound))
+		_, err = other.CreateToken(ctx, api.NewToken{Name: "agent", Rack: "@team/review"})
+		require.True(t, api.IsProblem(err, api.ProblemNotFound))
+	}
+
+	require.NoError(t, admin.SetSharing(ctx, api.NewSharing{PeopleMayMake: true, MostPerPerson: 5}))
+	mine, err := outsider.AddNamespace(ctx, api.NewNamespace{Name: "crew"})
+	require.NoError(t, err)
+	require.Equal(t, api.NamespaceRef{Name: "crew", Role: "owner"}, mine)
+
+	require.True(t, api.IsProblem(owner.RemoveNamespace(ctx, ""), api.ProblemInvalid), "a person's own namespace stays")
+	require.NoError(t, owner.RemoveNamespace(ctx, "team"))
+	_, err = as(server, token.Secret).Whoami(ctx)
+	require.Error(t, err, "the token made for its rack stopped working")
+	_, err = owner.Namespace(ctx, "team")
+	require.True(t, api.IsProblem(err, api.ProblemNotFound))
+}
+
 // Rule: everything a person does to their namespace on the pages, a program
 // does over REST, each in one request: add a connection and see its tools,
 // decide which are offered, see the calls made, and remove it.

@@ -74,7 +74,7 @@ func TestTokensAreMadeListedAndEndedFromAScript(t *testing.T) {
 		"token create":                           "accepts 1 arg",
 		"token create ci --expires soon":         "is not a time",
 		"token create ci --expires 0s":           "at least a second",
-		"token create ci --rack @pat/review":     "name the rack alone",
+		"token create ci --manage --rack @pat/r": "not held to one rack",
 		"token create ci --rack Review":          "cannot name a rack",
 		"token create ci --manage --rack review": "not held to one rack",
 		"token revoke first":                     "is not a token's id",

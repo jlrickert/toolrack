@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // The pages of a namespace, in one list. The routes and the rail are both
@@ -39,6 +41,10 @@ type page struct {
 	// tools is true for a page that needs the gateway: a server without
 	// one does not have it.
 	tools bool
+	// personal is true for a page only a person's own namespace has, and
+	// shared for one only a shared namespace has. A page with neither is
+	// in both.
+	personal, shared bool
 	// mount registers the routes of a page that is built.
 	mount func(h *handler, r chi.Router)
 }
@@ -46,15 +52,39 @@ type page struct {
 // Planned reports whether the page is not built yet.
 func (p page) Planned() bool { return p.Will != "" }
 
+// in reports whether a namespace has the page.
+func (p page) in(ns core.Namespace) bool {
+	if ns.Personal {
+		return !p.shared
+	}
+	return !p.personal
+}
+
 // namespacePages returns every page of a namespace, in the rail's order.
 func namespacePages() []page {
 	return []page{
-		{Title: "Overview", mount: func(h *handler, r chi.Router) { r.Get(namespacePattern, h.serveOverview) }},
+		{Title: "Overview", mount: func(h *handler, r chi.Router) {
+			r.Get(namespacePattern, h.serveOverview)
+			r.Post(namespacePattern+removePath, h.postNamespaceRemove)
+		}},
 		{Title: "Connections", Path: connectionsPath, tools: true, mount: (*handler).mountConnections},
 		{Title: "Racks", Path: racksPath, tools: true, mount: (*handler).mountRacks},
-		{Title: "Relays", Path: relaysPath, tools: true, mount: (*handler).mountRelays},
+		{Title: "Relays", Path: relaysPath, tools: true, personal: true, mount: (*handler).mountRelays},
 		{Title: "Drafts", Path: draftsPath, tools: true, mount: (*handler).mountDrafts},
 		{Title: "Calls", Path: callsPath, tools: true, mount: (*handler).mountCalls},
+		{
+			Title: "Members", Path: "/members", Group: "Sharing", shared: true,
+			Will: "The people in this namespace, each with a role: owner, administrator or member. An owner or an administrator invites a person by their username, and the person accepts on their own pages.",
+			Now:  "Today a shared namespace has the one owner it was made for.",
+		},
+		{
+			Title: "Groups", Path: "/groups", Group: "Sharing", shared: true,
+			Will: "Named sets of this namespace's members, so that a rack is given to a team and not to each person in it.",
+		},
+		{
+			Title: "Policies", Path: "/policies", Group: "Sharing", shared: true,
+			Will: "Which racks each member or group is given. A policy names racks and never a tool: what a rack offers is set on the rack.",
+		},
 	}
 }
 
@@ -90,6 +120,10 @@ func (h *handler) servePlanned(p page) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ns, err := h.core.Open(r.Context(), actor(r), namespaceIn(r))
 		if !h.answer(w, r, "opening a namespace failed", err) {
+			return
+		}
+		if !p.in(ns) {
+			http.NotFound(w, r)
 			return
 		}
 		show(h, w, h.t.planned, h.userView(r, p.Title, ns.Name, namespaceURL(ns.Name)+p.Path), p)

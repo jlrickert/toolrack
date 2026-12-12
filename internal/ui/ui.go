@@ -171,7 +171,7 @@ type templates struct {
 	relays, relay, tool                               *template.Template
 	drafts, draft                                     *template.Template
 	login, signedOut, device, password, account       *template.Template
-	username                                          *template.Template
+	username, namespaces, sharing                     *template.Template
 	status, users, user, extension, gallery           *template.Template
 }
 
@@ -205,6 +205,8 @@ func parseTemplates() templates {
 		device:         parse("device.html"),
 		password:       parse("password.html"),
 		account:        parse("account.html"),
+		namespaces:     parse("namespaces.html"),
+		sharing:        parse("sharing.html"),
 		// The status page holds the fragment that refreshes it.
 		status:    parse("status.html", "admin.html"),
 		users:     parse("users.html"),
@@ -257,7 +259,7 @@ func Mount(opts Options) func(chi.Router) {
 
 	h.nav = []navGroup{{Title: "Instance", Items: []navItem{{Title: "Status", URL: adminPath}}}}
 	if h.core != nil {
-		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Users", URL: usersPath})
+		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Users", URL: usersPath}, navItem{Title: "Namespaces", URL: sharingPath})
 	}
 	for _, name := range opts.Extensions {
 		ext := extension{Name: name}
@@ -303,12 +305,14 @@ func Mount(opts Options) func(chi.Router) {
 		}
 		h.mountSignIn(r)
 		h.mountUsers(admin)
+		h.mountSharing(admin)
 		// Pages are for a browser: someone who is not signed in with one is
 		// sent to sign in. What each page may do for them is the core's to
 		// say, as it is for the API.
 		r.Group(func(r chi.Router) {
 			r.Use(httpauth.RequireSession)
 			h.mountAccount(r)
+			h.mountNamespaces(r)
 			h.mountNamespace(r)
 			for _, p := range h.accountExt {
 				r.Get(p.URL(), h.serveExtensionPage(p))

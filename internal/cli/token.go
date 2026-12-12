@@ -110,8 +110,9 @@ error, so a script can keep the token and nothing else:
   TOOLRACK_TOKEN=$(toolrack token create build-7 --rack review --expires 24h)
 
 The name is yours to choose and says what the token is for in lists.
-Without --rack the token is for your default rack. It lasts 90 days unless
---expires says otherwise.
+Without --rack the token is for your default rack. A rack of a shared
+namespace you run is named by its address, @namespace/rack. The token
+lasts 90 days unless --expires says otherwise.
 
 With --manage the token may change what your namespace holds, make tokens
 and end them. Such a token is not held to one rack, so it takes no --rack.
@@ -127,9 +128,6 @@ Do not give one to an agent.
 			if rack != "" {
 				if err := checkRack(rack, "as the rack"); err != nil {
 					return err
-				}
-				if strings.HasPrefix(rack, "@") {
-					return errors.New("a token is made for one of your own racks: name the rack alone")
 				}
 				if manage && rack != defaultRack {
 					return errors.New("a token that may manage is not held to one rack: leave --rack out, or leave --manage out")
@@ -162,7 +160,7 @@ Do not give one to an agent.
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&rack, "rack", "", "the rack the token is for, by its name (default: your default rack)")
+	cmd.Flags().StringVar(&rack, "rack", "", "the rack the token is for: its name, or @namespace/rack in a shared namespace you run (default: your default rack)")
 	_ = cmd.RegisterFlagCompletionFunc("rack", a.completeRackFlag)
 	cmd.Flags().StringVar(&expires, "expires", "90d", "how long the token lasts: a duration such as 24h, days such as 30d, or never")
 	cmd.Flags().BoolVar(&manage, "manage", false, "let the token change what your namespace holds, and make and end tokens")

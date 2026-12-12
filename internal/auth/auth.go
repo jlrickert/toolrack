@@ -112,6 +112,9 @@ type User struct {
 	// Theme names the theme the user chose for the interface. Empty is the
 	// default one.
 	Theme string
+	// Shared is the shared namespaces the user is in, by name. It is read
+	// with the user, so asking who someone is also says where they may go.
+	Shared []Membership
 }
 
 // Admin reports whether the user is an administrator, by either grant.
@@ -256,9 +259,9 @@ func digest(secret string) string {
 
 // userColumns reads a user from toolrack.users, which the query must not
 // alias: the personal namespace is found by the table's name.
-const userColumns = `id, username, display_name, email, is_admin, oidc_admin,
+var userColumns = `id, username, display_name, email, is_admin, oidc_admin,
 	password_hash IS NOT NULL, must_change_password, disabled_at, created_at,
-	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = users.id), 0), theme`
+	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = users.id), 0), theme, ` + memberships("users.id")
 
 // insertNamespace makes the personal namespace of a user just created, in
 // the transaction that created them, and the rack every namespace starts
@@ -273,16 +276,16 @@ const DefaultRack = "default"
 
 // joinedUserColumns is userColumns for a query that joins toolrack.users
 // as u.
-const joinedUserColumns = `u.id, u.username, u.display_name, u.email, u.is_admin, u.oidc_admin,
+var joinedUserColumns = `u.id, u.username, u.display_name, u.email, u.is_admin, u.oidc_admin,
 	u.password_hash IS NOT NULL, u.must_change_password, u.disabled_at, u.created_at,
-	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = u.id), 0), u.theme`
+	COALESCE((SELECT n.id FROM toolrack.namespaces n WHERE n.user_id = u.id), 0), u.theme, ` + memberships("u.id")
 
 // userDest is where a row of userColumns or joinedUserColumns is scanned.
 func userDest(u *User) []any {
 	return []any{
 		&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.IsAdmin, &u.OIDCAdmin,
 		&u.HasPassword, &u.MustChangePassword, &u.DisabledAt, &u.CreatedAt, &u.NamespaceID,
-		&u.Theme,
+		&u.Theme, &u.Shared,
 	}
 }
 

@@ -27,6 +27,8 @@ const (
 	AdminPath = "/api/v1/admin"
 	// PeoplePath is every account, for administrators.
 	PeoplePath = AdminPath + "/users"
+	// SharingPath is who may make shared namespaces, for administrators.
+	SharingPath = AdminPath + "/sharing"
 
 	// OwnNamespace names the caller's own namespace in an address.
 	OwnNamespace = "~"
@@ -59,6 +61,12 @@ const (
 	// and forgotten below NamespacesPath. `toolrack mcp` needs it to
 	// forward a project's servers.
 	CapProjects = "projects"
+	// CapShared: a person can be in shared namespaces beside their own.
+	// NamespacesPath lists the caller's namespaces and makes a shared one,
+	// a shared namespace is removed at its own address, an access token
+	// can be made for a rack of one, and SharingPath says who may make
+	// them.
+	CapShared = "shared-namespaces"
 )
 
 // maxBodyBytes bounds a request's JSON body.
@@ -95,8 +103,11 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Post("/sign-ins", h.decideSignIn)
 			r.Delete("/sign-ins/{id}", h.closeSignIn)
 		})
+		r.Get(NamespacesPath, h.namespaces)
+		r.Post(NamespacesPath, h.addNamespace)
 		r.Route(NamespacesPath+"/{namespace}", func(r chi.Router) {
 			r.Get("/", h.namespace)
+			r.Delete("/", h.removeNamespace)
 			r.Get("/calls", h.calls)
 			r.Get("/racks", h.racks)
 			r.Post("/racks", h.addRack)
@@ -133,6 +144,8 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			})
 		})
 		r.Get(AdminPath, h.totals)
+		r.Get(SharingPath, h.sharing)
+		r.Put(SharingPath, h.setSharing)
 		r.Route(PeoplePath, func(r chi.Router) {
 			r.Get("/", h.people)
 			r.Post("/", h.createPerson)
@@ -343,6 +356,39 @@ func (h *rest) namespace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.write(w, http.StatusOK, namespaceOf(v))
+}
+
+// The caller's namespaces.
+
+func (h *rest) namespaces(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Namespaces(r.Context(), actor(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := Namespaces{Namespaces: []NamespaceRef{namespaceRef(v.Own)}, MayMake: v.MayMake, MostPerPerson: v.Most}
+	for _, ns := range v.Shared {
+		out.Namespaces = append(out.Namespaces, namespaceRef(ns))
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) addNamespace(w http.ResponseWriter, r *http.Request) {
+	var in NewNamespace
+	if !h.read(w, r, &in) {
+		return
+	}
+	ns, err := h.core.AddNamespace(r.Context(), actor(r), core.NewNamespace{Name: in.Name, Owner: in.Owner})
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusCreated, namespaceRef(ns))
+}
+
+func (h *rest) removeNamespace(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.RemoveNamespace(r.Context(), actor(r), namespaceIn(r))) {
+		return
+	}
+	h.done(w)
 }
 
 func (h *rest) calls(w http.ResponseWriter, r *http.Request) {
@@ -842,6 +888,25 @@ func (h *rest) totals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.write(w, http.StatusOK, Totals{Connections: n.Connections, Tools: n.Tools, CallsToday: n.Calls})
+}
+
+func (h *rest) sharing(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Sharing(r.Context(), actor(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, Sharing{PeopleMayMake: v.PeopleMayMake, MostPerPerson: v.MostPerPerson, Namespaces: v.Namespaces})
+}
+
+func (h *rest) setSharing(w http.ResponseWriter, r *http.Request) {
+	var in NewSharing
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.SetSharing(r.Context(), actor(r), core.Sharing{PeopleMayMake: in.PeopleMayMake, MostPerPerson: in.MostPerPerson})) {
+		return
+	}
+	h.done(w)
 }
 
 func (h *rest) people(w http.ResponseWriter, r *http.Request) {

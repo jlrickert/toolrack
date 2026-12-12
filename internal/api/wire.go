@@ -147,8 +147,10 @@ type NewToken struct {
 	// Manage lets the token change what a namespace holds. Without it the
 	// token reads and calls.
 	Manage bool `json:"manage,omitempty"`
-	// Rack names the rack of the caller's own namespace that an agent
-	// holding the token is served. Empty is the default rack.
+	// Rack names the rack an agent holding the token is served: a rack of
+	// the caller's own namespace by its name, or one of a shared namespace
+	// they run by its address, "@namespace/rack". Empty is the caller's
+	// own default rack.
 	Rack string `json:"rack,omitempty"`
 }
 
@@ -329,7 +331,10 @@ func setupOf(in core.Setup) Setup {
 type Namespace struct {
 	Name string `json:"name"`
 	// Personal is true for a person's own namespace.
-	Personal    bool         `json:"personal"`
+	Personal bool `json:"personal"`
+	// Role is the caller's role in a shared namespace: "owner",
+	// "administrator" or "member". It is absent in a personal one.
+	Role        string       `json:"role,omitempty"`
 	Connections []Connection `json:"connections"`
 	// Connectors are the connector services the caller may add a hosted
 	// connection to.
@@ -339,9 +344,66 @@ type Namespace struct {
 	CanStoreCredentials bool `json:"can_store_credentials"`
 }
 
+// NamespaceRef names a namespace the caller is in.
+type NamespaceRef struct {
+	Name string `json:"name"`
+	// Personal is true for the caller's own namespace.
+	Personal bool `json:"personal"`
+	// Role is the caller's role in a shared namespace: "owner",
+	// "administrator" or "member". It is absent for their own, and for a
+	// namespace an administrator of the server made for somebody else,
+	// which they are not in.
+	Role string `json:"role,omitempty"`
+}
+
+func namespaceRef(ns core.Namespace) NamespaceRef {
+	return NamespaceRef{Name: ns.Name, Personal: ns.Personal, Role: ns.Role}
+}
+
+// Namespaces are the namespaces the caller is in: their own first, then
+// the shared ones by name.
+type Namespaces struct {
+	Namespaces []NamespaceRef `json:"namespaces"`
+	// MayMake is whether the caller may make a shared namespace: they are
+	// an administrator of the server, or people may make their own here.
+	MayMake bool `json:"may_make"`
+	// MostPerPerson is how many one person may own where people make
+	// their own. An administrator of the server is not held to it.
+	MostPerPerson int `json:"most_per_person"`
+}
+
+// NewNamespace asks for a shared namespace.
+type NewNamespace struct {
+	// Name is 1 to 63 lower-case letters, digits, dots, hyphens or
+	// underscores, starting with a letter or digit. Usernames and
+	// namespaces share their names.
+	Name string `json:"name"`
+	// Owner is the username of the person who becomes its owner. Empty is
+	// the caller. Only an administrator of the server names somebody else.
+	Owner string `json:"owner,omitempty"`
+}
+
+// Sharing is who may make shared namespaces on this server.
+type Sharing struct {
+	// PeopleMayMake is whether every person may make their own. When it
+	// is false only an administrator of the server makes one.
+	PeopleMayMake bool `json:"people_may_make"`
+	// MostPerPerson is how many one person may own when they may.
+	MostPerPerson int `json:"most_per_person"`
+	// Namespaces is how many shared namespaces the server holds.
+	Namespaces int `json:"namespaces"`
+}
+
+// NewSharing decides who may make shared namespaces.
+type NewSharing struct {
+	PeopleMayMake bool `json:"people_may_make"`
+	// MostPerPerson is a number from 1 to 1000.
+	MostPerPerson int `json:"most_per_person"`
+}
+
 func namespaceOf(v core.NamespaceView) Namespace {
 	out := Namespace{
-		Name: v.Namespace.Name, Personal: v.Namespace.Personal, CanStoreCredentials: v.CanStoreCredentials,
+		Name: v.Namespace.Name, Personal: v.Namespace.Personal, Role: v.Namespace.Role, CanStoreCredentials: v.CanStoreCredentials,
 		Connections: make([]Connection, 0, len(v.Connections)),
 		Connectors:  make([]Connector, 0, len(v.Connectors)),
 	}

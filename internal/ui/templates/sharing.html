@@ -1,0 +1,39 @@
+{{define "content"}}
+<header class="page-head">
+  <h1>Namespaces</h1>
+  <div class="help">
+    <button type="button" popovertarget="about-sharing" aria-label="About shared namespaces">?</button>
+    <div id="about-sharing" popover>
+      <p>Every person has a namespace of their own. A shared namespace is nobody's own: it has members. You make one for a person, who becomes its owner, and you can count them. You are in none by being an administrator: what a namespace holds is its members' to see.</p>
+    </div>
+  </div>
+</header>
+{{- template "flashes" .}}
+<section class="unit">
+  <div class="unit-label"><h2>Shared namespaces</h2><span class="count">{{.Data.Namespaces}}</span></div>
+  <div class="unit-body">
+    <form method="post" action="/admin/namespaces/sharing" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="field check">
+        <input type="checkbox" id="f-people" name="people" value="1"{{if .Data.PeopleMayMake}} checked{{end}} aria-describedby="f-people-hint">
+        <label for="f-people">Every person may make shared namespaces</label>
+      </div>
+      <p class="hint" id="f-people-hint">Without this only an administrator makes one, with the form below. Namespaces already made stay either way.</p>
+      {{- template "field" (dict "Name" "most" "Label" "Most one person may own" "Value" .Data.Most "Autocomplete" "off" "Required" true "Hint" "A number from 1 to 1000. It does not hold an administrator.")}}
+      <button type="submit" class="button">Save</button>
+    </form>
+  </div>
+</section>
+
+<section class="unit" id="new-namespace">
+  <div class="unit-label"><h2>Make a shared namespace</h2></div>
+  <div class="unit-body">
+    <form method="post" action="/admin/namespaces" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{- template "field" (dict "Name" "name" "Label" "Name" "Value" .Data.Form.Name "Autocomplete" "off" "Capitalize" "none" "MaxLength" 63 "Required" true "Hint" "Lower-case letters, digits, dots, hyphens, and underscores, such as platform-team. Usernames and namespaces share their names, and it cannot be changed later.")}}
+      {{- template "field" (dict "Name" "owner" "Label" "Owner's username" "Value" .Data.Form.Owner "Autocomplete" "off" "Capitalize" "none" "Required" true "Hint" "The person who runs the namespace and may remove it. Name yourself to own it.")}}
+      <button type="submit" class="button">Make namespace</button>
+    </form>
+  </div>
+</section>
+{{end}}

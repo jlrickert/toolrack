@@ -222,6 +222,13 @@ func (u *upstream) holds(conn serverSession) bool {
 	}
 }
 
+// Drop closes the sessions to the servers of connections that are gone.
+func (s *Service) Drop(connectionIDs ...int64) {
+	for _, id := range connectionIDs {
+		s.drop(id)
+	}
+}
+
 // closeIdle closes every session not used for idleClose.
 func (s *Service) closeIdle() {
 	cutoff := s.clock.Now().Add(-idleClose).UnixNano()

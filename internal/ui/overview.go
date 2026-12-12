@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jlrickert/toolrack/internal/api"
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // The page at /, which says what toolrack is to someone who is not signed
@@ -38,19 +39,32 @@ type overviewData struct {
 	AgentAddress string
 	// RacksURL is where the namespace's racks are.
 	RacksURL string
+	// Shared is true for a shared namespace, Name its name and Role the
+	// reader's role in it. RemoveURL is where its owner removes it, and
+	// empty for anybody else.
+	Shared     bool
+	Name, Role string
+	RemoveURL  string
 }
 
 // serveOverview shows a namespace: what waits for its owner, its
 // connections, and how to connect an agent.
 func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
+	h.renderOverview(w, r, "")
+}
+
+// renderOverview shows a namespace's overview. problem is why a form on it
+// was refused.
+func (h *handler) renderOverview(w http.ResponseWriter, r *http.Request, problem string) {
 	data := overviewData{HasTools: h.hasTools()}
 	var name string
+	var in core.Namespace
 	if data.HasTools {
 		ns, err := h.core.Namespace(r.Context(), actor(r), namespaceIn(r))
 		if !h.answer(w, r, "reading the namespace failed", err) {
 			return
 		}
-		name = ns.Namespace.Name
+		name, in = ns.Namespace.Name, ns.Namespace
 		for _, c := range ns.Connections {
 			row := connectionRowOf(name, c)
 			data.Connections = append(data.Connections, row)
@@ -70,10 +84,16 @@ func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
 		if !h.answer(w, r, "opening a namespace failed", err) {
 			return
 		}
-		name = ns.Name
+		name, in = ns.Name, ns
 	}
 	data.ConnectionsURL, data.RacksURL = connectionsURL(name), racksURL(name)
-	show(h, w, h.t.overview, h.userView(r, "Overview", name, namespaceURL(name)), data)
+	data.Shared, data.Name, data.Role = in.Shared(), name, in.Role
+	if in.Owner() {
+		data.RemoveURL = namespaceURL(name) + removePath
+	}
+	v := h.userView(r, "Overview", name, namespaceURL(name))
+	v.Error = problem
+	show(h, w, h.t.overview, v, data)
 }
 
 // agentAddress is the address an agent reaches this server's tools at:

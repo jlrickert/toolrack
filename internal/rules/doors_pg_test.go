@@ -51,9 +51,34 @@ type workflow struct {
 	// method is the core's method, which the last test here holds the
 	// table to.
 	method string
-	core   func(ctx context.Context, c *core.Service, a core.Actor) error
-	rest   *request
-	page   *request
+	// core asks the core. ns names the namespace it is asked in, for a
+	// workflow that is in one: the asker's own, or a shared one.
+	core func(ctx context.Context, c *core.Service, a core.Actor, ns string) error
+	rest *request
+	page *request
+	// once is true for a workflow that, allowed in a shared namespace,
+	// would change it.
+	once bool
+}
+
+// The asker's own namespace as each door names it. A workflow whose
+// address has one of these is in a namespace, and can be asked in another.
+const (
+	ownInREST = "/api/v1/namespaces/~"
+	ownInPage = "/@{me}"
+)
+
+// in returns the workflow's request with another namespace in place of
+// the asker's own, or nil when the door does not offer the workflow or it
+// is in no namespace. own is how the door names the asker's own, and other
+// the same address for the other.
+func (r *request) in(own, other string) *request {
+	if r == nil || !strings.Contains(r.path, own) {
+		return nil
+	}
+	out := *r
+	out.path = strings.Replace(r.path, own, other, 1)
+	return &out
 }
 
 const missing = "999999"
@@ -71,8 +96,8 @@ var none = url.Values{}
 var workflows = []workflow{
 	{
 		name: "see a namespace", kind: read, method: "Namespace",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Namespace(ctx, a, core.Own)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Namespace(ctx, a, ns)
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~"},
@@ -80,8 +105,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "open a namespace", kind: read, method: "Open",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Open(ctx, a, core.Own)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Open(ctx, a, ns)
 			return err
 		},
 		// Neither REST nor a page of a person's own namespace asks for it
@@ -89,8 +114,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "list the drafts", kind: read, method: "Drafts",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Drafts(ctx, a, core.Own, core.DraftFilter{})
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Drafts(ctx, a, ns, core.DraftFilter{})
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/drafts"},
@@ -98,8 +123,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "see a draft", kind: read, method: "Draft",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Draft(ctx, a, core.Own, 1)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Draft(ctx, a, ns, 1)
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/drafts/1"},
@@ -107,32 +132,32 @@ var workflows = []workflow{
 	},
 	{
 		name: "apply a draft", kind: manage, method: "ApplyDraft",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.ApplyDraft(ctx, a, core.Own, 1, 1, nil)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.ApplyDraft(ctx, a, ns, 1, 1, nil)
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/drafts/1/apply", json: `{"version":1}`},
 		page: &request{method: "POST", path: "/@{me}/drafts/1/apply", form: form("version", "1")},
 	},
 	{
 		name: "send a draft back with a note", kind: manage, method: "NoteDraft",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.NoteDraft(ctx, a, core.Own, 1, "absent")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.NoteDraft(ctx, a, ns, 1, "absent")
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/drafts/1/note", json: `{"note":"absent"}`},
 		page: &request{method: "POST", path: "/@{me}/drafts/1/note", form: form("note", "absent")},
 	},
 	{
 		name: "discard a draft", kind: manage, method: "DiscardDraft",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.DiscardDraft(ctx, a, core.Own, 1)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.DiscardDraft(ctx, a, ns, 1)
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/drafts/1"},
 		page: &request{method: "POST", path: "/@{me}/drafts/1/discard", form: none},
 	},
 	{
 		name: "see a connection", kind: read, method: "Connection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Connection(ctx, a, core.Own, core.ByName("absent"), "", core.ToolFilter{})
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Connection(ctx, a, ns, core.ByName("absent"), "", core.ToolFilter{})
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/connections/absent"},
@@ -140,8 +165,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "see a tool of a connection", kind: read, method: "Tool",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Tool(ctx, a, core.Own, core.ByName("absent"), "", 1)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Tool(ctx, a, ns, core.ByName("absent"), "", 1)
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/connections/absent/tools/1"},
@@ -149,8 +174,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "list the calls", kind: read, method: "Calls",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Calls(ctx, a, core.Own, core.CallFilter{})
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Calls(ctx, a, ns, core.CallFilter{})
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/calls"},
@@ -158,22 +183,22 @@ var workflows = []workflow{
 	},
 	{
 		name: "list the tools an agent is offered", kind: read, method: "OfferedTools",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, err := c.OfferedTools(ctx, a)
 			return err
 		},
 	},
 	{
 		name: "call a tool", kind: read, method: "CallTool",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, err := c.CallTool(ctx, a, "absent__tool", nil)
 			return err
 		},
 	},
 	{
 		name: "list the racks", kind: read, method: "Racks",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Racks(ctx, a, core.Own)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Racks(ctx, a, ns)
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks"},
@@ -181,8 +206,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "list the relays", kind: read, method: "Relays",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Relays(ctx, a, core.Own)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Relays(ctx, a, ns)
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/relays"},
@@ -190,8 +215,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "see a relay", kind: read, method: "Relay",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Relay(ctx, a, core.Own, "absent")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Relay(ctx, a, ns, "absent")
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/relays/absent"},
@@ -199,24 +224,24 @@ var workflows = []workflow{
 	},
 	{
 		name: "disconnect a relay", kind: manage, method: "DisconnectRelay",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.DisconnectRelay(ctx, a, core.Own, "absent")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.DisconnectRelay(ctx, a, ns, "absent")
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/relays/absent/disconnect"},
 		page: &request{method: "POST", path: "/@{me}/relays/absent/disconnect", form: none},
 	},
 	{
 		name: "forget a relay", kind: manage, method: "ForgetRelay",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.ForgetRelay(ctx, a, core.Own, "absent")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.ForgetRelay(ctx, a, ns, "absent")
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/relays/absent"},
 		page: &request{method: "POST", path: "/@{me}/relays/absent/forget", form: none},
 	},
 	{
 		name: "see a rack", kind: read, method: "Rack",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Rack(ctx, a, core.Own, "absent", "", core.ToolFilter{})
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Rack(ctx, a, ns, "absent", "", core.ToolFilter{})
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent"},
@@ -224,8 +249,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "see a connection in a rack", kind: read, method: "RackConnection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.RackConnection(ctx, a, core.Own, "absent", core.ByName("absent"), core.ToolFilter{})
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.RackConnection(ctx, a, ns, "absent", core.ByName("absent"), core.ToolFilter{})
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent/connections/absent"},
@@ -233,24 +258,24 @@ var workflows = []workflow{
 	},
 	{
 		name: "include a connection in a rack", kind: manage, method: "IncludeConnection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.IncludeConnection(ctx, a, core.Own, "absent", core.ByName("absent"), core.ModeOff)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.IncludeConnection(ctx, a, ns, "absent", core.ByName("absent"), core.ModeOff)
 		},
 		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/racks/absent/connections/absent", json: `{"mode":"off"}`},
 		page: &request{method: "POST", path: "/@{me}/racks/absent/connections", form: form("connection", "absent", "mode", "off")},
 	},
 	{
 		name: "see what is raised in a rack", kind: read, method: "Raises",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Raises(ctx, a, core.Own, "absent")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Raises(ctx, a, ns, "absent")
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent/raises"},
 	},
 	{
 		name: "raise a tool in a rack", kind: manage, method: "Raise",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Raise(ctx, a, core.Own, "absent", []string{"absent__tool"}, 0)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Raise(ctx, a, ns, "absent", []string{"absent__tool"}, 0)
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/racks/absent/raises", json: `{"tools":["absent__tool"]}`},
@@ -258,8 +283,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "end a raise in a rack", kind: manage, method: "EndRaises",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.EndRaises(ctx, a, core.Own, "absent", nil)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.EndRaises(ctx, a, ns, "absent", nil)
 			return err
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/racks/absent/raises"},
@@ -267,16 +292,16 @@ var workflows = []workflow{
 	},
 	{
 		name: "take a connection out of a rack", kind: manage, method: "ExcludeConnection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.ExcludeConnection(ctx, a, core.Own, "absent", core.ByName("absent"))
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.ExcludeConnection(ctx, a, ns, "absent", core.ByName("absent"))
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/racks/absent/connections/absent"},
 		page: &request{method: "POST", path: "/@{me}/racks/absent/connections/absent/remove", form: none},
 	},
 	{
 		name: "make a rack", kind: manage, method: "AddRack",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.AddRack(ctx, a, core.Own, "")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.AddRack(ctx, a, ns, "")
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/racks", json: `{}`},
@@ -284,16 +309,16 @@ var workflows = []workflow{
 	},
 	{
 		name: "remove a rack", kind: manage, method: "RemoveRack",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.RemoveRack(ctx, a, core.Own, "absent")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.RemoveRack(ctx, a, ns, "absent")
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/racks/absent"},
 		page: &request{method: "POST", path: "/@{me}/racks/absent/remove", form: none},
 	},
 	{
 		name: "add a connection", kind: manage, method: "AddConnection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.AddConnection(ctx, a, core.Own, core.NewConnection{})
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.AddConnection(ctx, a, ns, core.NewConnection{})
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{}`},
@@ -301,8 +326,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "add a relay's server", kind: manage, method: "AddRelayConnection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.AddRelayConnection(ctx, a, core.Own, "absent", "absent", "absent")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.AddRelayConnection(ctx, a, ns, "absent", "absent", "absent")
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{"name":"absent","relay":"absent","server":"absent"}`},
@@ -310,8 +335,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "add a hosted connection", kind: manage, method: "AddHostedConnection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.AddHostedConnection(ctx, a, core.Own, "absent", "absent")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.AddHostedConnection(ctx, a, ns, "absent", "absent")
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{"name":"absent","connector":"absent"}`},
@@ -319,8 +344,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "see where a hosted connection's account stands", kind: read, method: "ConnectionSetup",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.ConnectionSetup(ctx, a, core.Own, core.ByName("absent"))
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.ConnectionSetup(ctx, a, ns, core.ByName("absent"))
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/connections/absent/setup"},
@@ -328,8 +353,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "set up a hosted connection's account", kind: manage, method: "SetUpConnection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.SetUpConnection(ctx, a, core.Own, core.ByName("absent"), "absent", nil)
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.SetUpConnection(ctx, a, ns, core.ByName("absent"), "absent", nil)
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/setup", json: `{"action":"absent"}`},
@@ -337,8 +362,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "list a connection's tools again", kind: manage, method: "RefreshConnection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.RefreshConnection(ctx, a, core.Own, core.ByName("absent"))
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.RefreshConnection(ctx, a, ns, core.ByName("absent"))
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/refresh"},
@@ -346,16 +371,16 @@ var workflows = []workflow{
 	},
 	{
 		name: "set a connection's credential", kind: manage, method: "SetCredential",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.SetCredential(ctx, a, core.Own, core.ByName("absent"), core.Credential{})
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.SetCredential(ctx, a, ns, core.ByName("absent"), core.Credential{})
 		},
 		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/connections/absent/credential", json: `{"kind":"none"}`},
 		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/credential", form: form("auth", "none")},
 	},
 	{
 		name: "decide which tools are offered", kind: manage, method: "ChangeTools",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.ChangeTools(ctx, a, core.Own, core.ByName("absent"), core.ToolChanges{})
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.ChangeTools(ctx, a, ns, core.ByName("absent"), core.ToolChanges{})
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/tools", json: `{}`},
@@ -363,8 +388,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "see the rule of a tool in a rack", kind: read, method: "Rule",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Rule(ctx, a, core.Own, core.RuleRef{Rack: "absent", Connection: core.ByName("absent"), Tool: 1})
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Rule(ctx, a, ns, core.RuleRef{Rack: "absent", Connection: core.ByName("absent"), Tool: 1})
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent/connections/absent/tools/1/rule"},
@@ -372,8 +397,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "keep a rule that is being written", kind: manage, method: "EditRule",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.EditRule(ctx, a, core.Own, core.RuleRef{Rack: "absent", Connection: core.ByName("absent"), Tool: 1}, "true")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.EditRule(ctx, a, ns, core.RuleRef{Rack: "absent", Connection: core.ByName("absent"), Tool: 1}, "true")
 			return err
 		},
 		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/racks/absent/connections/absent/tools/1/rule/edit", json: `{"rule":"true"}`},
@@ -381,8 +406,8 @@ var workflows = []workflow{
 	},
 	{
 		name: "submit a version of a rule", kind: manage, method: "SubmitRule",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.SubmitRule(ctx, a, core.Own, core.RuleRef{Rack: "absent", Connection: core.ByName("absent"), Tool: 1}, "true")
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.SubmitRule(ctx, a, ns, core.RuleRef{Rack: "absent", Connection: core.ByName("absent"), Tool: 1}, "true")
 			return err
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/racks/absent/connections/absent/tools/1/rule/versions", json: `{"rule":"true"}`},
@@ -390,15 +415,15 @@ var workflows = []workflow{
 	},
 	{
 		name: "remove a connection", kind: manage, method: "RemoveConnection",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.RemoveConnection(ctx, a, core.Own, core.ByName("absent"))
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.RemoveConnection(ctx, a, ns, core.ByName("absent"))
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/connections/absent"},
 		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/remove", form: none},
 	},
 	{
 		name: "make an access token", kind: widen, method: "CreateToken",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, _, err := c.CreateToken(ctx, a, core.NewToken{})
 			return err
 		},
@@ -407,7 +432,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "see their own account", kind: account, method: "Account",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, err := c.Account(ctx, a)
 			return err
 		},
@@ -416,7 +441,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "list their tokens", kind: widen, method: "Tokens",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, err := c.Tokens(ctx, a)
 			return err
 		},
@@ -424,7 +449,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "revoke one of their tokens", kind: widen, method: "RevokeToken",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.RevokeToken(ctx, a, 999999)
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/account/tokens/" + missing},
@@ -432,7 +457,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "sign a machine out", kind: account, method: "CloseCLISignIn",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.CloseCLISignIn(ctx, a, 999999)
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/account/sign-ins/" + missing},
@@ -440,7 +465,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "sign their other browsers out", kind: account, method: "CloseOtherSessions",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.CloseOtherSessions(ctx, a)
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/account/sessions"},
@@ -448,14 +473,14 @@ var workflows = []workflow{
 	},
 	{
 		name: "choose their theme", kind: account, method: "SetTheme",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.SetTheme(ctx, a, "not a theme")
 		},
 		page: &request{method: "POST", path: "/account/theme", form: form("theme", "not a theme")},
 	},
 	{
 		name: "change their password", kind: account, method: "ChangePassword",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.ChangePassword(ctx, a, "not the password", "one new password", "another new password")
 		},
 		rest: &request{method: "PUT", path: "/api/v1/account/password", json: `{"current":"not the password","new":"a new password"}`},
@@ -463,7 +488,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "look up a CLI that asks to sign in", kind: account, method: "LookupCLISignIn",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, err := c.LookupCLISignIn(ctx, a, "")
 			return err
 		},
@@ -471,7 +496,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "answer a CLI that asks to sign in", kind: account, method: "DecideCLISignIn",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.DecideCLISignIn(ctx, a, "", false)
 		},
 		rest: &request{method: "POST", path: "/api/v1/account/sign-ins", json: `{"user_code":""}`},
@@ -479,7 +504,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "see the service's totals", kind: administer, method: "Totals",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, err := c.Totals(ctx, a)
 			return err
 		},
@@ -488,7 +513,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "list everyone", kind: administer, method: "People",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, _, err := c.People(ctx, a, core.PersonFilter{})
 			return err
 		},
@@ -497,7 +522,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "create an account", kind: administer, method: "CreatePerson",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, err := c.CreatePerson(ctx, a, core.NewPerson{})
 			return err
 		},
@@ -506,7 +531,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "see someone's account", kind: administer, method: "Person",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, err := c.Person(ctx, a, 999999)
 			return err
 		},
@@ -515,7 +540,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "make someone an administrator", kind: administer, method: "SetAdmin",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.SetAdmin(ctx, a, 999999, true)
 		},
 		rest: &request{method: "PATCH", path: "/api/v1/admin/users/" + missing, json: `{"admin":true}`},
@@ -523,7 +548,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "disable someone's account", kind: administer, method: "SetDisabled",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.SetDisabled(ctx, a, 999999, true)
 		},
 		rest: &request{method: "PATCH", path: "/api/v1/admin/users/" + missing, json: `{"disabled":true}`},
@@ -531,7 +556,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "set someone's password", kind: administer, method: "ResetPassword",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.ResetPassword(ctx, a, 999999, "")
 		},
 		rest: &request{method: "PATCH", path: "/api/v1/admin/users/" + missing, json: `{"password":""}`},
@@ -539,7 +564,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "end all of someone's sign-ins", kind: administer, method: "RevokeCredentials",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.RevokeCredentials(ctx, a, 999999)
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/admin/users/" + missing + "/credentials"},
@@ -547,7 +572,7 @@ var workflows = []workflow{
 	},
 	{
 		name: "revoke someone's token", kind: administer, method: "RevokePersonToken",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.RevokePersonToken(ctx, a, 999999, 999999)
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/admin/users/" + missing + "/tokens/" + missing},
@@ -555,11 +580,69 @@ var workflows = []workflow{
 	},
 	{
 		name: "sign someone's machine out", kind: administer, method: "ClosePersonSignIn",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			return c.ClosePersonSignIn(ctx, a, 999999, 999999)
 		},
 		rest: &request{method: "DELETE", path: "/api/v1/admin/users/" + missing + "/sign-ins/" + missing},
 		page: &request{method: "POST", path: "/admin/users/" + missing + "/cli/" + missing + "/close", form: none},
+	},
+	{
+		name: "list their namespaces", kind: read, method: "Namespaces",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, _ string) error {
+			_, err := c.Namespaces(ctx, a)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces"},
+		page: &request{method: "GET", path: "/namespaces"},
+	},
+	{
+		// With no name, nothing is made.
+		name: "make a shared namespace", kind: widen, method: "AddNamespace",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, _ string) error {
+			_, err := c.AddNamespace(ctx, a, core.NewNamespace{})
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces", json: `{}`},
+		page: &request{method: "POST", path: "/namespaces", form: none},
+	},
+	{
+		// Naming somebody else as its owner is running the service.
+		name: "make a shared namespace for someone", kind: administer, method: "AddNamespace",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, _ string) error {
+			_, err := c.AddNamespace(ctx, a, core.NewNamespace{Owner: "absent"})
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces", json: `{"owner":"absent"}`},
+		page: &request{method: "POST", path: "/admin/namespaces", form: form("owner", "absent")},
+	},
+	{
+		// A person's own namespace is never removed, so asking changes
+		// nothing. once: asked of a shared namespace by its owner, it
+		// would be gone.
+		name: "remove a namespace", kind: widen, method: "RemoveNamespace", once: true,
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.RemoveNamespace(ctx, a, ns)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~"},
+		page: &request{method: "POST", path: "/@{me}/remove", form: none},
+	},
+	{
+		name: "see who may make shared namespaces", kind: administer, method: "Sharing",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, _ string) error {
+			_, err := c.Sharing(ctx, a)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/admin/sharing"},
+		page: &request{method: "GET", path: "/admin/namespaces"},
+	},
+	{
+		// With no number, nothing is decided.
+		name: "decide who may make shared namespaces", kind: administer, method: "SetSharing",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, _ string) error {
+			return c.SetSharing(ctx, a, core.Sharing{})
+		},
+		rest: &request{method: "PUT", path: "/api/v1/admin/sharing", json: `{}`},
+		page: &request{method: "POST", path: "/admin/namespaces/sharing", form: none},
 	},
 }
 
@@ -613,7 +696,7 @@ func TestEveryDoorGivesTheSameAnswer(t *testing.T) {
 			want := l.may[wf.kind]
 			what := l.who.name + " asks to " + wf.name + " (" + kinds[wf.kind] + ")"
 
-			require.Equal(t, want, coreAnswer(wf.core(ctx, w.core, l.who.actor)), "the core: %s", what)
+			require.Equal(t, want, coreAnswer(wf.core(ctx, w.core, l.who.actor, core.Own)), "the core: %s", what)
 			if l.who.rack {
 				continue
 			}

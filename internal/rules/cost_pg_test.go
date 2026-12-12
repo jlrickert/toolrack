@@ -121,6 +121,12 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 	inProject, err := b.core.ServeProject(ctx, b.person.actor, "", "site-1a2b3c4d")
 	require.NoError(t, err)
 
+	// A shared namespace the person owns. Who is in which namespace comes
+	// with the person, so acting in one costs what acting in their own does.
+	_, err = b.env.Auth.MakeNamespace(ctx, "team", b.pat.ID, false)
+	require.NoError(t, err)
+	owner := b.program(t, "the owner of a shared namespace", b.secret)
+
 	costs := []struct {
 		name string
 		want int
@@ -167,6 +173,16 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 			return err
 		}},
 		{"list the racks", 1, func() error { _, err := b.core.Racks(ctx, b.person.actor, core.Own); return err }},
+		// The same in a shared namespace: no statement finds the namespace
+		// or the asker's role in it. Listing a person's namespaces reads
+		// only whether they may make one.
+		{"see a shared namespace", 1, func() error { _, err := b.core.Namespace(ctx, owner.actor, "team"); return err }},
+		{"list the racks of a shared namespace", 1, func() error { _, err := b.core.Racks(ctx, owner.actor, "team"); return err }},
+		{"serve a person the default rack of a shared namespace", 0, func() error {
+			_, err := b.core.Serve(ctx, owner.actor, "@team/default")
+			return err
+		}},
+		{"list their namespaces", 1, func() error { _, err := b.core.Namespaces(ctx, owner.actor); return err }},
 		// A relay is read with the connections that use it, and a project's
 		// with their tools as well. The agent that works in a project is
 		// served it for one statement more, which finds it, and is then
@@ -381,6 +397,8 @@ func TestListingToolsCostsTheSameHoweverManyThereAre(t *testing.T) {
 func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 	b := newBusy(t, 3)
 	ctx := t.Context()
+	_, err := b.env.Auth.MakeNamespace(ctx, "team", b.pat.ID, false)
+	require.NoError(t, err)
 	browser := b.browser(t, "a person's browser", "pat")
 	step := `"tool":"test__echo","arguments":{"text":"hi"}`
 	draft := b.drafted(t, b.agent.actor, "Say hi", step, step)
@@ -401,6 +419,10 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 		{"/@pat/drafts", 3},
 		{"/@pat/drafts/" + strconv.FormatInt(draft, 10), 3},
 		{"/account", 5},
+		{"/namespaces", 2},
+		{"/@team", 2},
+		{"/@team/racks", 2},
+		{"/@team/members", 1},
 	}
 	for _, p := range pages {
 		for _, htmx := range []bool{false, true} {

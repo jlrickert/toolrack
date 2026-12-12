@@ -179,18 +179,53 @@ type AccountView struct {
 	Sessions []SessionInfo
 	SignIns  []CLISignIn
 	Tokens   []Token
-	// Racks are the racks of the person's own namespace, the default
-	// first: what a new token can be made for. Empty on a server without
-	// a gateway.
-	Racks []Rack
+	// Racks are the racks a new token can be made for: those of the
+	// person's own namespace, the default first, then those of the shared
+	// namespaces they run. Empty on a server without a gateway.
+	Racks []TokenRack
 }
+
+// TokenRack is a rack a token can be made for.
+type TokenRack struct {
+	// Namespace is the rack's namespace, and Own whether it is the
+	// person's own.
+	Namespace string
+	Own       bool
+	Name      string
+}
+
+// Address is the rack as a person writes it: @namespace/rack.
+func (r TokenRack) Address() string { return "@" + r.Namespace + "/" + r.Name }
 
 // Account returns the actor's own account.
 func (s *Service) Account(ctx context.Context, a Actor) (AccountView, error) {
 	if err := s.allow(a, Account); err != nil {
 		return AccountView{}, err
 	}
-	return s.accountOf(ctx, a.Person, a.Session)
+	v, err := s.accountOf(ctx, a.Person, a.Session)
+	if err != nil || s.gateway == nil {
+		return v, err
+	}
+	in := []Namespace{{ID: a.Person.NamespaceID, Name: a.Person.Username, Personal: true}}
+	for _, m := range a.Person.Shared {
+		if ns := (Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role}); ns.Runs() {
+			in = append(in, ns)
+		}
+	}
+	ids := make([]int64, len(in))
+	for i, ns := range in {
+		ids[i] = ns.ID
+	}
+	racks, err := s.gateway.RacksOf(ctx, ids)
+	if err != nil {
+		return AccountView{}, err
+	}
+	for _, ns := range in {
+		for _, r := range racks[ns.ID] {
+			v.Racks = append(v.Racks, TokenRack{Namespace: ns.Name, Own: ns.Personal, Name: r.Name})
+		}
+	}
+	return v, nil
 }
 
 func (s *Service) accountOf(ctx context.Context, p Person, current *Session) (AccountView, error) {
@@ -205,11 +240,6 @@ func (s *Service) accountOf(ctx context.Context, p Person, current *Session) (Ac
 	if v.SignIns, err = s.accounts.CLISessions(ctx, p.ID); err != nil {
 		return AccountView{}, err
 	}
-	if s.gateway != nil {
-		if v.Racks, err = s.gateway.Racks(ctx, p.NamespaceID); err != nil {
-			return AccountView{}, err
-		}
-	}
 	return v, nil
 }
 
@@ -221,33 +251,47 @@ type NewToken struct {
 	// Manage lets the token change what a namespace holds. Without it the
 	// token reads and calls.
 	Manage bool
-	// Rack names the rack of the maker's own namespace an agent holding
-	// the token is served. Empty is the default.
+	// Rack names the rack an agent holding the token is served: a rack of
+	// the maker's own namespace by its name, or one of a shared namespace
+	// they run by its address, @namespace/rack. Empty is the maker's own
+	// default.
 	Rack string
 }
 
 // CreateToken makes an access token for the actor and returns its secret,
 // which is shown this once. Making a credential is a widening: a person
 // does it, or a token they let manage, and nothing that came through a
-// rack. A token that cannot manage is for one rack, and is served no
-// other. One that manages is served whichever of the person's racks is
+// rack. A token that cannot manage is for one rack, of the maker's own
+// namespace or of a shared one they run, and is served no other. One that manages is served whichever of the person's racks is
 // named, so it is made for none: naming one would promise a limit that
 // does not hold.
 func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string, Token, error) {
-	ns, err := s.authorize(a, Widen, Own)
+	in, name, ok := rackAddress(n.Rack)
+	if !ok {
+		// Nothing is said of a namespace to somebody who may not ask.
+		if err := s.allow(a, Widen); err != nil {
+			return "", Token{}, err
+		}
+		return "", Token{}, ErrNotFound
+	}
+	ns, err := s.authorize(a, Widen, in)
 	if err != nil {
 		return "", Token{}, err
 	}
-	if n.Manage && n.Rack != "" && n.Rack != DefaultRack {
-		return "", Token{}, refusal("A token that may manage is not held to one rack: it is given whichever of your racks is named where it is used. Leave the rack at default, or make a token that cannot manage for the rack " + n.Rack + ".")
+	named := name != "" && name != DefaultRack
+	if n.Manage && (named || ns.Shared()) {
+		return "", Token{}, refusal("A token that may manage is not held to one rack: it is given whichever of your racks is named where it is used. Leave the rack at your own default, or make a token that cannot manage for the rack.")
 	}
-	// Zero is the maker's default rack, which the engine finds itself.
+	// Zero is the maker's own default rack, which the engine finds itself.
 	var rack int64
-	if n.Rack != "" && n.Rack != DefaultRack {
+	if named || ns.Shared() {
 		if s.gateway == nil {
 			return "", Token{}, ErrNoGateway
 		}
-		r, err := s.gateway.Rack(ctx, ns.ID, n.Rack)
+		if name == "" {
+			name = DefaultRack
+		}
+		r, err := s.gateway.Rack(ctx, ns.ID, name)
 		if err != nil {
 			return "", Token{}, found(err)
 		}

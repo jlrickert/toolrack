@@ -146,27 +146,68 @@ type Namespace struct {
 	Name string
 	// Personal is true for a person's own namespace.
 	Personal bool
+	// Role is the actor's role in a shared namespace: owner, administrator
+	// or member. It is empty in a personal one.
+	Role string
+}
+
+// Shared reports whether the namespace has members: it is nobody's own.
+func (n Namespace) Shared() bool { return !n.Personal }
+
+// Owner reports whether the actor may remove the namespace. A personal
+// namespace is never removed: it goes with its person.
+func (n Namespace) Owner() bool { return n.Role == auth.RoleOwner }
+
+// Runs reports whether the actor runs the namespace: it is their own, or
+// they are an owner or an administrator of it. Only somebody who runs a
+// namespace changes what it holds or makes a credential for it.
+func (n Namespace) Runs() bool {
+	return n.Personal || n.Role == auth.RoleOwner || n.Role == auth.RoleAdministrator
 }
 
 // authorize is the one question every workflow asks first: may this actor
 // take this action in this namespace? It answers with the namespace, so no
 // caller finds one another way.
 //
-// A namespace the actor is not in and one that does not exist get the same
-// answer, ErrNotFound: nobody outside a namespace can tell it is there.
+// A person is in their own namespace, which carries their username, and in
+// the shared namespaces they are a member of, which came with them when
+// they were authenticated. Being an administrator of the server puts
+// nobody in a namespace. A namespace the actor is not in and one that does
+// not exist get the same answer, ErrNotFound: nobody outside a namespace
+// can tell it is there.
+//
+// In a shared namespace the role narrows what May allows and never widens
+// it: an owner or an administrator does what a person does in their own
+// namespace, and a member reads and calls.
 func (s *Service) authorize(a Actor, act Action, namespace string) (Namespace, error) {
 	if !a.SignedIn() {
 		return Namespace{}, ErrNotSignedIn
 	}
-	// A person is in their own namespace and in no other. Their namespace
-	// carries their username.
+	ns := Namespace{ID: a.Person.NamespaceID, Name: a.Person.Username, Personal: true}
 	if namespace != Own && namespace != a.Person.Username {
-		return Namespace{}, ErrNotFound
+		m, ok := membership(a.Person, namespace)
+		if !ok {
+			return Namespace{}, ErrNotFound
+		}
+		ns = Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role}
 	}
 	if !a.May(act) {
 		return Namespace{}, ErrRefused
 	}
-	return Namespace{ID: a.Person.NamespaceID, Name: a.Person.Username, Personal: true}, nil
+	if (act == Manage || act == Widen) && !ns.Runs() {
+		return Namespace{}, ErrRefused
+	}
+	return ns, nil
+}
+
+// membership finds a shared namespace a person is in by its name.
+func membership(p Person, name string) (auth.Membership, bool) {
+	for _, m := range p.Shared {
+		if m.Name == name {
+			return m, true
+		}
+	}
+	return auth.Membership{}, false
 }
 
 // Open returns a namespace by its name, for an actor who may read it. It is

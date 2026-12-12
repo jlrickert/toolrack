@@ -92,21 +92,84 @@ func TestAnotherNamespacesPagesAreNotFound(t *testing.T) {
 // shows nothing made up: no table and no form.
 func TestAPlannedPageSaysSoAndShowsNothingMadeUp(t *testing.T) {
 	env := authtest.New(t)
-	env.User(t, "pat", false)
+	pat := env.User(t, "pat", false)
+	_, err := env.Auth.MakeNamespace(t.Context(), "team", pat.ID, false)
+	require.NoError(t, err)
 	b := newBrowser(t, site(t, env))
 	b.signIn("pat", authtest.Password)
 
-	for _, p := range ui.NamespacePages(true) {
+	planned := 0
+	for _, p := range ui.SharedNamespacePages(true) {
 		if !p.Planned {
 			continue
 		}
-		path := "/@pat" + p.Path
+		planned++
+		path := "/@team" + p.Path
 		_, page := b.get(path)
 		body := mainOf(t, path, page)
 		require.Contains(t, body, `<p class="planned">Planned. This page is not built yet.</p>`, path)
 		require.Contains(t, body, "What it will hold", path)
 		for _, made := range []string{"<table", "<form", "<input", "<dl", "<button"} {
 			require.NotContains(t, body, made, path)
+		}
+	}
+	require.Positive(t, planned)
+}
+
+// Rule: a shared namespace has the pages of sharing, and not the pages of
+// what is a person's own; a person's own namespace has it the other way
+// round. The rail of each lists its own pages and no other, and a page a
+// namespace does not have is not found there.
+func TestASharedNamespaceHasItsOwnPages(t *testing.T) {
+	env := authtest.New(t)
+	pat := env.User(t, "pat", false)
+	_, err := env.Auth.MakeNamespace(t.Context(), "team", pat.ID, false)
+	require.NoError(t, err)
+	b := newBrowser(t, site(t, env))
+	b.signIn("pat", authtest.Password)
+
+	own, shared := ui.NamespacePages(true), ui.SharedNamespacePages(true)
+	has := func(pages []ui.NamespacePage, path string) bool {
+		for _, p := range pages {
+			if p.Path == path {
+				return true
+			}
+		}
+		return false
+	}
+	for _, in := range []struct {
+		name          string
+		pages, others []ui.NamespacePage
+	}{{"pat", own, shared}, {"team", shared, own}} {
+		_, overview := b.get("/@" + in.name)
+		require.Contains(t, overview, `<summary><code>@`+in.name+`</code></summary>`)
+		for _, p := range in.pages {
+			path := "/@" + in.name + p.Path
+			resp, body := b.get(path)
+			require.Equal(t, http.StatusOK, resp.code, path)
+			require.Contains(t, body, "<h1>"+p.Title+"</h1>", path)
+			require.Contains(t, overview, `<a href="`+path+`"`, "the rail of @%s lists %s", in.name, p.Title)
+		}
+		for _, p := range in.others {
+			if has(in.pages, p.Path) {
+				continue
+			}
+			path := "/@" + in.name + p.Path
+			require.NotContains(t, overview, `<a href="`+path+`"`, "the rail of @%s does not list %s", in.name, p.Title)
+			if p.Planned {
+				resp, _ := b.get(path)
+				require.Equal(t, http.StatusNotFound, resp.code, path)
+			}
+		}
+	}
+	require.True(t, has(shared, "/members") && !has(own, "/members"))
+	require.True(t, has(own, "/relays") && !has(shared, "/relays"))
+
+	// The switcher lists both on every page, and where all of them are.
+	for _, path := range []string{"/@pat", "/@team", "/account"} {
+		_, body := b.get(path)
+		for _, entry := range []string{`<code>@pat</code></a>`, `<code>@team</code></a>`, `<a href="/namespaces">All namespaces</a>`} {
+			require.Contains(t, body, entry, path)
 		}
 	}
 }
