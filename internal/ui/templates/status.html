@@ -31,14 +31,20 @@
 
 {{- if .Gateway}}
 <section class="unit">
-  <div class="unit-label"><h2>Gateway</h2></div>
+  <div class="unit-label"><h2>Gateway</h2>
+    <div class="help">
+      <button type="button" popovertarget="about-gateway" aria-label="About these totals">?</button>
+      <div id="about-gateway" popover>
+        <p>Totals for everyone. A person's connections, tools, and calls are theirs alone, and no administrator page shows them.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     <dl class="facts">
       <dt>Connections</dt><dd>{{.Gateway.Connections}}</dd>
       <dt>Tools</dt><dd>{{.Gateway.Tools}}</dd>
       <dt>Calls, last day</dt><dd>{{.Gateway.Calls}}</dd>
     </dl>
-    <p class="hint">Totals for everyone. A person's connections, tools, and calls are theirs alone, and no administrator page shows them.</p>
   </div>
 </section>
 {{- end}}

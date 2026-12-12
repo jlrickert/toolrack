@@ -10,7 +10,14 @@
      which change nothing else on the page. */}}
 {{define "part-calls"}}
 <section class="unit" id="calls">
-  <div class="unit-label"><h2>Made by agents</h2></div>
+  <div class="unit-label"><h2>Made by agents</h2>
+    <div class="help">
+      <button type="button" popovertarget="about-calls" aria-label="About calls">?</button>
+      <div id="about-calls" popover>
+        <p>A call is kept as who made it, which tool it was and through which rack, how it ended and how long it took. What an agent sent to a tool and what the tool answered are not kept.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     {{- template "filters" .Data.Filter}}
     <div id="calls-rows">
@@ -56,7 +63,6 @@
     <p class="empty">No calls yet. When an agent calls a tool you set to direct, the call is listed here.</p>
     {{- end}}
     </div>
-    <p class="hint">A call is kept as who made it, which tool it was and through which rack, how it ended and how long it took. What an agent sent to a tool and what the tool answered are not kept.</p>
   </div>
 </section>
 {{end}}

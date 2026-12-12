@@ -8,7 +8,18 @@
 {{- template "flashes" .}}
 {{- with .Data.R}}
 <section class="unit">
-  <div class="unit-label"><h2>Relay</h2></div>
+  <div class="unit-label"><h2>Relay</h2>
+    <div class="help">
+      <button type="button" popovertarget="about-relay" aria-label="About this relay">?</button>
+      <div id="about-relay" popover>
+        {{- if .Directory}}
+        <p>This is the relay <code>toolrack mcp</code> runs for a project's directory. The name is the directory's, as its machine reported it. The servers and every mode below are set in the project's <code>{{$.Data.File}}</code>: change the file and an agent running there follows within a few seconds.</p>
+        {{- else}}
+        <p>This is a relay you start with <code>toolrack relay</code> on one of your machines. It offers the servers in its configuration file. A server is yours to add: nothing reaches your agents until you add it and turn its tools on in a rack.</p>
+        {{- end}}
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     <dl class="facts">
       <dt>Kind</dt><dd>{{.Kind}}</dd>
@@ -21,11 +32,6 @@
       <dt>Connections</dt><dd>{{.Servers}}</dd>
       {{- end}}
     </dl>
-    {{- if .Directory}}
-    <p class="hint">This is the relay <code>toolrack mcp</code> runs for a project's directory. The name is the directory's, as its machine reported it. The servers and every mode below are set in the project's <code>{{$.Data.File}}</code>: change the file and an agent running there follows within a few seconds.</p>
-    {{- else}}
-    <p class="hint">This is a relay you start with <code>toolrack relay</code> on one of your machines. It offers the servers in its configuration file. A server is yours to add: nothing reaches your agents until you add it and turn its tools on in a rack.</p>
-    {{- end}}
     <div class="actions">
       {{- if .Connected}}
       {{- template "confirm" (dict "ID" "disconnect" "Class" "button quiet danger" "Open" "Disconnect" "Title" (print "Disconnect the relay " .Title "?") "Text" "Calls to the tools of its servers fail until it is started again on its machine. The relay stays on your list, and your connections and their settings are kept." "Action" (print .URL "/disconnect") "CSRF" $.CSRF "Submit" "Disconnect relay" "Danger" true)}}

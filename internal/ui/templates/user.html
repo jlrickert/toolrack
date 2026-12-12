@@ -55,19 +55,32 @@
 </section>
 
 <section class="unit" id="cli">
-  <div class="unit-label"><h2>Command line</h2><span class="count">{{len $.Data.CLI}}</span></div>
+  <div class="unit-label"><h2>Command line</h2><span class="count">{{len $.Data.CLI}}</span>
+    <div class="help">
+      <button type="button" popovertarget="about-cli" aria-label="About command-line sign-ins">?</button>
+      <div id="about-cli" popover>
+        <p>A machine the user signed in with <code>toolrack login</code>. Sign out one that may be in the wrong hands; the user can sign in again.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     {{- if $.Data.CLI}}
     {{- template "cli-sessions" (dict "Rows" $.Data.CLI "CSRF" $.CSRF)}}
     {{- else}}
     <p class="empty">The user's command line is not signed in anywhere.</p>
     {{- end}}
-    <p class="hint">A machine the user signed in with <code>toolrack login</code>. Sign out one that may be in the wrong hands; the user can sign in again.</p>
   </div>
 </section>
 
 <section class="unit">
-  <div class="unit-label"><h2>Access tokens</h2><span class="count">{{len $.Data.Tokens}}</span></div>
+  <div class="unit-label"><h2>Access tokens</h2><span class="count">{{len $.Data.Tokens}}</span>
+    <div class="help">
+      <button type="button" popovertarget="about-tokens" aria-label="About access tokens">?</button>
+      <div id="about-tokens" popover>
+        <p>A token acts as this user from a script or an agent. Revoke one that may be in the wrong hands; the user can make another on their account page.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     {{- if $.Data.Tokens}}
     {{- template "tokens" (dict "Rows" $.Data.Tokens "CSRF" $.CSRF)}}
@@ -79,7 +92,6 @@
       {{- template "confirm" (dict "ID" "revoke-all" "Class" "button quiet danger" "Open" "Revoke all, and sign out the command line" "Title" (print "End every token and command-line sign-in of " .Username "?") "Text" "Every script, agent, and command line acting as this user stops working at once. Their browsers stay signed in. This cannot be undone." "Action" (print .URL "/tokens/revoke") "CSRF" $.CSRF "Submit" "Revoke all" "Danger" true)}}
     </div>
     {{- end}}
-    <p class="hint">A token acts as this user from a script or an agent. Revoke one that may be in the wrong hands; the user can make another on their account page.</p>
   </div>
 </section>
 {{- end}}

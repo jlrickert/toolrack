@@ -21,14 +21,20 @@
 </section>
 
 <section class="unit" id="theme">
-  <div class="unit-label"><h2>Theme</h2></div>
+  <div class="unit-label"><h2>Theme</h2>
+    <div class="help">
+      <button type="button" popovertarget="about-theme" aria-label="About themes">?</button>
+      <div id="about-theme" popover>
+        <p>The colors of your pages, in every browser you sign in with. Light or dark is the appearance menu in the bar, and is kept by each browser.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     <form method="post" action="/account/theme" class="row" hx-boost="false">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       {{- template "select" .Data.Theme}}
       <button type="submit" class="button quiet">Set theme</button>
     </form>
-    <p class="hint">The colors of your pages, in every browser you sign in with. Light or dark is the appearance menu in the bar, and is kept by each browser.</p>
   </div>
 </section>
 
@@ -61,19 +67,35 @@
 </section>
 
 <section class="unit" id="cli">
-  <div class="unit-label"><h2>Command line</h2><span class="count">{{len .Data.CLI}}</span></div>
+  <div class="unit-label"><h2>Command line</h2><span class="count">{{len .Data.CLI}}</span>
+    <div class="help">
+      <button type="button" popovertarget="about-cli" aria-label="About command-line sign-ins">?</button>
+      <div id="about-cli" popover>
+        <p>A machine is signed in by <code>toolrack login</code> and stays signed in while it is used: a sign-in ends after 14 days without use. It acts as you, with everything you may do.{{if .Data.HasTools}} It is what <code>toolrack relay</code> runs with.{{end}}</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     {{- if .Data.CLI}}
     {{- template "cli-sessions" (dict "Rows" .Data.CLI "CSRF" .CSRF)}}
     {{- else}}
     <p class="empty">The command line is not signed in anywhere. Run <code>toolrack login</code> on a machine to sign it in.</p>
     {{- end}}
-    <p class="hint">A machine is signed in by <code>toolrack login</code> and stays signed in while it is used: a sign-in ends after 14 days without use. It acts as you, with everything you may do.{{if .Data.HasTools}} It is what <code>toolrack relay</code> runs with.{{end}}</p>
   </div>
 </section>
 
 <section class="unit">
-  <div class="unit-label"><h2>Access tokens</h2><span class="count">{{len .Data.Tokens}}</span></div>
+  <div class="unit-label"><h2>Access tokens</h2><span class="count">{{len .Data.Tokens}}</span>
+    <div class="help">
+      <button type="button" popovertarget="about-tokens" aria-label="About access tokens">?</button>
+      <div id="about-tokens" popover>
+        <p>A token acts as you from a script or an agent: set it as <code>TOOLRACK_TOKEN</code>. It reads what you have and calls tools. An agent that holds it is given the rack the token was made for, and no other. One that may manage can also add, change and remove connections, choose which tools are offered, and make more tokens; it is given whichever of your racks is named where it is used, as your own sign-in is. No token changes your password or sign-ins or administers toolrack, and an agent's own requests never manage, whatever its token may.</p>
+        {{- if .Data.HasTools}}
+        <p>The <a href="{{.Data.AgentsURL}}">overview</a> shows how to connect an agent with a token.</p>
+        {{- end}}
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     {{- if .Data.Tokens}}
     {{- template "tokens" (dict "Rows" .Data.Tokens "CSRF" .CSRF "Racks" true)}}
@@ -93,10 +115,6 @@
       </div>
       <button type="submit" class="button quiet">Create token</button>
     </form>
-    <p class="hint">A token acts as you from a script or an agent: set it as <code>TOOLRACK_TOKEN</code>. It reads what you have and calls tools. An agent that holds it is given the rack the token was made for, and no other. One that may manage can also add, change and remove connections, choose which tools are offered, and make more tokens; it is given whichever of your racks is named where it is used, as your own sign-in is. No token changes your password or sign-ins or administers toolrack, and an agent's own requests never manage, whatever its token may.</p>
-    {{- if .Data.HasTools}}
-    <p class="hint">The <a href="{{.Data.AgentsURL}}">overview</a> shows how to connect an agent with a token.</p>
-    {{- end}}
   </div>
 </section>
 {{- if .Data.More}}

@@ -38,7 +38,14 @@
 </section>
 
 <section class="unit draft" id="steps">
-  <div class="unit-label"><h2>Steps</h2><span class="count">{{len .Data.Steps}}</span></div>
+  <div class="unit-label"><h2>Steps</h2><span class="count">{{len .Data.Steps}}</span>
+    <div class="help">
+      <button type="button" popovertarget="about-steps" aria-label="About the steps">?</button>
+      <div id="about-steps" popover>
+        <p>Steps run in this order, as you, against the real services. Each is checked again just before it runs, and a step that does not succeed stops the ones after it. The arguments and the answers are kept with the draft.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     {{- if .Data.Steps}}
     <ol class="steps">
@@ -70,7 +77,6 @@
     {{- else}}
     <p class="empty">This draft has no steps{{if .Data.Open}} yet. The agent adds them{{end}}.</p>
     {{- end}}
-    <p class="hint">Steps run in this order, as you, against the real services. Each is checked again just before it runs, and a step that does not succeed stops the ones after it. The arguments and the answers are kept with the draft.</p>
   </div>
 </section>
 

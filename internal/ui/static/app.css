@@ -70,6 +70,7 @@
   --label: 7rem;
   --column: 16rem;
   --number: 2rem;
+  --mark: 1.5rem;
   --drop: 10vh;
   --toast: 22rem;
   --radius: 6px;
@@ -1026,6 +1027,77 @@ p.planned {
 .solo .flash,
 .unit-body .flash {
   margin: 0 0 var(--s4);
+}
+
+/* help: a "?" beside a heading, and the explanation it opens over the
+ * page. The explanation is a popover, so the browser closes it on Escape
+ * and on a press anywhere else. Where the browser can place one thing by
+ * another it opens beside its button, and otherwise near the top. */
+.help {
+  display: inline-flex;
+  align-self: center;
+  /* The button is taller than the heading's line, which it must not grow. */
+  margin-block: calc((1lh - var(--mark)) / 2);
+}
+
+.help > button {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--mark);
+  block-size: var(--mark);
+  padding: 0;
+  background: none;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--pill);
+  color: var(--ink-dim);
+  font: 600 var(--t-small) / 1 var(--sans);
+  cursor: pointer;
+}
+
+.help > button:hover,
+.help:has(:popover-open) > button {
+  background: var(--surface-high);
+  border-color: var(--ink-dim);
+  color: var(--ink);
+}
+
+.help > [popover] {
+  inline-size: min(var(--dialog), calc(100vw - var(--s6)));
+  max-block-size: calc(100dvh - var(--s6));
+  margin-block: var(--drop) auto;
+  padding: var(--s3) var(--s4);
+  overflow: auto;
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--lift) var(--shadow);
+  font-size: var(--t-body);
+  font-weight: 400;
+}
+
+.help > [popover] > :last-child {
+  margin-bottom: 0;
+}
+
+@supports (position-area: block-end) and (anchor-scope: --help) {
+  .help {
+    anchor-scope: --help;
+  }
+
+  .help > button {
+    anchor-name: --help;
+  }
+
+  .help > [popover] {
+    position-anchor: --help;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+    inset: auto;
+    margin-block: var(--s1);
+    /* Kept off the edge of a narrow screen, where it is moved to fit. */
+    margin-inline: 0 var(--s3);
+  }
 }
 
 .hint {

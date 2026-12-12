@@ -27,7 +27,14 @@
 {{- end}}
 
 <section class="unit" id="connections">
-  <div class="unit-label"><h2>Connections</h2><span class="count">{{len .Data.Connections}}</span></div>
+  <div class="unit-label"><h2>Connections</h2><span class="count">{{len .Data.Connections}}</span>
+    <div class="help">
+      <button type="button" popovertarget="about-connections" aria-label="About the connections of a rack">?</button>
+      <div id="about-connections" popover>
+        <p>A rack offers the tools of the connections it includes. Open a connection to set each tool. The same tool can be direct in one rack and off in another.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     {{- if .Data.Connections}}
     <div class="scroll" role="region" aria-label="Connections in this rack" tabindex="0">
@@ -53,13 +60,19 @@
     {{- else}}
     <p class="empty">This rack includes no connection yet, so it offers nothing.</p>
     {{- end}}
-    <p class="hint">A rack offers the tools of the connections it includes. Open a connection to set each tool. The same tool can be direct in one rack and off in another.</p>
   </div>
 </section>
 
 {{- if .Data.Raises}}
 <section class="unit" id="raises">
-  <div class="unit-label"><h2>Raised now</h2><span class="count">{{len .Data.Raises}}</span></div>
+  <div class="unit-label"><h2>Raised now</h2><span class="count">{{len .Data.Raises}}</span>
+    <div class="help">
+      <button type="button" popovertarget="about-raises" aria-label="About raises">?</button>
+      <div id="about-raises" popover>
+        <p>These tools are draft or custom in this rack, and a call to them runs at once until the time shown. Open a tool's connection to end its raise.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     <div class="scroll" role="region" aria-label="Tools raised in this rack" tabindex="0">
       <table class="data collapse">
@@ -77,13 +90,21 @@
         </tbody>
       </table>
     </div>
-    <p class="hint">These tools are draft or custom in this rack, and a call to them runs at once until the time shown. Open a tool's connection to end its raise.</p>
   </div>
 </section>
 {{- end}}
 
 <section class="unit" id="include">
-  <div class="unit-label"><h2>Include a connection</h2></div>
+  <div class="unit-label"><h2>Include a connection</h2>
+    {{- if .Data.Others.Options}}
+    <div class="help">
+      <button type="button" popovertarget="about-include" aria-label="About including a connection">?</button>
+      <div id="about-include" popover>
+        <p>Including brings every tool the connection offers. Start with off to turn tools on one by one, or with direct to offer them all and turn off the ones you do not want. A tool the server adds later is never direct until you have looked at it.</p>
+      </div>
+    </div>
+    {{- end}}
+  </div>
   <div class="unit-body">
     {{- if .Data.Others.Options}}
     <form method="post" action="{{.Data.IncludeURL}}" class="stack">
@@ -92,7 +113,6 @@
       {{- template "select" .Data.Start}}
       <button type="submit" class="button">Include</button>
     </form>
-    <p class="hint">Including brings every tool the connection offers. Start with off to turn tools on one by one, or with direct to offer them all and turn off the ones you do not want. A tool the server adds later is never direct until you have looked at it.</p>
     {{- else if .Data.Connections}}
     <p class="empty">Every connection you have is in this rack. <a href="{{.Data.ConnectionsURL}}#new-connection">Add another connection</a>.</p>
     {{- else}}
@@ -102,13 +122,19 @@
 </section>
 
 <section class="unit" id="agents">
-  <div class="unit-label"><h2>Give it to an agent</h2></div>
+  <div class="unit-label"><h2>Give it to an agent</h2>
+    <div class="help">
+      <button type="button" popovertarget="about-agents" aria-label="About giving a rack to an agent">?</button>
+      <div id="about-agents" popover>
+        <p>An access token is made for one rack and is never served another, unless you made it to manage. Whoever starts the agent chooses its rack: no message the agent sends changes it.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     <dl class="facts">
       <dt>As a program</dt><dd>Have the agent start <code>{{.Data.Command}}</code></dd>
       <dt>Over HTTP</dt><dd>Make an <a href="{{.Data.AccountURL}}">access token</a> for this rack, and give the agent the token and this MCP address: <code>{{.Data.AgentAddress}}</code></dd>
     </dl>
-    <p class="hint">An access token is made for one rack and is never served another, unless you made it to manage. Whoever starts the agent chooses its rack: no message the agent sends changes it.</p>
   </div>
 </section>
 {{end}}

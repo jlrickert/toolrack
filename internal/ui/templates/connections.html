@@ -39,7 +39,15 @@
      change nothing else on the page. */}}
 {{define "part-connections"}}
 <section class="unit" id="connections">
-  <div class="unit-label"><h2>Yours</h2><span class="count" id="connections-count">{{.Data.Shown}}</span></div>
+  <div class="unit-label"><h2>Yours</h2><span class="count" id="connections-count">{{.Data.Shown}}</span>
+    <div class="help">
+      <button type="button" popovertarget="about-connections" aria-label="About connections">?</button>
+      <div id="about-connections" popover>
+        <p>A connection is an MCP server that toolrack reaches for you. Only you see it, and only your agents can use its tools. An agent sees a tool as <code>connection__tool</code>.</p>
+        <p>A server on your own machine is reached through a relay. Add one from the relay's page, under <a href="{{.Data.RelaysURL}}">Relays</a>. A hosted service reaches an account of yours through a service this server's operator runs: you sign in on the connection's page, with no address or token to enter, and what the service holds for you is erased when you remove the connection.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     {{- template "filters" .Data.Filter}}
     <div id="connections-rows">
@@ -87,8 +95,6 @@
     {{- end}}
     {{- end}}
     </div>
-    <p class="hint">A connection is an MCP server that toolrack reaches for you. Only you see it, and only your agents can use its tools. An agent sees a tool as <code>connection__tool</code>.</p>
-    <p class="hint">A server on your own machine is reached through a relay. Add one from the relay's page, under <a href="{{.Data.RelaysURL}}">Relays</a>. A hosted service reaches an account of yours through a service this server's operator runs: you sign in on the connection's page, with no address or token to enter, and what the service holds for you is erased when you remove the connection.</p>
   </div>
 </section>
 {{end}}
