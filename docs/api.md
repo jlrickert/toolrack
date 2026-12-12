@@ -67,7 +67,21 @@ A shared namespace's [groups](web-interface.md#groups) are for its owners and ad
 | `PUT /api/v1/namespaces/NAME/groups/GROUP/members/USERNAME` | Puts a member of the namespace in the group. Status 422 for somebody who is not in the namespace. |
 | `DELETE /api/v1/namespaces/NAME/groups/GROUP/members/USERNAME` | Takes them out of the group. |
 
-Inviting, withdrawing, changing a role, removing, and every change to a group need an owner's or administrator's sign-in or token that may manage. Answering an invitation and leaving are yours alone: they need a sign-in, and no token does them. A member's requests for what the namespace holds, its connections, drafts and calls, answer 403.
+### Policies
+
+A shared namespace's [policies](web-interface.md#policies) say who is given each of its racks. They are for its owners and administrators: a member's requests answer 403. A server whose `capabilities` include `policies` has these.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/namespaces/NAME/policies` | One policy for each rack, the default first, as `{"policies": [...]}`: the `rack`, whether `everyone` is given it, and the `groups` and `members` given it by name. |
+| `PUT /api/v1/namespaces/NAME/policies/RACK/everyone` | Gives the rack to all members. |
+| `PUT /api/v1/namespaces/NAME/policies/RACK/groups/GROUP` | Gives it to a group. |
+| `PUT /api/v1/namespaces/NAME/policies/RACK/members/USERNAME` | Gives it to one member. Status 422 for somebody who is not in the namespace. |
+| `DELETE` of any of the three | Takes it back. Somebody given the rack another way keeps it. Status 404 when it was not given so. |
+
+For a member, `GET /api/v1/namespaces/NAME/racks` lists the racks they are given, and a rack they are not given answers 404 wherever it is named, as a rack nobody made does.
+
+Inviting, withdrawing, changing a role, removing, and every change to a group or a policy need an owner's or administrator's sign-in or token that may manage. Nothing asked through the agent endpoint changes any of them. Answering an invitation and leaving are yours alone: they need a sign-in, and no token does them. A member's requests for what the namespace holds, its connections, drafts and calls, answer 403.
 
 | Request | What it does |
 | --- | --- |
@@ -176,7 +190,7 @@ Reading drafts needs a credential that reads. Applying, sending back and discard
 | --- | --- |
 | `GET /api/v1/account` | Who you are, where you are signed in, and your tokens. |
 | `GET /api/v1/account/tokens` | Your tokens that still work, the newest first, as `{"tokens": [...]}`. Never a token itself. |
-| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it: a rack of your own namespace by its name, or one of a shared namespace you are in by its address, `"@team/review"`. A token that manages is held to no rack, so one with a `"rack"` other than your own `default` is refused with status 422. |
+| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it: a rack of your own namespace by its name, or one you may use in a shared namespace by its address, `"@team/review"`. A token that manages is held to no rack, so one with a `"rack"` other than your own `default` is refused with status 422. |
 | `DELETE /api/v1/account/tokens/ID` | Revokes a token. The `id` is in the list and in the answer to making one. |
 | `POST /api/v1/account/sign-ins` | Approves or denies a `toolrack login` that shows a code: `{"user_code": "ABCD-EFGH", "approve": true}`. |
 | `DELETE /api/v1/account/sign-ins/ID` | Signs a machine out. |

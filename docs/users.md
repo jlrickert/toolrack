@@ -154,7 +154,7 @@ A sign-in acts as you. Through the [REST API](api.md) it may do everything you m
 
 An access token lets a script or an agent act as you. It looks like `trk_` followed by 64 characters.
 
-You make one on your account page, give it a name, choose the [rack](connections.md#racks) it is for, when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. The racks offered are those of your own namespace and of the shared namespaces you are in. An agent that uses the token is given that rack and no other, and removing the rack, or the shared namespace it is in, revokes the token. So does leaving that namespace or being removed from it. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
+You make one on your account page, give it a name, choose the [rack](connections.md#racks) it is for, when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. The racks offered are those of your own namespace and the ones you may use in the shared namespaces you are in. An agent that uses the token is given that rack and no other, and removing the rack, or the shared namespace it is in, revokes the token. So does leaving that namespace or being removed from it. A token for a rack that a [policy](web-interface.md#policies) no longer gives you is served nothing until it does again. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
 
 The `toolrack token` commands do the same from a terminal or a script:
 

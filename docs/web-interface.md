@@ -42,11 +42,9 @@ A **shared namespace** is nobody's own. It has members, and what is added to it 
 
 - **Who makes one.** An administrator, under **Administration**, **Namespaces**: they name it and the user who becomes its **owner**. The administrator is not in a namespace they made for someone else, and cannot open it. On the same page an administrator can let every person make their own, up to a number for each person (10 unless changed). **New namespace** then appears on everyone's `/namespaces` page.
 - **Its name** follows the rule for usernames, and usernames and namespaces share their names: a namespace cannot take a user's name, nor a user a namespace's. It cannot be changed later.
-- **What it has.** Connections to servers by their address, racks, drafts and calls, as your own namespace has. It starts with one rack, `default`. Relays, projects and hosted connections stay in each person's own namespace, so a shared namespace has no **Relays** page.
-- **Tokens.** Your account page offers the racks of the shared namespaces you are in when you make an access token. An agent given such a token is served that rack.
+- **What it has.** Connections to servers by their address, racks, drafts and calls, as your own namespace has. It starts with one rack, `default`, given to all of its members. Relays, projects and hosted connections stay in each person's own namespace, so a shared namespace has no **Relays** page.
+- **Tokens.** Your account page offers the racks you may use in the shared namespaces you are in when you make an access token: every rack of one you run, and the racks you are [given](#policies) in one you are a member of. An agent given such a token is served that rack.
 - **Removing one.** Its owner removes it from its overview. Its connections and their credentials, its racks, its drafts and its record of calls go with it, and the tokens made for its racks stop working.
-
-**Policies** is under **Sharing** in a shared namespace's navigation, and is [planned](#planned-pages).
 
 ### Members
 
@@ -54,11 +52,9 @@ Everybody in a shared namespace has one of three roles.
 
 | Role | What they do there |
 | --- | --- |
-| Member | Uses it: opens it, sees the names of its racks and who is in it, makes an access token for one of its racks, and has an agent served that rack. Its connections, tools, drafts and record of calls are not shown to them. |
+| Member | Uses it: opens it, sees who is in it and the names of the racks they are [given](#policies), makes an access token for one of those, and has an agent served it. Its connections, tools, drafts and record of calls are not shown to them. |
 | Administrator | Also runs it: everything a person does in their own namespace, and inviting, changing a role, and removing a member. |
 | Owner | Also removes the namespace, and makes, unmakes or removes an owner. |
-
-Until policies are built, a member may be served any rack of the namespace.
 
 - **Joining.** An owner or administrator presses **Invite** on the **Members** page and types a username, as a member or as an administrator. The answer is the same whether or not anybody has that username, and the invitation is listed until it is answered or withdrawn. It waits for the person who had the username when it was sent: somebody who takes the name later does not get it.
 - **Answering.** A count beside **All namespaces** says an invitation waits. The person accepts or declines it on `/namespaces`, and is shown nothing of the namespace until they accept. Nobody is put in a namespace by somebody else.
@@ -69,12 +65,22 @@ A member's navigation has **Overview**, **Racks** and **Members**. The other pag
 
 ### Groups
 
-A **group** is a named set of a shared namespace's members, so that a rack is given to a team and not to each person in it. Being in a group changes nothing by itself: a group is there to be named in a policy, and policies are planned.
+A **group** is a named set of a shared namespace's members, so that a rack is given to a team and not to each person in it. Being in a group changes nothing by itself: a group is there to be named in a [policy](#policies).
 
 - **Who runs them.** The namespace's owners and administrators, on the **Groups** page: **New group** makes one with nobody in it, and each group has the form that adds a member and the buttons that take one out and remove the group. A member is not shown the groups.
 - **A group's name** follows the rule for usernames and is one of a kind in its namespace. Two namespaces can each have a group with the same name, and they have nothing to do with each other.
 - **Who can be in one.** Only a member of the namespace, and in as many of its groups as you like. Somebody who leaves the namespace, or is removed from it, is out of its groups too. Invited again, they are in none until added.
-- **Removing a group** takes nobody out of the namespace.
+- **Removing a group** takes nobody out of the namespace. What the group was given is no longer given by it.
+
+### Policies
+
+A **policy** says who is given a rack of a shared namespace: all members, a group, or one member. It names a rack and never a tool: which tools a rack offers, and how each call runs, is set on the [rack](connections.md#racks).
+
+- **What a member is served.** The racks a policy gives them, by name, as one of a group, or with all members, and no other. A rack they are not given is not there for them: it is not on their **Racks** page, no access token is made for it, and an agent that names it is told it is not found. A member who is given no rack is served nothing in the namespace.
+- **Owners and administrators** use every rack, whatever its policy says.
+- **How a namespace starts.** Its `default` rack is given to all members. A rack made later is given to nobody until you say.
+- **Changing one.** On the **Policies** page each rack lists what it is given to, with **Take back** beside each, and the form that gives it to something more. A change holds from a member's next request: an access token made for a rack stops being served when the rack is taken back from its person, and is served again if it is given back.
+- **What goes with what.** Removing a rack removes its policy. Removing a group takes back what the group was given. A member who leaves loses what they were given by name.
 
 ## Planned pages
 
