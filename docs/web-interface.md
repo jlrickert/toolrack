@@ -13,8 +13,9 @@
 | `/@NAME/relays/RELAY` | Its owner | One relay. A machine's: the servers it offers, each with the connection that uses it or the form that adds one. A project's: its servers, their tools, and the mode the project's file gives each. Both: disconnecting it and forgetting it. |
 | `/@NAME/calls` | Its owner | The calls agents made through the namespace, newest first. |
 | `/@NAME/racks` | Its owner | Its [racks](connections.md#racks): each one's address, how many tools it offers, how many access tokens are for it, and the form that makes one. |
-| `/@NAME/racks/RACK` | Its owner | One rack: the connections it includes, with their tools counted by mode, the form that includes one, how to give the rack to an agent, and its removal. |
-| `/@NAME/racks/RACK/connections/CONNECTION` | Its owner | One connection in one rack: its starting mode and each tool's mode there. |
+| `/@NAME/connections/CONNECTION/tools/ID` | Its owner | One tool: everything its server says about it. Every list of tools shows the same under a tool's row, with **Details**. |
+| `/@NAME/racks/RACK` | Its owner | One rack: the connections it includes, with their tools counted by mode, the button that includes one, how to give the rack to an agent, and its removal. Pressing a connection opens it under its row, and `?open=CONNECTION` in the address says which is open. |
+| `/@NAME/racks/RACK/connections/CONNECTION` | Its owner | One connection in one rack, on a page of its own: its starting mode and each tool's mode there. It is what the rack's page shows when the connection is open. |
 | `/@NAME/drafts` | Its owner | The [drafts](drafts.md) agents wrote, the ones waiting for you first. |
 | `/@NAME/drafts/ID` | Its owner | One draft: its steps as they will be sent, and applying, sending back or discarding it. |
 | `/account` | Signed-in users | Your username and role, the browsers you are signed in on, the machines whose command line is signed in, and your access tokens, each with the rack it is for. |

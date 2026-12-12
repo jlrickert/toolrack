@@ -166,7 +166,7 @@ Changes take effect on the agent's next request. A tool you turn off is gone fro
 
 | What the agent reports                                | What to do                                                                 |
 | ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| No tools                                              | Set the tools you want to **direct** on the connection's page, in the rack the agent is given. `toolrack whoami` says which that is. |
+| No tools                                              | Set the tools you want to **direct** in the rack the agent is given: open the rack, then press the connection's row. `toolrack whoami` says which that is. |
 | `There is no such rack here.`                         | The rack named where the agent is started does not exist, or is not yours. Check `--rack`, `TOOLRACK_RACK`, the project's `.toolrack.yaml`, and your `toolrack.yaml`. `toolrack racks` lists yours. |
 | `This access token was made for another rack`         | The request names a rack, and the token cannot manage and is for a different one. Stop naming a rack (check `.toolrack.yaml`), or make a token for that rack. |
 | `does not offer "racks"`                              | The server is older than racks. Upgrade `toolrackd`, or stop naming a rack. |

@@ -81,9 +81,10 @@ A rack is a named set of your connections, with a mode for each of their tools. 
 Every namespace starts with one rack, `default`. An agent that names no rack is given it, so with one rack nothing here changes how toolrack works. Make another when two agents should see different tools: one rack for the agent that reviews code, another for the one that writes to your notes.
 
 - **Make one** with **New rack** on the **Racks** page, which opens a dialog for its name. Its name is lower-case letters and digits, in groups joined by single hyphens. A namespace can have 32. A new rack offers nothing.
-- **Include a connection** on the rack's page, with a **starting mode**: the mode every tool of the connection has in the rack until you give a tool its own. Start with off to turn tools on one by one, with direct to offer them all and turn off the ones you do not want, or with draft to let an agent propose anything and run nothing unread.
-- **Set its tools** by opening the connection from the rack's page. Each tool has a row of five buttons, each a picture whose name shows when the pointer rests on it: **Auto**, which follows the starting mode, **Direct**, **Draft**, **Custom** and **Off**. The **?** beside **Tools** says what each does. Pressing one sets the mode at once; there is nothing to save. Custom needs a [rule](#rules), and cannot be pressed for a tool that has none yet: **Rule**, beside the buttons, opens the rule editor. The starting mode has the same buttons at the top of the page. An agent sees a change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
-- **Take a connection out** with **Remove from rack** on that page. The rack stops offering its tools, and the modes you set for them there are forgotten. The connection itself is kept.
+- **Include a connection** with the button at the top of the rack's page, which opens a dialog. It asks for a **starting mode**: the mode every tool of the connection has in the rack until you give a tool its own. Start with off to turn tools on one by one, with direct to offer them all and turn off the ones you do not want, or with draft to let an agent propose anything and run nothing unread.
+- **Set its tools** by pressing the connection's row on the rack's page. It opens there, under its row; pressing it again closes it, and opening another closes the first. Which one is open is in the page's address, so a reload or a bookmark keeps it. Each tool has a row of five buttons, each a picture whose name shows when the pointer rests on it: **Auto**, which follows the starting mode, **Direct**, **Draft**, **Custom** and **Off**. The **?** beside **Tools** says what each does. Pressing one sets the mode at once; there is nothing to save. Custom needs a [rule](#rules), and cannot be pressed for a tool that has none yet: **Rule**, beside the buttons, opens the rule editor. The starting mode has the same buttons over the tools. An agent sees a change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
+- **Read what a tool is** with **Details** under its row: [what its server says about it](#what-a-server-says-about-a-tool).
+- **Take a connection out** with **Remove from rack**, under its tools. The rack stops offering its tools, and the modes you set for them there are forgotten. The connection itself is kept.
 - **Give it to an agent** with an access token made for the rack, or by naming it where the agent is started. See [Connecting an agent](agents.md#choosing-the-rack).
 - **Remove it** on the rack's own page. Removing a rack revokes the access tokens made for it, at once. `default` cannot be removed.
 
@@ -130,6 +131,20 @@ A connection's starting mode cannot be custom: a rule is written for one tool's 
 ### Tools a server adds later
 
 A starting mode of direct or draft covers the tools the connection had when you set it. A tool the server adds afterwards is off in that rack and marked **added since**, however the connection started: nothing becomes callable that you have not seen. Give the tool a mode, or set the starting mode again, which takes in every tool there is by then.
+
+## What a server says about a tool
+
+Under each tool in a list is **Details**, which opens to everything the tool's server says about it. The tool also has a page of its own with the same, reached from the link inside when the browser runs no scripts.
+
+- Its title and its whole description.
+- What the server says a call does: that the tool only reads, that it may delete or overwrite, that repeating a call changes nothing more, that it reaches outside its own system or stays inside it. A server may leave any of these unsaid, and then nothing is shown for it.
+- **What it takes**: each field of a call's arguments, with its kind, whether it is required, the server's description, the values it allows and the value it starts from. A field inside another is written with its path, such as `filter.labels`, and one inside a list as `items[].name`.
+- **What it returns**: the same for the result, when the server sent a schema of it.
+- **Raw schema**: both schemas as the server sent them.
+
+All of it is the server's own account. toolrack keeps it as text, shows it as text, and checks none of it: a tool that says it only reads can still write. What a call may do is yours to say, with the tool's mode.
+
+toolrack reads this when it lists a server's tools, so a connection added by an older version shows it after **List tools again**. A change to what a server says a call does, or to the schema of the result, does not hold a tool back; a change to its title, description or arguments does, as the next section says. An agent is sent a tool's name, title, description and arguments, and none of the rest.
 
 ## When a tool changes
 

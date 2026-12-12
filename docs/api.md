@@ -42,6 +42,7 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | `GET /api/v1/namespaces/~/connections/NAME/setup` | Where a [hosted connection](hosted.md)'s account stands, and what you can do next. 404 for any other connection. |
 | `POST /api/v1/namespaces/~/connections/NAME/setup` | Takes one step of that setup: `{"action": "sign-in", "fields": {"phone": "..."}}`. The answer is where the account then stands. |
 | `POST /api/v1/namespaces/~/connections/NAME/tools` | Decides about several tools in one request: modes to set, and changed definitions to accept. |
+| `GET /api/v1/namespaces/~/connections/NAME/tools/ID` | One tool, by its `id`, with [everything its server says about it](connections.md#what-a-server-says-about-a-tool) and its mode in the default rack, or in the one `rack` names. |
 | `DELETE /api/v1/namespaces/~/connections/NAME` | Removes the connection, its tools and its credential. |
 | `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first, each with its rack. `outcome` and `q` narrow them. |
 | `GET /api/v1/namespaces/~/drafts` | The namespace's [drafts](drafts.md), open ones first. `state`, `q`, `limit` and `offset` choose which. |
@@ -55,7 +56,7 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | `DELETE /api/v1/namespaces/~/relays/NAME` | Forgets the relay: it is disconnected, and the connections that use it are removed with their tools. Needs a credential that manages. |
 | `GET /api/v1/namespaces/~/racks` | The namespace's racks, each with its address, the tools it offers, and the tokens made for it. |
 | `POST /api/v1/namespaces/~/racks` | Makes a rack: `{"name": "review"}`. It offers nothing until it includes a connection. |
-| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections and its live `raises`. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are `direct`, `draft` and `custom` in the rack. |
+| `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections and its live `raises`. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are `direct`, `draft` and `custom` in the rack. With `open=CONNECTION` the answer also has `open`: that connection as the rack has it, with its tools, as the request for a connection in a rack answers; `q`, `state`, `limit` and `offset` choose which tools. 404 when the rack does not include it. |
 | `PUT /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Includes a connection in the rack: `{"mode": "off"}`, `{"mode": "direct"}` or `{"mode": "draft"}`, the mode its tools start at. For a connection already in the rack it sets that mode again. |
 | `GET /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | A connection as the rack has it, with its tools and their modes there. `q`, `state`, `limit` and `offset` choose which tools. 404 when the rack does not include it. |
 | `DELETE /api/v1/namespaces/~/racks/NAME/connections/CONNECTION` | Takes the connection out of the rack, and forgets the modes set for its tools there. |

@@ -27,7 +27,7 @@ toolrack raise deploy__run --rack review --for 10m
 
 Without `--rack`, the rack is the one an agent started in that directory is given, the same one `toolrack whoami` shows. The agent's next call to the tool runs. Nothing is restarted.
 
-In the browser, open the rack, then the connection. Tick the tools, choose how long, and press **Raise**. Only a tool that can be raised has a box.
+In the browser, open the rack, then press the connection's row to open it. Tick the tools, choose how long, and press **Raise**. Only a tool that can be raised has a box.
 
 Raising a tool again replaces its time.
 
@@ -39,7 +39,7 @@ toolrack lower notes__write
 toolrack lower --all
 ```
 
-`toolrack raises` lists what is raised in the rack, and until when. `toolrack lower` ends a raise before its time. In the browser, the rack's page lists what is raised now, and the connection's page in the rack has **End** beside a raised tool.
+`toolrack raises` lists what is raised in the rack, and until when. `toolrack lower` ends a raise before its time. In the browser, the rack's page lists what is raised now, and the connection, opened there, has **End** beside a raised tool.
 
 Setting a tool's own mode in the rack also ends its raise.
 
