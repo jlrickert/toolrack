@@ -24,7 +24,7 @@ Managing a namespace is adding, changing and removing its connections and choosi
 
 An agent is a different matter. What an agent asks through the MCP endpoint (`/api/v1/mcp`) lists and calls tools and does nothing else, whatever its token may do here.
 
-A request to the MCP endpoint is served one [rack](connections.md#racks). A token that cannot manage is served the rack it was made for. Any other credential, a token made to manage included, names one in the `Toolrack-Rack` header, as `@NAME/RACK` or a rack's name alone, and is served `default` without it. A token that cannot manage and names a rack other than its own is refused with status 403, a rack that is not there or not yours is 404, and a header sent twice or empty is 400.
+A request to the MCP endpoint is served one [rack](connections.md#racks). A token that cannot manage is served the rack it was made for. Any other credential, a token made to manage included, names one in the `Toolrack-Rack` header, as `@NAME/RACK` or a rack's name alone, and is served `default` without it. A token that cannot manage and names a rack other than its own is refused with status 403, as is any request for a rack of a [frozen](web-interface.md#a-frozen-namespace) namespace, a rack that is not there or not yours is 404, and a header sent twice or empty is 400.
 
 A request may also name a [project](projects.md) in the `Toolrack-Project` header, by the key its relay gave it. A sign-in or a managing token served a rack of its own namespace is then served that project's tools too. A key that names no project of yours serves none and is no error, and a token that cannot manage is served its rack alone. A server whose `capabilities` include `projects` reads the header.
 
@@ -34,11 +34,13 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 
 | Request | What it does |
 | --- | --- |
-| `GET /api/v1/namespaces` | The namespaces you are in: your own first, then the shared ones, each with your `role` there. `may_make` says whether you may make a shared one, and `most_per_person` how many one person may own. |
+| `GET /api/v1/namespaces` | The namespaces you are in: your own first, then the shared ones, each with your `role` there, and `"frozen": true` for one that is [frozen](web-interface.md#a-frozen-namespace). `may_make` says whether you may make a shared one, and `most_per_person` how many one person may own. |
 | `POST /api/v1/namespaces` | Makes a shared namespace: `{"name": "team"}`. You become its owner. An administrator may name another user as `"owner"`. Refused with status 422 when only an administrator makes them here, when you own as many as one person may, or when the name is taken or not a name. |
 | `DELETE /api/v1/namespaces/NAME` | Removes a shared namespace with everything it holds. Its owner only. The tokens made for its racks stop working. |
 
 These three need a sign-in or a token that may manage, like every change below. A server whose `capabilities` include `shared-namespaces` has them.
+
+A build with extensions may refuse the making of a namespace or an invitation to one, with status 422 and its own words. Every change to a frozen namespace, and the making of an access token for one of its racks, is refused with status 422. Reading it, leaving it and removing it answer as before.
 
 ### Members
 

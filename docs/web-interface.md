@@ -82,6 +82,17 @@ A **policy** says who is given a rack of a shared namespace: all members, a grou
 - **Changing one.** On the **Policies** page each rack lists what it is given to, with **Take back** beside each, and the form that gives it to something more. A change holds from a member's next request: an access token made for a rack stops being served when the rack is taken back from its person, and is served again if it is given back.
 - **What goes with what.** Removing a rack removes its policy. Removing a group takes back what the group was given. A member who leaves loses what they were given by name.
 
+### A frozen namespace
+
+A shared namespace can be **frozen**. Every page of a frozen namespace says so at its top, and `/namespaces` lists it as **shared, frozen**.
+
+- **What stays.** Everything in it can be read as before: its connections, racks, drafts, members and record of calls.
+- **What stops.** Nothing in it is changed: no connection, rack, tool, group or policy, and no member's role. Nobody is invited, and an invitation that waits cannot be accepted until the namespace is thawed. No access token is made for its racks, and no agent is served from it, with a token made earlier or any other credential: the agent is told the namespace is frozen. A form that would change something is refused with the same words.
+- **What you can still do.** Leave it, and, as its owner, remove it.
+- **Your own namespace** is never frozen.
+
+toolrack freezes no namespace by itself, and has no page or command that does. A build of `toolrackd` with [extensions](#shared-namespaces-and-extensions) may, and thaws it again; the freeze holds, and ends, from the next request.
+
 ## Planned pages
 
 A page that has its place and is not built yet is marked **planned**, in the navigation and under its own heading. It says what it will hold and shows nothing else: no sample data, and nothing you can press.
@@ -162,6 +173,35 @@ An extension's page supplies its content, and toolrack puts it under the page's 
 A page is answered for a `GET` and changes nothing. A form on it posts to a route of the extension's own, placed behind `env.Auth.RequireAdmin` or `RequireSession`, and carries the session's token in a hidden field: `daemon.FormTokenField` names the field and `daemon.FormToken` gives its value. toolrackd refuses a browser's request that changes state without it, before the route is reached.
 
 Set `TOOLRACK_DEV_GALLERY=1` to serve a page of every part, in each of its states, at `/admin/components`. The class names shown there are stable.
+
+### Shared namespaces and extensions
+
+An extension can be asked before a shared namespace grows, and can freeze one. It registers its questions from `Init`:
+
+```go
+func (e *ext) Init(ctx context.Context, env daemon.Env) error {
+    return env.Namespaces.Gate(daemon.NamespaceGate{
+        Make: func(ctx context.Context, n daemon.NewNamespace) error {
+            if !e.mayOwnAnother(n.OwnerID) {
+                return daemon.Refuse("You own as many namespaces as you may here.")
+            }
+            return nil
+        },
+        Invite: func(ctx context.Context, n daemon.SharedNamespace, inviterID int64) error {
+            if n.Members+n.Invitations >= e.places(n.ID) {
+                return daemon.Refuse("This namespace is full. Take somebody out, or withdraw an invitation, first.")
+            }
+            return nil
+        },
+    })
+}
+```
+
+- `Make` is asked before a shared namespace is made, and `Invite` before somebody is invited to one. Either may be left out. Without an extension the answer to both is yes.
+- A question answers `nil` for yes. The text given to `daemon.Refuse` is shown to the person who asked, on the page or in the API's answer with status 422. Any other error fails the request: nobody is let through on a guess.
+- A question is asked once toolrackd knows that whoever asks may do such a thing at all. What is asked for can still be refused afterwards, as a name that is taken is. Two requests at the same moment are both asked before either is done, so an extension that counts places counts again afterwards.
+- `env.Namespaces.ByID` and `ByName` return a shared namespace's id, its name, how many members it has, how many invitations to it wait, and whether it is frozen. They say nothing of who is in it or what it holds.
+- `env.Namespaces.Freeze` and `Thaw` take a shared namespace's id and [freeze](#a-frozen-namespace) it or end that. `daemon.NamespaceFrom` says on an extension's page whether the namespace it is served in is frozen.
 
 ## Reaching it from elsewhere
 

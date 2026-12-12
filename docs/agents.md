@@ -171,6 +171,7 @@ Changes take effect on the agent's next request. A tool you turn off is gone fro
 | No tools                                              | Set the tools you want to **direct** in the rack the agent is given: open the rack, then press the connection's row. `toolrack whoami` says which that is. |
 | `There is no such rack here.`                         | The rack named where the agent is started does not exist, or is not yours. Check `--rack`, `TOOLRACK_RACK`, the project's `.toolrack.yaml`, and your `toolrack.yaml`. `toolrack racks` lists yours. |
 | `This access token was made for another rack`         | The request names a rack, and the token cannot manage and is for a different one. Stop naming a rack (check `.toolrack.yaml`), or make a token for that rack. |
+| `This rack's namespace is frozen.`                    | The rack is in a shared namespace that is [frozen](web-interface.md#a-frozen-namespace). No agent is served from it until it is thawed. Give the agent a rack of your own meanwhile. |
 | `does not offer "racks"`                              | The server is older than racks. Upgrade `toolrackd`, or stop naming a rack. |
 | A tool it used before is gone                         | The server changed the tool, or stopped offering it. Open the connection's page. |
 | `toolrack is not signed in`                           | Run `toolrack login`, or create a new access token. |
