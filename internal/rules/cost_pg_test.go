@@ -186,6 +186,9 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 		// Its members, and for somebody who runs it the invitations that
 		// wait. A person with no invitation waiting pays nothing to be
 		// told so: how many wait comes with them.
+		// Its groups, each with who is in it, and its members, who can be
+		// put in one.
+		{"list the groups of a shared namespace", 2, func() error { _, err := b.core.Groups(ctx, owner.actor, "team"); return err }},
 		{"list the members of a shared namespace", 2, func() error { _, err := b.core.Members(ctx, owner.actor, "team"); return err }},
 		// A relay is read with the connections that use it, and a project's
 		// with their tools as well. The agent that works in a project is
@@ -427,6 +430,7 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 		{"/@team", 2},
 		{"/@team/racks", 2},
 		{"/@team/members", 3},
+		{"/@team/groups", 3},
 	}
 	for _, p := range pages {
 		for _, htmx := range []bool{false, true} {

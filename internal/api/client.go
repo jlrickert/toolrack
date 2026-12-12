@@ -538,6 +538,33 @@ func (c *Client) LeaveNamespace(ctx context.Context, namespace string) error {
 	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "membership"), nil, nil)
 }
 
+// Groups lists a shared namespace's groups, each with who is in it.
+func (c *Client) Groups(ctx context.Context, namespace string) (Groups, error) {
+	var out Groups
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "groups"), nil, &out)
+}
+
+// AddGroup makes a group in a shared namespace, with nobody in it.
+func (c *Client) AddGroup(ctx context.Context, namespace, name string) (Group, error) {
+	var out Group
+	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "groups"), NewGroup{Name: name}, &out)
+}
+
+// RemoveGroup removes a group of a shared namespace.
+func (c *Client) RemoveGroup(ctx context.Context, namespace, group string) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "groups", group), nil, nil)
+}
+
+// AddGroupMember puts a member of a shared namespace in one of its groups.
+func (c *Client) AddGroupMember(ctx context.Context, namespace, group, username string) error {
+	return c.rest(ctx, http.MethodPut, namespacePath(namespace, "groups", group, "members", username), nil, nil)
+}
+
+// RemoveGroupMember takes a member out of a group.
+func (c *Client) RemoveGroupMember(ctx context.Context, namespace, group, username string) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "groups", group, "members", username), nil, nil)
+}
+
 // Invitations lists the invitations that wait for the caller's answer.
 func (c *Client) Invitations(ctx context.Context) (Invitations, error) {
 	var out Invitations

@@ -103,7 +103,8 @@ func TestAProgramWorksWithSharedNamespacesOverREST(t *testing.T) {
 	require.True(t, api.IsProblem(err, api.ProblemNotFound))
 }
 
-// Rule: a program runs a shared namespace's members as the pages do. The
+// Rule: a program runs a shared namespace's members and groups as the
+// pages do. The
 // CLI's sign-in invites, and the person invited lists what waits for them
 // and answers; a member reads who is in the namespace and changes nobody;
 // and a person leaves at the namespace's membership.
@@ -150,6 +151,24 @@ func TestAProgramRunsMembersOverREST(t *testing.T) {
 	require.True(t, api.IsProblem(err, api.ProblemRefused), "what the namespace holds is for those who run it")
 	token, err := invited.CreateToken(ctx, api.NewToken{Name: "agent", Rack: "@team/default"})
 	require.NoError(t, err)
+
+	// Groups are for those who run it.
+	group, err := owner.AddGroup(ctx, "team", "reviewers")
+	require.NoError(t, err)
+	require.Equal(t, api.Group{Name: "reviewers", Members: []string{}}, group)
+	_, err = owner.AddGroup(ctx, "team", "reviewers")
+	require.True(t, api.IsProblem(err, api.ProblemInvalid))
+	require.NoError(t, owner.AddGroupMember(ctx, "team", "reviewers", "sam"))
+	require.True(t, api.IsProblem(owner.AddGroupMember(ctx, "team", "reviewers", "nobody"), api.ProblemInvalid))
+	groups, err := owner.Groups(ctx, "team")
+	require.NoError(t, err)
+	require.Equal(t, api.Groups{Groups: []api.Group{{Name: "reviewers", Members: []string{"sam"}}}}, groups)
+	_, err = invited.Groups(ctx, "team")
+	require.True(t, api.IsProblem(err, api.ProblemRefused))
+	require.True(t, api.IsProblem(invited.RemoveGroupMember(ctx, "team", "reviewers", "sam"), api.ProblemRefused))
+	require.NoError(t, owner.RemoveGroupMember(ctx, "team", "reviewers", "sam"))
+	require.NoError(t, owner.RemoveGroup(ctx, "team", "reviewers"))
+	require.True(t, api.IsProblem(owner.RemoveGroup(ctx, "team", "reviewers"), api.ProblemNotFound))
 
 	// Roles, the invitation that never reached anyone, and leaving.
 	require.NoError(t, owner.SetMemberRole(ctx, "team", "sam", "administrator"))

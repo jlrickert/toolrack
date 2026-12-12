@@ -437,6 +437,23 @@ type MemberChange struct {
 	Role string `json:"role"`
 }
 
+// Group is a named set of a shared namespace's members.
+type Group struct {
+	Name string `json:"name"`
+	// Members are the usernames of who is in it.
+	Members []string `json:"members"`
+}
+
+// Groups are the groups of a shared namespace, by name.
+type Groups struct {
+	Groups []Group `json:"groups"`
+}
+
+// NewGroup makes a group with nobody in it.
+type NewGroup struct {
+	Name string `json:"name"`
+}
+
 // Invitations are the invitations that wait for the caller's answer.
 type Invitations struct {
 	Invitations []Invitation `json:"invitations"`

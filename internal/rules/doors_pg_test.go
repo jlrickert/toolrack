@@ -689,6 +689,49 @@ var workflows = []workflow{
 		page: &request{method: "POST", path: "/@{me}/members/absent/remove", form: none},
 	},
 	{
+		name: "list a namespace's groups", kind: read, method: "Groups",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Groups(ctx, a, ns)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/groups"},
+		page: &request{method: "GET", path: "/@{me}/groups"},
+	},
+	{
+		// With no name, no group is made.
+		name: "make a group", kind: manage, method: "AddGroup",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.AddGroup(ctx, a, ns, "")
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/groups", json: `{}`},
+		page: &request{method: "POST", path: "/@{me}/groups", form: none},
+	},
+	{
+		name: "remove a group", kind: manage, method: "RemoveGroup",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.RemoveGroup(ctx, a, ns, "absent")
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/groups/absent"},
+		page: &request{method: "POST", path: "/@{me}/groups/absent/remove", form: none},
+	},
+	{
+		name: "put a member in a group", kind: manage, method: "AddGroupMember",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.AddGroupMember(ctx, a, ns, "absent", "absent")
+		},
+		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/groups/absent/members/absent"},
+		page: &request{method: "POST", path: "/@{me}/groups/absent/members", form: form("username", "absent")},
+	},
+	{
+		name: "take a member out of a group", kind: manage, method: "RemoveGroupMember",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.RemoveGroupMember(ctx, a, ns, "absent", "absent")
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/groups/absent/members/absent"},
+		page: &request{method: "POST", path: "/@{me}/groups/absent/members/absent/remove", form: none},
+	},
+	{
 		// once: asked of a shared namespace by one of several in it, they
 		// would be out of it.
 		name: "leave a namespace", kind: account, method: "LeaveNamespace", once: true,

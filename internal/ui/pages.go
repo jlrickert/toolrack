@@ -79,10 +79,7 @@ func namespacePages() []page {
 		{Title: "Drafts", Path: draftsPath, tools: true, runs: true, mount: (*handler).mountDrafts},
 		{Title: "Calls", Path: callsPath, tools: true, runs: true, mount: (*handler).mountCalls},
 		{Title: "Members", Path: membersPath, Group: "Sharing", shared: true, mount: (*handler).mountMembers},
-		{
-			Title: "Groups", Path: "/groups", Group: "Sharing", shared: true, runs: true,
-			Will: "Named sets of this namespace's members, so that a rack is given to a team and not to each person in it.",
-		},
+		{Title: "Groups", Path: groupsPath, Group: "Sharing", shared: true, runs: true, mount: (*handler).mountGroups},
 		{
 			Title: "Policies", Path: "/policies", Group: "Sharing", shared: true, runs: true,
 			Will: "Which racks each member or group is given. A policy names racks and never a tool: what a rack offers is set on the rack.",

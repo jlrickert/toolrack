@@ -72,6 +72,9 @@ const (
 	// answers their invitations below AccountPath, and leaves a namespace
 	// at its membership.
 	CapMembers = "members"
+	// CapGroups: a shared namespace has groups of its members below its
+	// address.
+	CapGroups = "groups"
 )
 
 // maxBodyBytes bounds a request's JSON body.
@@ -121,6 +124,11 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Delete("/membership", h.leaveNamespace)
 			r.Post("/invitations", h.invite)
 			r.Delete("/invitations/{id}", h.withdrawInvitation)
+			r.Get("/groups", h.groups)
+			r.Post("/groups", h.addGroup)
+			r.Delete("/groups/{group}", h.removeGroup)
+			r.Put("/groups/{group}/members/{member}", h.addGroupMember)
+			r.Delete("/groups/{group}/members/{member}", h.removeGroupMember)
 			r.Get("/calls", h.calls)
 			r.Get("/racks", h.racks)
 			r.Post("/racks", h.addRack)
@@ -457,6 +465,57 @@ func (h *rest) removeMember(w http.ResponseWriter, r *http.Request) {
 
 func (h *rest) leaveNamespace(w http.ResponseWriter, r *http.Request) {
 	if h.fail(w, r, h.core.LeaveNamespace(r.Context(), actor(r), namespaceIn(r))) {
+		return
+	}
+	h.done(w)
+}
+
+// A shared namespace's groups.
+
+func groupOf(g core.Group) Group {
+	return Group{Name: g.Name, Members: append([]string{}, g.Members...)}
+}
+
+func (h *rest) groups(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Groups(r.Context(), actor(r), namespaceIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := Groups{Groups: make([]Group, 0, len(v.Groups))}
+	for _, g := range v.Groups {
+		out.Groups = append(out.Groups, groupOf(g))
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) addGroup(w http.ResponseWriter, r *http.Request) {
+	var in NewGroup
+	if !h.read(w, r, &in) {
+		return
+	}
+	g, err := h.core.AddGroup(r.Context(), actor(r), namespaceIn(r), in.Name)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusCreated, groupOf(g))
+}
+
+func (h *rest) removeGroup(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.RemoveGroup(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "group"))) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) addGroupMember(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.AddGroupMember(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "group"), chi.URLParam(r, "member"))) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) removeGroupMember(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.RemoveGroupMember(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "group"), chi.URLParam(r, "member"))) {
 		return
 	}
 	h.done(w)
