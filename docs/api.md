@@ -26,6 +26,8 @@ An agent is a different matter. What an agent asks through the MCP endpoint (`/a
 
 A request to the MCP endpoint is served one [rack](connections.md#racks). A token that cannot manage is served the rack it was made for. Any other credential, a token made to manage included, names one in the `Toolrack-Rack` header, as `@NAME/RACK` or a rack's name alone, and is served `default` without it. A token that cannot manage and names a rack other than its own is refused with status 403, a rack that is not there or not yours is 404, and a header sent twice or empty is 400.
 
+A request may also name a [project](projects.md) in the `Toolrack-Project` header, by the key its relay gave it. A sign-in or a managing token served a rack of its own namespace is then served that project's tools too. A key that names no project of yours serves none and is no error, and a token that cannot manage is served its rack alone. A server whose `capabilities` include `projects` reads the header.
+
 ## Namespaces
 
 What you connect belongs to a namespace, and yours carries your username. In an address, `~` means your own.
@@ -47,6 +49,9 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 | `POST /api/v1/namespaces/~/drafts/ID/apply` | Starts the steps you name, of the version you read. Answers 202: the steps run afterwards. |
 | `POST /api/v1/namespaces/~/drafts/ID/note` | Sends the draft back to its agent: `{"note": "..."}`. |
 | `DELETE /api/v1/namespaces/~/drafts/ID` | Discards an open draft. Nothing in it runs. |
+| `GET /api/v1/namespaces/~/projects` | Your [projects](projects.md), the one forwarded last first: each with its `key`, its `label`, whether it is `connected`, and how many servers and tools it has. |
+| `GET /api/v1/namespaces/~/projects/KEY` | One project with its servers and each server's tools, with the mode the project's file gives each. |
+| `DELETE /api/v1/namespaces/~/projects/KEY` | Forgets the project: its servers and their tools are removed, and its forwarding stops. Needs a credential that manages. |
 | `GET /api/v1/namespaces/~/racks` | The namespace's racks, each with its address, the tools it offers, and the tokens made for it. |
 | `POST /api/v1/namespaces/~/racks` | Makes a rack: `{"name": "review"}`. It offers nothing until it includes a connection. |
 | `GET /api/v1/namespaces/~/racks/NAME` | One rack, with the namespace's connections and its live `raises`. Each has a `start`, its starting mode, when the rack includes it, and how many of its tools are `direct`, `draft` and `custom` in the rack. |

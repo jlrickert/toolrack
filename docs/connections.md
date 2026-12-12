@@ -75,6 +75,8 @@ Every namespace starts with one rack, `default`. An agent that names no rack is 
 
 A rack is written `@NAME/RACK`, with its namespace in front: `@pat/review`. For one of your own, the rack's name alone is enough.
 
+Tools of [a project's own servers](projects.md) are in no rack. Their modes are written in the project's file, and an agent is offered them only while it works in that project.
+
 ### Rules
 
 A rule lets the same tool be direct for some calls and draft for others, by what the call's arguments say. Write one in the rule editor, which **Rule** opens beside the tool's mode buttons:

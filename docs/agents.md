@@ -102,15 +102,17 @@ To start one agent with another rack, without touching the file, name it where y
 
 ### A project's file
 
-`.toolrack.yaml` holds `rack:` and nothing else:
+`.toolrack.yaml` names the rack for agents started in the project:
 
 ```yaml
 rack: review
 ```
 
-The rack is one of yours, by its name, or another namespace's by its address. The file can never name a server. A file that cannot be read this way stops `toolrack mcp` there with a message that names it; it never falls back to another rack.
+The rack is one of yours, by its name, or another namespace's by its address. A file that cannot be read stops `toolrack mcp` there with a message that names it; it never falls back to another rack.
 
-toolrack follows the file as it is written, without asking. Anyone who can write in the project can write it: you, a colleague whose change you pull, and an agent working there. It can only name a rack that the credential in use is allowed, so it never reaches further than your own racks, but it can move an agent from a narrow rack of yours to a wide one. Your own `directories:` entry, `TOOLRACK_RACK` and `--rack` overrule it.
+The file can also list [MCP servers of the project's own](projects.md), which `toolrack mcp` forwards to an agent working there, and take in the servers of the project's `.mcp.json`. It never names a toolrack server and never holds a credential.
+
+toolrack follows the file as it is written, without asking. Anyone who can write in the project can write it: you, a colleague whose change you pull, and an agent working there. It can only name a rack that the credential in use is allowed, so it never reaches further than your own racks, but it can move an agent from a narrow rack of yours to a wide one. The servers it lists are started as you, and it sets the modes of their tools and of nothing else. Your own `directories:` entry, `TOOLRACK_RACK` and `--rack` overrule it.
 
 ### What a rack is, and is not
 
@@ -154,7 +156,7 @@ The guard runs `toolrack hook pre-tool-use`, which reads what the harness sends 
 
 An agent can list the tools of the rack it is given, call the direct ones, and write [drafts](drafts.md) of calls for you to apply.
 
-An agent cannot apply a draft, [raise a tool](raises.md), add a connection, run a relay, read or replace a credential, change a tool's mode, accept a changed tool, or make, fill or remove a rack. What it asks through the MCP endpoint lists tools, calls them and writes drafts, and nothing else, whatever its access token may do. Those changes are yours to make: in a browser, or from a program through the [REST API](api.md) with your command line's sign-in or a token you made to manage. Give an agent a token that reads and calls, which is what a token is unless you choose otherwise.
+An agent cannot apply a draft, [raise a tool](raises.md), add a connection, run a relay, read or replace a credential, change a tool's mode, accept a changed tool, or make, fill or remove a rack. The one exception is a [project's own servers](projects.md): their modes are written in the project's file, which an agent that can write files can edit. What it asks through the MCP endpoint lists tools, calls them and writes drafts, and nothing else, whatever its access token may do. Those changes are yours to make: in a browser, or from a program through the [REST API](api.md) with your command line's sign-in or a token you made to manage. Give an agent a token that reads and calls, which is what a token is unless you choose otherwise.
 
 Changes take effect on the agent's next request. A tool you turn off is gone from the next list, and a call to it is refused. Revoke the access token, remove its rack, or sign out the machine an agent's `toolrack mcp` runs on, and the agent is refused at once.
 
