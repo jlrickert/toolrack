@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | `/` | Anyone | Not signed in: what toolrack is, and the way to sign in. Signed in: it takes you to your namespace, `/@you`. |
 | `/login` | Anyone | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured. |
-| `/@NAME` | Its owner | The namespace's overview: what needs your attention, its connections, and how to connect an agent. |
+| `/namespaces` | Signed-in users | The namespaces you are in: your own and the shared ones, each with your role. **New namespace** is here when you may make one. |
+| `/@NAME` | Its owner | The namespace's overview: what needs your attention, its connections, and how to connect an agent. For a shared namespace also your role in it and, for an owner, its removal. |
 | `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, and the [hosted services](hosted.md) this server offers. |
 | `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools, the racks that include it, tools that changed, and its credential, the relay it is served through, or, for a hosted connection, its account. |
 | `/@NAME/relays` | Its owner | Its [relays](relay.md): those of your machines and those of your [projects](projects.md), connected or not. |
@@ -23,6 +24,7 @@
 | `/device` | Signed-in users | Approval of a `toolrack login` started in a terminal. |
 | `/admin` | Administrators | Instance status: version, start time, database readiness, migration state, totals of connections, tools, and calls, and the build's extensions. |
 | `/admin/users` | Administrators | The user accounts, and the form that creates one. |
+| `/admin/namespaces` | Administrators | How many shared namespaces there are, whether people may make their own and how many, and the form that makes one for a person. |
 | `/admin/users/ID` | Administrators | One account: its role and state, its password reset, its command-line sign-ins, and its access tokens. |
 | `/admin/components` | Administrators | Every part of the interface in each of its states. Only when `TOOLRACK_DEV_GALLERY=1`. |
 
@@ -30,7 +32,21 @@
 
 Everything you connect belongs to a **namespace**, and a namespace's pages are under its name: `/@pat/connections` is the connections of the namespace `pat`. Every person has a namespace of their own, named after their username. The name at the top of the navigation says which namespace the pages below it belong to.
 
-A namespace that is not yours answers "not found", whether or not it exists. That holds for an administrator too: administering the service shows nothing of anyone's namespace.
+In the table above, "its owner" is whoever is in the namespace: the person it belongs to, or a member of a shared one.
+
+A namespace you are not in answers "not found", whether or not it exists. That holds for an administrator too: administering the service shows nothing of anyone's namespace.
+
+### Shared namespaces
+
+A **shared namespace** is nobody's own. It has members, and what is added to it belongs to it and not to the person who added it. The name at the top of the navigation opens the list of the namespaces you are in, and **All namespaces** there goes to `/namespaces`.
+
+- **Who makes one.** An administrator, under **Administration**, **Namespaces**: they name it and the user who becomes its **owner**. The administrator is not in a namespace they made for someone else, and cannot open it. On the same page an administrator can let every person make their own, up to a number for each person (10 unless changed). **New namespace** then appears on everyone's `/namespaces` page.
+- **Its name** follows the rule for usernames, and usernames and namespaces share their names: a namespace cannot take a user's name, nor a user a namespace's. It cannot be changed later.
+- **What it has.** Connections to servers by their address, racks, drafts and calls, as your own namespace has. It starts with one rack, `default`. Relays, projects and hosted connections stay in each person's own namespace, so a shared namespace has no **Relays** page.
+- **Tokens.** Your account page offers the racks of the shared namespaces you run when you make an access token. An agent given such a token is served that rack.
+- **Removing one.** Its owner removes it from its overview. Its connections and their credentials, its racks, its drafts and its record of calls go with it, and the tokens made for its racks stop working.
+
+**Members**, **Groups** and **Policies** are under **Sharing** in a shared namespace's navigation, and are [planned](#planned-pages): today a shared namespace has the one owner it was made for.
 
 ## Planned pages
 

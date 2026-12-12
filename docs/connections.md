@@ -8,7 +8,7 @@ A server that exists only on your own machine, such as a program an agent would 
 
 A server's operator can also offer [hosted connections](hosted.md): you sign in to an account of yours on the connection's page, and its tools are then chosen like any others.
 
-A connection belongs to the person who added it. Nobody else sees it, uses its tools, or reads its credential, and that includes administrators. The administrator's status page shows only how many connections, tools, and calls there are in all.
+A connection belongs to the namespace it was added to. In your own namespace that is you alone: nobody else sees it, uses its tools, or reads its credential, and that includes administrators. In a [shared namespace](web-interface.md#shared-namespaces) it belongs to the namespace, and stays when the person who added it does not. A shared namespace takes custom connections only: a relay runs on one person's machine and a hosted connection reaches one person's account, so both stay in that person's own namespace. The administrator's status page shows only how many connections, tools, and calls there are in all.
 
 ## The list of your connections
 

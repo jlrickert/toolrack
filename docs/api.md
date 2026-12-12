@@ -30,7 +30,15 @@ A request may also name a [project](projects.md) in the `Toolrack-Project` heade
 
 ## Namespaces
 
-What you connect belongs to a namespace, and yours carries your username. In an address, `~` means your own.
+What you connect belongs to a namespace, and yours carries your username. In an address, `~` means your own. A [shared namespace](web-interface.md#shared-namespaces) you are in goes by its name: every request below works with `team` in place of `~`, except that relays and hosted connections are not added to a shared namespace. A namespace you are not in answers 404, whether or not it exists.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/namespaces` | The namespaces you are in: your own first, then the shared ones, each with your `role` there. `may_make` says whether you may make a shared one, and `most_per_person` how many one person may own. |
+| `POST /api/v1/namespaces` | Makes a shared namespace: `{"name": "team"}`. You become its owner. An administrator may name another user as `"owner"`. Refused with status 422 when only an administrator makes them here, when you own as many as one person may, or when the name is taken or not a name. |
+| `DELETE /api/v1/namespaces/NAME` | Removes a shared namespace with everything it holds. Its owner only. The tokens made for its racks stop working. |
+
+These three need a sign-in or a token that may manage, like every change below. A server whose `capabilities` include `shared-namespaces` has them.
 
 | Request | What it does |
 | --- | --- |
@@ -139,7 +147,7 @@ Reading drafts needs a credential that reads. Applying, sending back and discard
 | --- | --- |
 | `GET /api/v1/account` | Who you are, where you are signed in, and your tokens. |
 | `GET /api/v1/account/tokens` | Your tokens that still work, the newest first, as `{"tokens": [...]}`. Never a token itself. |
-| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it. A token that manages is held to no rack, so one with a `"rack"` other than `default` is refused with status 422. |
+| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it: a rack of your own namespace by its name, or one of a shared namespace you run by its address, `"@team/review"`. A token that manages is held to no rack, so one with a `"rack"` other than your own `default` is refused with status 422. |
 | `DELETE /api/v1/account/tokens/ID` | Revokes a token. The `id` is in the list and in the answer to making one. |
 | `POST /api/v1/account/sign-ins` | Approves or denies a `toolrack login` that shows a code: `{"user_code": "ABCD-EFGH", "approve": true}`. |
 | `DELETE /api/v1/account/sign-ins/ID` | Signs a machine out. |
@@ -157,6 +165,8 @@ The three token requests need a sign-in or a token that may manage. Every other 
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/admin` | Totals for the whole service. They name no person and no tool. |
+| `GET /api/v1/admin/sharing` | Who may make shared namespaces: `people_may_make`, `most_per_person`, and how many `namespaces` there are. It names none of them. |
+| `PUT /api/v1/admin/sharing` | Decides it: `{"people_may_make": true, "most_per_person": 10}`. The number is from 1 to 1000. |
 | `GET /api/v1/admin/users` | Accounts, with how many match. `q`, `role`, `limit` and `offset` choose which. |
 | `POST /api/v1/admin/users` | Creates an account. |
 | `GET /api/v1/admin/users/ID` | One account, its machines and its tokens. |
@@ -165,7 +175,7 @@ The three token requests need a sign-in or a token that may manage. Every other 
 | `DELETE /api/v1/admin/users/ID/tokens/TOKEN` | Revokes one token of an account. |
 | `DELETE /api/v1/admin/users/ID/sign-ins/SIGNIN` | Signs one machine of an account out. |
 
-An administrator runs the service and is outside everyone else's namespace like anyone: another person's connections, tools and calls are not found.
+An administrator runs the service and is outside everyone else's namespace like anyone: another person's connections, tools and calls are not found, and neither is a shared namespace they made for someone else.
 
 ## When a request fails
 

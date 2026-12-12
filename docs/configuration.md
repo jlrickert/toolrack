@@ -156,6 +156,10 @@ To change the defaults, copy `.env.example` to `.env` and edit it. Compose reads
 | `GET /healthz` | Liveness. Returns `200` when the process is serving HTTP. It does not touch the database.           |
 | `GET /readyz`  | Readiness. Returns `200` when the database answers and `503` when it does not. The cause is logged. |
 
+## Shared namespaces
+
+Who may make [shared namespaces](web-interface.md#shared-namespaces) is not set here. It is kept in the database and changed by an administrator on the **Namespaces** page under `/admin`, or with `PUT /api/v1/admin/sharing`, without a restart. A new server lets only administrators make them.
+
 ## Server description
 
 `GET /api/v1/server` returns the server's version, its extensions, and the capabilities it offers, as JSON. `toolrack server info` prints it. It needs no sign-in and says nothing about the instance's users or data. See [which versions work together](installing.md#which-versions-work-together).

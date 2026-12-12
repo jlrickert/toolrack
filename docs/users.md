@@ -5,7 +5,7 @@ toolrack has user accounts. A person signs in on the web interface with a userna
 | Who                  | Can open                                                        |
 | -------------------- | --------------------------------------------------------------- |
 | Nobody signed in     | The home page, the sign-in page, the health endpoints, and the [server description](configuration.md#server-description). |
-| A signed-in user     | The pages of their own namespace (its overview, connections, tools and calls) and their account page. |
+| A signed-in user     | The pages of their own namespace (its overview, connections, tools and calls), those of the [shared namespaces](web-interface.md#shared-namespaces) they are in, and their account page. |
 | An administrator     | Also everything under `/admin`, including the pages extensions add there. |
 
 `toolrack login` also starts without a sign-in: it asks the server for a code, and is signed in only after a signed-in person approves that code in a browser.
@@ -154,7 +154,7 @@ A sign-in acts as you. Through the [REST API](api.md) it may do everything you m
 
 An access token lets a script or an agent act as you. It looks like `trk_` followed by 64 characters.
 
-You make one on your account page, give it a name, choose the [rack](connections.md#racks) it is for, when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. An agent that uses the token is given that rack and no other, and removing the rack revokes the token. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
+You make one on your account page, give it a name, choose the [rack](connections.md#racks) it is for, when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. The racks offered are those of your own namespace and of the shared namespaces you run. An agent that uses the token is given that rack and no other, and removing the rack, or the shared namespace it is in, revokes the token. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
 
 The `toolrack token` commands do the same from a terminal or a script:
 
@@ -164,7 +164,7 @@ toolrack token list
 toolrack token revoke 42
 ```
 
-`create` prints the token alone on standard output, this once, and what it is on standard error, so a script keeps the token and nothing else. `--expires` takes a duration such as `24h`, days such as `30d`, or `never`; without it a token lasts 90 days. Without `--rack` the token is for your default rack. `--manage` makes one that may manage, and takes no `--rack`. `--json` prints the token with its id. `list` shows each token's id, name, the first characters of the token, what it is for, when it expires and when it was last used. `revoke` takes the id.
+`create` prints the token alone on standard output, this once, and what it is on standard error, so a script keeps the token and nothing else. `--expires` takes a duration such as `24h`, days such as `30d`, or `never`; without it a token lasts 90 days. Without `--rack` the token is for your default rack. A rack of a shared namespace is named by its address: `--rack @team/review`. `--manage` makes one that may manage, and takes no `--rack`. `--json` prints the token with its id. `list` shows each token's id, name, the first characters of the token, what it is for, when it expires and when it was last used. `revoke` takes the id.
 
 These commands run in a script as well as at a terminal. They act with your sign-in, or with a token that may manage in `TOOLRACK_TOKEN`. A token made for an agent can run none of them.
 
@@ -217,6 +217,8 @@ Administrators manage accounts at `/admin/users`:
 - revoke a user's access tokens and sign out their command line, one or all.
 
 Usernames are 1 to 63 lower-case letters, digits, dots, hyphens, or underscores, and start with a letter or digit. Capital letters are folded to lower case, so `Sam` and `sam` are the same user.
+
+Administrators also decide who makes [shared namespaces](web-interface.md#shared-namespaces), at `/admin/namespaces`: they make one for a user, who becomes its owner, and can let every user make their own, up to a number each. Being an administrator opens no namespace: one they made for someone else is not found for them.
 
 toolrack always keeps one enabled administrator. It refuses to disable the last one or remove their grant; make someone else an administrator first.
 
