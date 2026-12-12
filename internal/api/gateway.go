@@ -148,10 +148,19 @@ func (e *agentEndpoint) problem(w http.ResponseWriter, code int, name, message s
 
 // serverFor builds the MCP server that answers one request: the caller's
 // tools, and nothing else.
+// agentInstructions is what an agent is told when it connects. The words
+// are toolrack's own and the same for everyone: nothing of a rack, a
+// person, or an upstream server is in them.
+const agentInstructions = "These tools come from toolrack, which a person set up for you. " +
+	"The list is what that person offers this session, and it can change while you work. " +
+	"Some calls run at once. A call that is answered as needing a draft did not run: put it into a draft with the draft tools, and tell the person, who reads the draft and applies it. " +
+	"Do not run the `toolrack` command or call toolrack's API yourself: signing in, choosing a rack, setting a tool's mode and raising a tool are the person's to do. Ask them."
+
 func (e *agentEndpoint) serverFor(r *http.Request) *mcp.Server {
 	c, _ := r.Context().Value(callerKey{}).(caller)
 	server := mcp.NewServer(&mcp.Implementation{Name: "toolrack", Version: e.version},
 		&mcp.ServerOptions{
+			Instructions: agentInstructions,
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 			// The list is one person's, and changes when they say so:
 			// nothing between the server and the agent may keep it.

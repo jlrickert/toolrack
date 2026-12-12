@@ -97,7 +97,7 @@ func TestCommandsForPeopleNeedATerminal(t *testing.T) {
 	// sign-in by token, run with nobody there. Some fail here for reasons of
 	// their own: this server offers them nothing.
 	for _, args := range [][]string{
-		{"mcp"}, {"relay"}, {"relay", "check"}, {"update", "--check"}, {"version"},
+		{"mcp"}, {"hook", "pre-tool-use"}, {"relay"}, {"relay", "check"}, {"update", "--check"}, {"version"},
 		{"login", "--with-token"}, {"help"}, {"help", "whoami"}, {"whoami", "--help"},
 		{"completion", "zsh"}, {"__complete", "who"}, {"__complete", "use", ""}, {},
 	} {

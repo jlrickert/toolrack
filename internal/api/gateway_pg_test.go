@@ -86,6 +86,11 @@ func TestAgentSeesAndCallsOnlyItsOwnersDirectTools(t *testing.T) {
 	// Signed in, and nothing turned on yet: an empty list.
 	patAgent := agent(t, ts.URL, patToken)
 	require.Empty(t, toolNames(t, patAgent))
+	// An agent is told, when it connects, what a draft is and that the
+	// toolrack command is the person's.
+	told := patAgent.InitializeResult().Instructions
+	require.Contains(t, told, "put it into a draft")
+	require.Contains(t, told, "Do not run the `toolrack` command")
 	_, err = patAgent.CallTool(ctx, &mcp.CallToolParams{Name: "test__echo", Arguments: map[string]any{"text": "hi"}})
 	require.Error(t, err)
 	require.Empty(t, upstream.Calls())
