@@ -125,7 +125,7 @@ func TestAProjectFileIsFollowedAsWritten(t *testing.T) {
 
 	// It names a rack and nothing else.
 	for content, want := range map[string]string{
-		"server: https://mcp.example.com\nrack: review\n": "cannot name a server",
+		"server: https://mcp.example.com\nrack: review\n": "cannot name a toolrack server",
 		"rack: review\ndirectories:\n  /: all\n":          "nothing else",
 		"# nothing\n":                                     "names no rack",
 		"rack: Not A Rack\n":                              "cannot name a rack",

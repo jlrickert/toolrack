@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -58,27 +59,7 @@ give it an access token made for that rack, which the server serves no
 other.`,
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx := cmd.Context()
-			c, _, err := a.client()
-			if err != nil {
-				return err
-			}
-			if err := c.Require(ctx, api.CapGateway); err != nil {
-				return err
-			}
-			serve := a.serving()
-			// What stops an agent at its start stops the command, so the
-			// harness shows why.
-			if _, err := serve(ctx); err != nil {
-				return err
-			}
-			every := a.opts.WatchInterval
-			if every == 0 {
-				every = watchEvery
-			}
-			return bridge(ctx, serve, cmd.InOrStdin(), cmd.OutOrStdout(), every)
-		},
+		RunE:        func(cmd *cobra.Command, _ []string) error { return a.runBridge(cmd) },
 	}
 	cmd.Flags().StringVar(&a.rack, "rack", "",
 		"the rack to give the agent, as @namespace/rack or a rack of your own by name (overrides "+EnvRack+", the config file, and the project's "+ProjectFile+")")
@@ -86,19 +67,53 @@ other.`,
 	return cmd
 }
 
+// runBridge is `toolrack mcp`.
+func (a *app) runBridge(cmd *cobra.Command) error {
+	ctx := cmd.Context()
+	c, _, err := a.client()
+	if err != nil {
+		return err
+	}
+	if err := c.Require(ctx, api.CapGateway); err != nil {
+		return err
+	}
+	// A project's own servers are forwarded beside the bridge, for as
+	// long as it runs.
+	forward := a.newForwarder(ctx, cmd.ErrOrStderr())
+	defer forward.close()
+	serve := a.serving(forward)
+	// What stops an agent at its start stops the command, so the
+	// harness shows why.
+	if _, err := serve(ctx); err != nil {
+		return err
+	}
+	every := a.opts.WatchInterval
+	if every == 0 {
+		every = watchEvery
+	}
+	return bridge(ctx, serve, cmd.InOrStdin(), cmd.OutOrStdout(), every)
+}
+
 // served is what one message is sent with: a client that holds the
 // credential and names the rack, as they are now.
 type served struct {
 	c *api.Client
+	// tools changes when the tools a project forwards may have.
+	tools int64
 }
 
 // key names what an agent is being served, to tell when it changes.
-func (s served) key() string { return s.c.Server + "\x00" + s.c.ServeRack + "\x00" + s.c.Credential }
+func (s served) key() string {
+	return s.c.Server + "\x00" + s.c.ServeRack + "\x00" + s.c.Credential +
+		"\x00" + s.c.ServeProject + "\x00" + strconv.FormatInt(s.tools, 10)
+}
 
 // serving returns the function `toolrack mcp` asks, for every message,
 // what to send it with. The rack is resolved each time, so a file or a
-// sign-in that changes is followed while the agent runs.
-func (a *app) serving() func(context.Context) (served, error) {
+// sign-in that changes is followed while the agent runs. So is the
+// project: forward is kept in step with its file, and the agent is served
+// the project's servers beside its rack.
+func (a *app) serving(forward *forwarder) func(context.Context) (served, error) {
 	var (
 		mu    sync.Mutex
 		racks = map[string]bool{} // the servers known to offer racks
@@ -130,7 +145,19 @@ func (a *app) serving() func(context.Context) (served, error) {
 			}
 			c.ServeRack = rack.Rack
 		}
-		return served{c: c}, nil
+		// A project file that cannot be read stopped the rack above, when
+		// the rack is the file's to name. When it is not, the file's
+		// servers are left out and the agent keeps its rack.
+		project, err := a.projectHere()
+		if err != nil {
+			forward.mu.Lock()
+			forward.say(err.Error() + ". Its servers are not forwarded.")
+			forward.mu.Unlock()
+			project = nil
+		}
+		out := served{c: c}
+		c.ServeProject, out.tools = forward.follow(ctx, c, project)
+		return out, nil
 	}
 }
 

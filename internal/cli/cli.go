@@ -16,6 +16,7 @@ import (
 
 	"github.com/jlrickert/toolrack/internal/api"
 	"github.com/jlrickert/toolrack/internal/boot"
+	"github.com/jlrickert/toolrack/internal/relayclient"
 	"github.com/jlrickert/toolrack/internal/update"
 )
 
@@ -62,6 +63,9 @@ type Options struct {
 	// OpenBrowser opens an address in the person's browser. Nil means
 	// asking the operating system.
 	OpenBrowser func(address string) error
+	// ForwardTimes are the times the relay that forwards a project's
+	// servers keeps. Tests shorten them.
+	ForwardTimes relayclient.Times
 }
 
 // app is what the commands share.
@@ -105,7 +109,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 
 	versionCmd := boot.VersionCmd("toolrack", version)
 	versionCmd.Annotations = map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"}
-	root.AddCommand(a.mcpCmd(), a.hookCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.useCmd(), a.racksCmd(), a.raiseCmd(), a.raisesCmd(), a.lowerCmd(), a.updateCmd(), versionCmd)
+	root.AddCommand(a.mcpCmd(), a.hookCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.useCmd(), a.trustCmd(), a.racksCmd(), a.raiseCmd(), a.raisesCmd(), a.lowerCmd(), a.updateCmd(), versionCmd)
 	return root
 }
 

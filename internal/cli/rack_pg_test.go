@@ -46,10 +46,10 @@ func connectAgent(t *testing.T, h *harness, opts *mcp.ClientOptions, args ...str
 	// The command is a process of its own: it has the files, and the
 	// environment and directory it was started with.
 	root := cli.NewRootCmd(h.rt.Clone(), h.version, h.opts)
+	root.SetArgs(append([]string{"mcp"}, args...))
 	root.SetIn(fromAgent)
 	root.SetOut(toAgent)
 	root.SetErr(io.Discard)
-	root.SetArgs(append([]string{"mcp"}, args...))
 	done := make(chan error, 1)
 	go func() { done <- root.ExecuteContext(ctx) }()
 	t.Cleanup(func() {
@@ -104,9 +104,11 @@ func newSite(t *testing.T, rest bool) site {
 	if rest {
 		mounts = append(mounts, api.MountREST(api.RESTOptions{Core: lib}))
 	}
+	mounts = append(mounts, api.MountRelay(api.RelayOptions{Core: lib}))
 	srv := httptest.NewServer(server.New(server.Options{
 		Middleware: []func(http.Handler) http.Handler{guard.Middleware},
 		Mounts:     mounts,
+		LongLived:  []string{api.RelayPath},
 	}))
 	t.Cleanup(srv.Close)
 	return site{env: env, gw: gw, lib: lib, srv: srv}

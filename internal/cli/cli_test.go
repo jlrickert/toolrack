@@ -85,7 +85,7 @@ func TestCommandsForPeopleNeedATerminal(t *testing.T) {
 	h.unattended()
 	for _, args := range [][]string{
 		{"login"}, {"login", "--no-browser"}, {"logout"}, {"whoami"}, {"whoami", "--json"},
-		{"server", "info"}, {"use"}, {"use", "review"}, {"use", "--none"}, {"racks"},
+		{"server", "info"}, {"use"}, {"use", "review"}, {"use", "--none"}, {"racks"}, {"trust"},
 		{"raise", "notes__write"}, {"raises"}, {"lower", "--all"},
 	} {
 		out, _, err := h.run(args...)

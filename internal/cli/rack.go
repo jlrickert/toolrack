@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -91,7 +93,8 @@ func (a *app) resolveRack() (chosen, error) {
 	if err != nil {
 		return chosen{}, err
 	}
-	if project != nil {
+	// A project file may list servers and name no rack.
+	if project != nil && project.Rack != "" {
 		return chosen{Rack: project.Rack, Source: rackFromProject(project.Path)}, nil
 	}
 	if cfg.Rack != "" {
@@ -177,15 +180,26 @@ func within(path, dir string) bool {
 
 // project is a project file as found.
 type project struct {
-	// Path is the file, and Rack the rack it names.
+	// Path is the file, and Rack the rack it names, or empty when it
+	// names none and only lists servers.
 	Path, Rack string
+	// Dir is the directory the file is in: the project.
+	Dir string
+	// Servers are the project's own MCP servers to forward, and MCPJSON
+	// what the file says of the servers in the project's .mcp.json, or nil.
+	Servers map[string]projectServer
+	MCPJSON *mcpJSONChoice
+	// sum is the SHA-256 of the file as it was read.
+	sum string
 }
 
 // findProject returns the project file of the working directory: the one
 // in it or in the nearest directory above it. Nil means there is none.
 //
-// The file holds rack: and nothing else. It can never name a server: a
-// repository must not be able to send a person's agent somewhere else.
+// The file names a rack, and may list MCP servers of the project's own for
+// `toolrack mcp` to forward. It can never name a toolrack server or carry
+// a credential: a repository must not be able to send a person's agent
+// somewhere else.
 func (a *app) findProject(wd string) (*project, error) {
 	for dir := wd; ; dir = filepath.Dir(dir) {
 		path := filepath.Join(dir, ProjectFile)
@@ -207,19 +221,28 @@ func readProject(path string, data []byte) (*project, error) {
 		return nil, fmt.Errorf("read %s: the file is too large", path)
 	}
 	var file struct {
-		Rack string `yaml:"rack"`
+		Rack    string                   `yaml:"rack"`
+		Servers map[string]projectServer `yaml:"servers"`
+		MCPJSON *mcpJSONChoice           `yaml:"mcp_json"`
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&file); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("read %s: %w. A project file holds rack: and nothing else; it cannot name a server", path, err)
+		return nil, fmt.Errorf("read %s: %w. A project file holds rack:, servers: and mcp_json:, and nothing else; it cannot name a toolrack server", path, err)
 	}
-	rack := strings.TrimSpace(file.Rack)
-	if rack == "" {
+	p := &project{Path: path, Dir: filepath.Dir(path), Rack: strings.TrimSpace(file.Rack), Servers: file.Servers, MCPJSON: file.MCPJSON}
+	if p.Rack == "" && !p.forwards() {
 		return nil, fmt.Errorf("read %s: it names no rack", path)
 	}
-	if err := checkRack(rack, "in "+path); err != nil {
-		return nil, err
+	if p.Rack != "" {
+		if err := checkRack(p.Rack, "in "+path); err != nil {
+			return nil, err
+		}
 	}
-	return &project{Path: path, Rack: rack}, nil
+	if err := p.check(); err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	sum := sha256.Sum256(data)
+	p.sum = hex.EncodeToString(sum[:])
+	return p, nil
 }
