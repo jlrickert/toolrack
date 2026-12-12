@@ -84,7 +84,7 @@ The code is never part of an address. You type it, and the page sends it in a fo
 
 With `--no-browser` the command prints the address and the code and waits, with no prompt.
 
-`toolrack login` is for a person at a terminal. Where nobody is at one (a pipe, a script, an agent's shell), it refuses to start; sign in there [with a token](#without-a-browser).
+Where nobody is at a terminal (a pipe, a script, an agent's shell), `toolrack login` asks nothing: it prints the address and the code and waits for someone to approve them in a browser. Where nobody will, sign in [with a token](#without-a-browser).
 
 ### Without a browser
 
@@ -166,7 +166,7 @@ toolrack token revoke 42
 
 `create` prints the token alone on standard output, this once, and what it is on standard error, so a script keeps the token and nothing else. `--expires` takes a duration such as `24h`, days such as `30d`, or `never`; without it a token lasts 90 days. Without `--rack` the token is for your default rack. `--manage` makes one that may manage, and takes no `--rack`. `--json` prints the token with its id. `list` shows each token's id, name, the first characters of the token, what it is for, when it expires and when it was last used. `revoke` takes the id.
 
-These commands run with nobody at a terminal. They act with your sign-in, or with a token that may manage in `TOOLRACK_TOKEN`. A token made for an agent can run none of them.
+These commands run in a script as well as at a terminal. They act with your sign-in, or with a token that may manage in `TOOLRACK_TOKEN`. A token made for an agent can run none of them.
 
 ### A token for each agent
 

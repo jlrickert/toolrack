@@ -148,9 +148,11 @@ This repository is a plugin marketplace with two plugins:
 
 The guard runs `toolrack hook pre-tool-use`, which reads what the harness sends about the command and answers it. It lets through anything it cannot read, so it never stops the harness from working. toolrack also tells every agent the same thing in words when it connects, whichever harness it runs in. Both are a nudge for an agent that means well, not a wall: what an agent may do is decided by the rack it is served.
 
-## Commands for people
+## Running commands from a script
 
-`toolrack mcp`, `toolrack hook`, `toolrack relay`, `toolrack token`, `toolrack update`, `toolrack version` and `toolrack login --with-token` run anywhere. `toolrack token` does because what starts agents is often a script; the server refuses it to a token made for an agent. Every other command (`login`, `logout`, `whoami`, `racks`, `use`, `trust`, `raise`, `raises`, `lower`, `server info`) is for a person, and refuses to start when nobody is at a terminal, so an agent with a shell does not sign in, choose a rack, trust a file or raise a tool for you by running the command. This keeps out a program that runs commands plainly; it does not confine one that makes itself a terminal. For anything else, a script uses an access token with the [REST API](api.md).
+Every command runs in a script as well as at a terminal: `toolrack whoami --json`, `toolrack use`, `toolrack token create`, `toolrack raise` and the rest act the same in a pipe, a scheduled job or an agent's shell. The command line does not decide who may run it. The server does, by the credential the command acts with: your sign-in may do what you may, a token you made to manage may manage, and a token made for an agent lists tools, calls them and writes drafts. So what an agent can do with the command is set by what it holds. Run an agent you do not watch where your sign-in is not, in a container or as another user, with a token made for the rack it needs. See [what a rack is, and is not](#what-a-rack-is-and-is-not).
+
+The one exception is [`toolrack trust`](projects.md), which refuses to start when nobody is at a terminal. It asks whether your machine should run what a file names, and only you can answer that.
 
 ## What an agent can and cannot do
 

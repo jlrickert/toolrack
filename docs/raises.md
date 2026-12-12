@@ -47,8 +47,8 @@ The Calls page marks each call that ran because of a raise.
 
 ## Who may grant one
 
-You, in the browser or at a terminal, and an [access token](users.md) you made to manage, through the [REST API](api.md).
+You, in the browser or with `toolrack raise`, and an [access token](users.md) you made to manage, with the command or through the [REST API](api.md).
 
-An agent cannot. Nothing asked through the MCP endpoint raises a tool, and neither does a token that only reads and calls. `toolrack raise` and `toolrack lower` refuse to run when nobody is at a terminal. An agent that meets a draft tool is told the call needs a draft, as always; if you want it to run, you raise the tool.
+An agent cannot. Nothing asked through the MCP endpoint raises a tool, and neither does a token that only reads and calls. `toolrack raise` and `toolrack lower` are refused by the server to a token made for an agent. An agent that meets a draft tool is told the call needs a draft, as always; if you want it to run, you raise the tool.
 
 As with a rack, this holds for an agent that does what it is set up to do. An agent that runs commands as you, on a machine that holds your sign-in, can ask the server for anything you can. See [what a rack is, and is not](agents.md#what-a-rack-is-and-is-not).
