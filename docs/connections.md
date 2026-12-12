@@ -68,7 +68,7 @@ Every namespace starts with one rack, `default`. An agent that names no rack is 
 
 - **Make one** on the **Racks** page. Its name is lower-case letters and digits, in groups joined by single hyphens. A namespace can have 32. A new rack offers nothing.
 - **Include a connection** on the rack's page, with a **starting mode**: the mode every tool of the connection has in the rack until you give a tool its own. Start with off to turn tools on one by one, with direct to offer them all and turn off the ones you do not want, or with draft to let an agent propose anything and run nothing unread.
-- **Set its tools** by opening the connection from the rack's page. Each tool is off, direct, draft, custom, or **as the connection**, which follows the starting mode. Custom needs a [rule](#rules) in the field beside it. Press **Save modes**. An agent sees the change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
+- **Set its tools** by opening the connection from the rack's page. Each tool has a row of five buttons, each a picture whose name shows when the pointer rests on it: **Auto**, which follows the starting mode, **Direct**, **Draft**, **Custom** and **Off**. The page names them under the list. Pressing one sets the mode at once; there is nothing to save. Custom needs a [rule](#rules), and cannot be pressed for a tool that has none yet: **Rule**, beside the buttons, opens the rule editor. The starting mode has the same buttons at the top of the page. An agent sees a change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
 - **Take a connection out** with **Remove from rack** on that page. The rack stops offering its tools, and the modes you set for them there are forgotten. The connection itself is kept.
 - **Give it to an agent** with an access token made for the rack, or by naming it where the agent is started. See [Connecting an agent](agents.md#choosing-the-rack).
 - **Remove it** on the rack's own page. Removing a rack revokes the access tokens made for it, at once. `default` cannot be removed.
@@ -77,7 +77,7 @@ A rack is written `@NAME/RACK`, with its namespace in front: `@pat/review`. For 
 
 ### Rules
 
-A rule lets the same tool be direct for some calls and draft for others, by what the call's arguments say. Write one in the **Rule** field beside a tool you set to custom:
+A rule lets the same tool be direct for some calls and draft for others, by what the call's arguments say. Write one in the rule editor, which **Rule** opens beside the tool's mode buttons:
 
 ```
 args.environment == "devel"
@@ -94,12 +94,18 @@ A rule is an expression in the [Common Expression Language](https://cel.dev). A 
 | `args.repository == "sandbox"` | it is for the repository `sandbox`. |
 | `args.recipients.all(r, r.endsWith("@example.com"))` | every recipient is at `example.com`. |
 
+The editor shows this help beside the rule. Under the rule it shows what the server says of the tool: its description, the arguments it takes, and its full schema, which **Full schema** opens. Writing a rule goes in three steps:
+
+1. **Write.** What you type is kept as your working copy while you write, and the editor says whether it could be submitted. While it could not, **Submit as a version** cannot be pressed and the reason is under the box. A rule that reads an argument the tool does not list gets a warning and is not stopped: the list is the server's own claim. **Tidy** rewrites the rule in one standard layout without changing what it means; it leaves alone a rule that cannot be used, and one with a `//` comment, which the layout would drop. The working copy is there when you come back, in this browser or another. No call reads it.
+2. **Submit.** A rule that can be used becomes the tool's next version in the rack, numbered from 1. Submitting changes nothing a call meets. A tool keeps its last 50 versions.
+3. **Use.** Pressing **Use** beside a version sets the tool to custom with that rule, at once. To go back, use an older version. After the tool was set to another mode, pressing **Custom** returns to the newest version.
+
 What to know before you rely on one:
 
 - **A rule can only let a call through.** When it is false, the call needs a draft. The same holds when it cannot be evaluated: the argument it reads is missing or is of another kind, or the rule takes more work than a rule should. A rule never turns a tool off.
 - **A rule reads what the agent sent.** It is as good as the argument it reads. `args.environment == "devel"` protects production only if the tool really acts on `environment`, and has no other argument that reaches production. Read the tool's description and its arguments before you write a rule for it.
 - **A missing argument is not a match.** `args.environment != "production"` is not true of a call with no `environment`: it cannot be evaluated, so the call needs a draft. Write the calls you want to let through, not the ones you want to stop.
-- **A rule is checked when you save it.** One that is not true or false, such as `args.environment` alone, is refused, and so is one over 1,000 characters.
+- **A rule is checked when you submit it.** One that is not true or false, such as `args.environment` alone, is refused, and so is one over 1,000 characters.
 - **A step in a draft is not judged by the rule.** You read it, and you apply it.
 - **The agent is not shown the rule**, and what it is told when a call needs a draft says nothing of it. A program that reads your namespace over the [REST API](api.md) does see it, an access token of yours included, so a rule is not a secret from an agent that holds one.
 
