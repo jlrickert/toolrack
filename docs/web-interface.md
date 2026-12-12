@@ -46,7 +46,7 @@ A **shared namespace** is nobody's own. It has members, and what is added to it 
 - **Tokens.** Your account page offers the racks of the shared namespaces you are in when you make an access token. An agent given such a token is served that rack.
 - **Removing one.** Its owner removes it from its overview. Its connections and their credentials, its racks, its drafts and its record of calls go with it, and the tokens made for its racks stop working.
 
-**Groups** and **Policies** are under **Sharing** in a shared namespace's navigation, and are [planned](#planned-pages).
+**Policies** is under **Sharing** in a shared namespace's navigation, and is [planned](#planned-pages).
 
 ### Members
 
@@ -66,6 +66,15 @@ Until policies are built, a member may be served any rack of the namespace.
 - **Leaving and removing.** Anybody leaves from the Members page, and those who run the namespace remove a member there; only an owner removes an owner. Either way the access tokens that person made for the namespace's racks stop working at once, and what they added to the namespace stays.
 
 A member's navigation has **Overview**, **Racks** and **Members**. The other pages answer "refused" for them.
+
+### Groups
+
+A **group** is a named set of a shared namespace's members, so that a rack is given to a team and not to each person in it. Being in a group changes nothing by itself: a group is there to be named in a policy, and policies are planned.
+
+- **Who runs them.** The namespace's owners and administrators, on the **Groups** page: **New group** makes one with nobody in it, and each group has the form that adds a member and the buttons that take one out and remove the group. A member is not shown the groups.
+- **A group's name** follows the rule for usernames and is one of a kind in its namespace. Two namespaces can each have a group with the same name, and they have nothing to do with each other.
+- **Who can be in one.** Only a member of the namespace, and in as many of its groups as you like. Somebody who leaves the namespace, or is removed from it, is out of its groups too. Invited again, they are in none until added.
+- **Removing a group** takes nobody out of the namespace.
 
 ## Planned pages
 

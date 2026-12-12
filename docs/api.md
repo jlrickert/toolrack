@@ -55,7 +55,19 @@ A shared namespace's [members](web-interface.md#members) are below its address. 
 | `GET /api/v1/account/invitations` | The invitations that wait for your answer, as `{"invitations": [...]}`: each with its `id`, the `namespace`, the `role` and who it is `invited_by`. |
 | `POST /api/v1/account/invitations/ID` | Answers one: `{"accept": true}` or `{"accept": false}`. It answers with the namespace, and with your `role` in it when you accepted. |
 
-Inviting, withdrawing, changing a role and removing need an owner's or administrator's sign-in or token that may manage. Answering an invitation and leaving are yours alone: they need a sign-in, and no token does them. A member's requests for what the namespace holds, its connections, drafts and calls, answer 403.
+### Groups
+
+A shared namespace's [groups](web-interface.md#groups) are for its owners and administrators: a member's requests answer 403. A server whose `capabilities` include `groups` has these.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/namespaces/NAME/groups` | Its groups by name, as `{"groups": [...]}`: each with its `name` and the usernames of its `members`. |
+| `POST /api/v1/namespaces/NAME/groups` | Makes a group with nobody in it: `{"name": "reviewers"}`. Status 422 when the name is taken there or is not a name. |
+| `DELETE /api/v1/namespaces/NAME/groups/GROUP` | Removes a group. Its members stay in the namespace. |
+| `PUT /api/v1/namespaces/NAME/groups/GROUP/members/USERNAME` | Puts a member of the namespace in the group. Status 422 for somebody who is not in the namespace. |
+| `DELETE /api/v1/namespaces/NAME/groups/GROUP/members/USERNAME` | Takes them out of the group. |
+
+Inviting, withdrawing, changing a role, removing, and every change to a group need an owner's or administrator's sign-in or token that may manage. Answering an invitation and leaving are yours alone: they need a sign-in, and no token does them. A member's requests for what the namespace holds, its connections, drafts and calls, answer 403.
 
 | Request | What it does |
 | --- | --- |
