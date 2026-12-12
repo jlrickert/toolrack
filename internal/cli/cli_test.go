@@ -93,11 +93,13 @@ func TestCommandsForPeopleNeedATerminal(t *testing.T) {
 		require.Empty(t, out)
 	}
 
-	// What an agent or a service starts, what only reads this build, and a
-	// sign-in by token, run with nobody there. Some fail here for reasons of
+	// What an agent or a service starts, what only reads this build, what a
+	// script that starts agents runs, and a sign-in by token, run with
+	// nobody there. Some fail here for reasons of
 	// their own: this server offers them nothing.
 	for _, args := range [][]string{
 		{"mcp"}, {"hook", "pre-tool-use"}, {"relay"}, {"relay", "check"}, {"update", "--check"}, {"version"},
+		{"token", "create", "ci"}, {"token", "list"}, {"token", "revoke", "1"},
 		{"login", "--with-token"}, {"help"}, {"help", "whoami"}, {"whoami", "--help"},
 		{"completion", "zsh"}, {"__complete", "who"}, {"__complete", "use", ""}, {},
 	} {

@@ -24,7 +24,7 @@ func (a *app) raiseRack(rack string) (*api.Client, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if c.Credential == "" {
+	if !c.SignedIn() {
 		return nil, "", fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
 	}
 	if rack == "" {

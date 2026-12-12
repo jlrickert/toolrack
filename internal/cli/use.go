@@ -173,7 +173,7 @@ its address. The rack an agent started in this directory is given is marked.
 			if err != nil {
 				return err
 			}
-			if c.Credential == "" {
+			if !c.SignedIn() {
 				return fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
 			}
 			ctx := cmd.Context()
@@ -233,7 +233,7 @@ const completionTimeout = 3 * time.Second
 // reports false when the server could not be asked or did not say.
 func (a *app) rackNames(ctx context.Context) ([]string, bool) {
 	c, _, err := a.client()
-	if err != nil || c.Credential == "" {
+	if err != nil || !c.SignedIn() {
 		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, completionTimeout)

@@ -109,7 +109,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 
 	versionCmd := boot.VersionCmd("toolrack", version)
 	versionCmd.Annotations = map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"}
-	root.AddCommand(a.mcpCmd(), a.hookCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.useCmd(), a.trustCmd(), a.racksCmd(), a.raiseCmd(), a.raisesCmd(), a.lowerCmd(), a.updateCmd(), versionCmd)
+	root.AddCommand(a.mcpCmd(), a.hookCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.useCmd(), a.trustCmd(), a.racksCmd(), a.tokenCmd(), a.raiseCmd(), a.raisesCmd(), a.lowerCmd(), a.updateCmd(), versionCmd)
 	return root
 }
 
@@ -146,7 +146,9 @@ func (a *app) forPeople(cmd *cobra.Command) error {
 
 // client returns a client for the server resolveServer names, and where
 // that server's address came from, worded to follow the address in
-// brackets.
+// brackets. It is the one place a command gets what it acts with: the
+// token in TOOLRACK_TOKEN, or else the saved sign-in. What the credential
+// may do is the server's to say, whichever it is.
 func (a *app) client() (*api.Client, string, error) {
 	server, source, err := a.resolveServer()
 	if err != nil {

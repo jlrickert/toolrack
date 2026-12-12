@@ -127,7 +127,7 @@ func (a *app) serving(forward *forwarder) func(context.Context) (served, error) 
 		if err != nil {
 			return served{}, err
 		}
-		if c.Credential == "" {
+		if !c.SignedIn() {
 			return served{}, fmt.Errorf("not signed in to %s. Run `toolrack login`", c.Server)
 		}
 		if rack.Rack != "" {
