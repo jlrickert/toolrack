@@ -120,7 +120,7 @@ A rack decides what an agent is offered. It is a barrier for an agent that does 
 
 Where that matters, do one of these:
 
-- Give the agent an access token made for its rack, one that cannot manage, and run it where your own sign-in is not on the machine. The server gives that token its rack and no other, whatever a file or a flag says.
+- Run the agent in a container, or as another user, where your own sign-in is not on the machine, and give it an access token made for its rack, one that cannot manage. The server gives that token its rack and no other, whatever a file or a flag says, so what the token may do is the limit that holds. `toolrack token create build-7 --rack review --expires 24h` makes one and prints it; see [Access tokens](users.md#access-tokens). Give each agent its own, lasting no longer than its work, and end it with `toolrack token revoke` when the agent is done.
 - Keep the agent away from the `toolrack` command and from the files your sign-in is kept in, with your harness's own permission rules. For Claude Code, deny rules like these do it:
 
   ```json
@@ -150,7 +150,7 @@ The guard runs `toolrack hook pre-tool-use`, which reads what the harness sends 
 
 ## Commands for people
 
-`toolrack mcp`, `toolrack relay`, `toolrack update`, `toolrack version` and `toolrack login --with-token` run anywhere. Every other command (`login`, `logout`, `whoami`, `racks`, `use`, `raise`, `raises`, `lower`, `server info`) is for a person, and refuses to start when nobody is at a terminal, so an agent with a shell does not sign in, choose a rack or raise a tool for you by running the command. This keeps out a program that runs commands plainly; it does not confine one that makes itself a terminal. A script uses an access token with the [REST API](api.md).
+`toolrack mcp`, `toolrack hook`, `toolrack relay`, `toolrack token`, `toolrack update`, `toolrack version` and `toolrack login --with-token` run anywhere. `toolrack token` does because what starts agents is often a script; the server refuses it to a token made for an agent. Every other command (`login`, `logout`, `whoami`, `racks`, `use`, `trust`, `raise`, `raises`, `lower`, `server info`) is for a person, and refuses to start when nobody is at a terminal, so an agent with a shell does not sign in, choose a rack, trust a file or raise a tool for you by running the command. This keeps out a program that runs commands plainly; it does not confine one that makes itself a terminal. For anything else, a script uses an access token with the [REST API](api.md).
 
 ## What an agent can and cannot do
 
@@ -169,7 +169,7 @@ Changes take effect on the agent's next request. A tool you turn off is gone fro
 | `This access token was made for another rack`         | The request names a rack, and the token cannot manage and is for a different one. Stop naming a rack (check `.toolrack.yaml`), or make a token for that rack. |
 | `does not offer "racks"`                              | The server is older than racks. Upgrade `toolrackd`, or stop naming a rack. |
 | A tool it used before is gone                         | The server changed the tool, or stopped offering it. Open the connection's page. |
-| `toolrack is not signed in`                           | Run `toolrack login`, or create a new access token.                         |
+| `toolrack is not signed in`                           | Run `toolrack login`, or create a new access token. |
 | `does not offer "gateway"`                            | The server is older than this feature. Upgrade `toolrackd`.                 |
 | `toolrack could not reach this tool's server`         | The connection's server is down or its credential stopped working. Press **List tools again** to see which. |
 | `This tool's server refused the call`                 | The server answered, and would not run the call. Most often the arguments are not what the tool expects. |

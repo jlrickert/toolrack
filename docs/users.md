@@ -148,13 +148,37 @@ A machine stays signed in while you use it. Each use, a connected [relay](relay.
 
 Your account page lists the machines under **Command line**, with when each was last used and when it ends if left unused. **Sign out** beside one ends it at once: the `toolrack` command there stops working, and so does a relay or an agent it runs. Do that for a machine you no longer have.
 
-A sign-in acts as you. Through the [REST API](api.md) it may do everything you may do in a browser, administering included if you are an administrator, which is why you approve each one yourself. It works only on the HTTP API, the addresses under `/api/`. It is not an access token: its secret starts with `trc_`, it is made only by `toolrack login`, and it is the one thing that can run a relay. You can be signed in on 25 machines.
+A sign-in acts as you. Through the [REST API](api.md) it may do everything you may do in a browser, administering included if you are an administrator, which is why you approve each one yourself. It works only on the HTTP API, the addresses under `/api/`. It is not an access token: its secret starts with `trc_`, and it is made only by `toolrack login`. You can be signed in on 25 machines.
 
 ## Access tokens
 
 An access token lets a script or an agent act as you. It looks like `trk_` followed by 64 characters.
 
 You make one on your account page, give it a name, choose the [rack](connections.md#racks) it is for, when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. An agent that uses the token is given that rack and no other, and removing the rack revokes the token. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
+
+The `toolrack token` commands do the same from a terminal or a script:
+
+```sh
+toolrack token create build-7 --rack review --expires 24h
+toolrack token list
+toolrack token revoke 42
+```
+
+`create` prints the token alone on standard output, this once, and what it is on standard error, so a script keeps the token and nothing else. `--expires` takes a duration such as `24h`, days such as `30d`, or `never`; without it a token lasts 90 days. Without `--rack` the token is for your default rack. `--manage` makes one that may manage, and takes no `--rack`. `--json` prints the token with its id. `list` shows each token's id, name, the first characters of the token, what it is for, when it expires and when it was last used. `revoke` takes the id.
+
+These commands run with nobody at a terminal. They act with your sign-in, or with a token that may manage in `TOOLRACK_TOKEN`. A token made for an agent can run none of them.
+
+### A token for each agent
+
+When a script starts agents, such as one container for each job, give each its own token: made for the rack that agent needs, lasting about as long as its work, and revoked when it is done.
+
+```sh
+made=$(toolrack token create "job-$JOB" --rack review --expires 2h --json)
+# pass the "secret" in it to the container as TOOLRACK_TOKEN, and keep the "id"
+toolrack token revoke "$id"
+```
+
+The server holds each token to its rack, the call records say which token made a call, and ending one agent's token leaves the others working. The script itself holds a token that may manage. Keep that one out of the containers.
 
 Give a token to a program through the environment:
 
@@ -172,9 +196,9 @@ Authorization: Bearer trk_...
 
 **A token works only on the HTTP API**, the addresses under `/api/`. Anywhere else a request that presents one is refused with status 403, whatever the page is.
 
-**A token reads and calls, unless you let it manage.** A token sees what you have connected and calls the tools you offer. One made with **May manage** can also add, change and remove connections, choose which tools are offered, and make more tokens, through the [REST API](api.md) or the `toolrack` command, and is given whichever of your racks is named where it is used. Give that to a script you trust with your connections, and not to an agent.
+**A token reads and calls, unless you let it manage.** A token sees what you have connected and calls the tools you offer. One made with **May manage** can also add, change and remove connections, choose which tools are offered, and make, list and revoke tokens, through the [REST API](api.md) or the `toolrack` command, and is given whichever of your racks is named where it is used. Give that to a script you trust with your connections, and not to an agent.
 
-**No token touches your account or administers.** Whoever its owner is, a token cannot change a password, revoke other tokens, sign a machine out, approve a CLI sign-in, or do anything under `/admin`. Those need you: signed in with a browser, or on a machine signed in with `toolrack login`. The one thing a token can end is itself.
+**No token touches the rest of your account or administers.** Whoever its owner is, a token cannot change a password, see or end your browser sessions, sign a machine out, approve a CLI sign-in, or do anything under `/admin`. Those need you: signed in with a browser, or on a machine signed in with `toolrack login`. A token that cannot manage can end one thing, itself.
 
 **What an agent asks never manages.** An agent reaches toolrack through the MCP endpoint, which lists and calls tools and nothing else, whatever the agent's token may do elsewhere.
 

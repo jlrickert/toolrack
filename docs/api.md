@@ -14,7 +14,7 @@ Authorization: Bearer trk_...
 
 The credential is an [access token](users.md#access-tokens), or the sign-in `toolrack login` leaves on a machine. What a request may do depends on which:
 
-| | Read and call | Manage a namespace | Make tokens | Your account | Administer |
+| | Read and call | Manage a namespace | Make, list and revoke tokens | The rest of your account | Administer |
 | --- | --- | --- | --- | --- | --- |
 | A sign-in from `toolrack login` | yes | yes | yes | yes | if you are an administrator |
 | An access token that may manage | yes | yes | yes | no | no |
@@ -136,8 +136,9 @@ Reading drafts needs a credential that reads. Applying, sending back and discard
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/account` | Who you are, where you are signed in, and your tokens. |
-| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it. A token that manages is held to no rack, so one with a `"rack"` other than `default` is refused with status 400. |
-| `DELETE /api/v1/account/tokens/ID` | Revokes a token. |
+| `GET /api/v1/account/tokens` | Your tokens that still work, the newest first, as `{"tokens": [...]}`. Never a token itself. |
+| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it. A token that manages is held to no rack, so one with a `"rack"` other than `default` is refused with status 422. |
+| `DELETE /api/v1/account/tokens/ID` | Revokes a token. The `id` is in the list and in the answer to making one. |
 | `POST /api/v1/account/sign-ins` | Approves or denies a `toolrack login` that shows a code: `{"user_code": "ABCD-EFGH", "approve": true}`. |
 | `DELETE /api/v1/account/sign-ins/ID` | Signs a machine out. |
 | `DELETE /api/v1/account/sessions` | Signs your other browsers out. |
@@ -145,6 +146,8 @@ Reading drafts needs a credential that reads. Applying, sending back and discard
 | `DELETE /api/v1/account/relays/NAME` | Disconnects one of your relays. |
 
 The answer to making a token is the only one that ever holds the token itself, as `secret`. Keep it then.
+
+The three token requests need a sign-in or a token that may manage. Every other request here needs a sign-in.
 
 `GET /api/v1/whoami` works with any credential and says who it acts as, whether it may manage, and for a token the rack it was made for. `DELETE /api/v1/credential` ends the credential the request presents.
 
