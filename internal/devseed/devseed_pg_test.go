@@ -2,6 +2,7 @@ package devseed_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
 	"github.com/jlrickert/toolrack/internal/relayclient"
 	"github.com/jlrickert/toolrack/internal/server"
+	"github.com/jlrickert/toolrack/internal/shape"
 )
 
 // asServer makes this test binary the test MCP server on its standard
@@ -29,7 +31,9 @@ const asServer = "TOOLRACK_DEVSEED_TEST_SERVER"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(asServer) != "" {
-		_ = mcptest.NewServer().ServeStdio(context.Background())
+		s := mcptest.NewServer()
+		s.Describe(mcptest.ReleaseTool())
+		_ = s.ServeStdio(context.Background())
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -122,11 +126,13 @@ func TestSeedingMakesEachThingOnce(t *testing.T) {
 	require.Equal(t, map[string]string{"notes": "direct", "tickets": "draft", "deploy": "draft"}, starts)
 	deploy, err := pat.RackConnection(ctx, "", plan.Rack, "deploy", api.ToolFilter{Limit: 100})
 	require.NoError(t, err)
-	modes := map[string]string{}
+	modes, rules := map[string]string{}, map[string]string{}
 	for _, tool := range deploy.Tools {
-		modes[tool.Name] = tool.Mode
+		modes[tool.Name], rules[tool.Name] = tool.Mode, tool.Rule
 	}
 	require.Equal(t, "custom", modes["echo"])
+	require.Equal(t, "custom", modes["release"])
+	require.Equal(t, plan.Connections[2].Tools["release"].Rule, rules["release"], "the long rule is kept as it was written")
 	require.Equal(t, "off", modes["hang"])
 	require.Equal(t, "draft", modes["fail"])
 
@@ -142,7 +148,14 @@ func TestSeedingMakesEachThingOnce(t *testing.T) {
 	_, err = shell.EndRaises(ctx, "", plan.Rack, nil)
 	require.NoError(t, err)
 
-	// A person turns a tool off, and the seeding runs again.
+	// A person turns a tool off and sets another themselves, a tool of the
+	// plan loses its setting, and the seeding runs again.
+	echo, release := tool(t, pat, plan.Rack, "deploy", "echo"), tool(t, pat, plan.Rack, "deploy", "release")
+	_, err = pat.ChangeTools(ctx, "", "deploy", api.ToolChanges{Rack: plan.Rack, Modes: []api.ToolDecision{
+		{Tool: echo.ID, Hash: echo.Hash, Mode: "direct"},
+		{Tool: release.ID, Hash: release.Hash, Mode: "inherit"},
+	}})
+	require.NoError(t, err)
 	_, err = pat.ChangeTools(ctx, "", "notes", api.ToolChanges{Rack: plan.Rack, Modes: []api.ToolDecision{{
 		Tool: tool(t, pat, plan.Rack, "notes", "fail").ID, Hash: tool(t, pat, plan.Rack, "notes", "fail").Hash, Mode: "off",
 	}}})
@@ -152,6 +165,10 @@ func TestSeedingMakesEachThingOnce(t *testing.T) {
 	require.NoError(t, devseed.Rack(ctx, pat, plan, token))
 	require.Equal(t, before, [2]string{secret(t, signIn), secret(t, token)}, "secrets that work are kept")
 	require.Equal(t, "off", tool(t, pat, plan.Rack, "notes", "fail").Mode, "what a person set is left")
+	require.Equal(t, "direct", tool(t, pat, plan.Rack, "deploy", "echo").Mode, "and so is a tool of the plan they set")
+	again := tool(t, pat, plan.Rack, "deploy", "release")
+	require.Equal(t, "custom", again.Mode, "a tool of the plan with no setting of its own is given the plan's")
+	require.Equal(t, plan.Connections[2].Tools["release"].Rule, again.Rule)
 
 	pat1, err := w.env.Auth.UserByUsername(ctx, "pat")
 	require.NoError(t, err)
@@ -204,6 +221,34 @@ func TestSeedingMakesEachThingOnce(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, relays)
+}
+
+// Rule: the long rule the seeding sets is one that can be used, laid out
+// as Tidy lays one out, and it lets through the calls it was written for
+// and no other.
+func TestTheSeededRuleDecidesAsItSays(t *testing.T) {
+	rule := devseed.Default().Connections[2].Tools["release"].Rule
+	rules := shape.New()
+	require.NoError(t, rules.Check(rule))
+	tidy, err := rules.Tidy(rule)
+	require.NoError(t, err)
+	require.Equal(t, tidy, rule)
+
+	for call, direct := range map[string]bool{
+		`{"environment":"devel","service":"billing-api","version":"v1.4.2","strategy":"rolling"}`:                                  true,
+		`{"environment":"staging","service":"billing-api","version":"v1.4.2","strategy":"all-at-once","dry_run":true}`:             true,
+		`{"environment":"devel","service":"billing-api","version":"v1.4.2","strategy":"canary","regions":["us-east","eu-west"]}`:   true,
+		`{"environment":"production","service":"billing-api","version":"v1.4.2","strategy":"rolling","dry_run":true}`:              false,
+		`{"environment":"staging","service":"billing-api","version":"v1.4.2","strategy":"rolling"}`:                                false,
+		`{"environment":"devel","service":"billing-api","version":"v1.4.2","strategy":"all-at-once"}`:                              false,
+		`{"environment":"devel","service":"billing-api","version":"v1.4.2","strategy":"rolling","regions":["us-east","ap-south"]}`: false,
+		`{"environment":"devel","service":"Billing API","version":"v1.4.2","strategy":"rolling"}`:                                  false,
+		`{"environment":"devel","service":"billing-api","version":"latest","strategy":"rolling"}`:                                  false,
+		`{"environment":"devel","service":"billing-api","version":"v1.4.2"}`:                                                       false,
+	} {
+		got, _ := rules.Direct(t.Context(), rule, json.RawMessage(call))
+		require.Equal(t, direct, got, call)
+	}
 }
 
 // Rule: when the seeding is told another person, the shell is given that

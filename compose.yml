@@ -125,7 +125,8 @@ services:
         condition: service_completed_successfully
 
   # Adds the relay's servers as connections, makes the rack `dev` with every
-  # mode in it, and writes the shell an access token that manages. What is
+  # mode in it, a short rule and a long one included, and writes the shell
+  # an access token that manages. What is
   # already there is left alone.
   # `mise run stack` runs it once the rest is up, so what it says is shown.
   seed-rack:

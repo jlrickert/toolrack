@@ -98,8 +98,18 @@ type Connection struct {
 // "custom".
 type Tool struct{ Mode, Rule string }
 
+// releaseRule is a rule with something in it, for the test server's release
+// tool: never production, staging only as a dry run, devel unless all at
+// once, a service and a version that look like one, and at most two regions
+// of the two it names. It is written as Tidy lays a rule out.
+const releaseRule = `args.environment in ["devel", "staging"] && (has(args.dry_run) && args.dry_run == true ||
+args.environment == "devel" && args.strategy != "all-at-once") && args.service.matches("^[a-z][a-z0-9-]{1,30}$") &&
+args.version.matches("^v[0-9]+\\.[0-9]+\\.[0-9]+$") && (!has(args.regions) ||
+args.regions.size() <= 2 && args.regions.all(r, r in ["us-east", "eu-west"]))`
+
 // Default is a rack with every mode in it: a direct connection, a draft
-// one, and one with a custom tool and a tool that is off.
+// one, and one with two custom tools, a short rule and a long one, and a
+// tool that is off.
 func Default() Plan {
 	return Plan{
 		Relay: "dev", Rack: "dev", Wait: 2 * time.Minute,
@@ -107,8 +117,9 @@ func Default() Plan {
 			{Server: "notes", Start: "direct"},
 			{Server: "tickets", Start: "draft"},
 			{Server: "deploy", Start: "draft", Tools: map[string]Tool{
-				"echo": {Mode: "custom", Rule: `args.text == "devel"`},
-				"hang": {Mode: "off"},
+				"echo":    {Mode: "custom", Rule: `args.text == "devel"`},
+				"release": {Mode: "custom", Rule: releaseRule},
+				"hang":    {Mode: "off"},
 			}},
 		},
 	}
@@ -118,7 +129,8 @@ func Default() Plan {
 // token to tokenPath for the development shell to sign in with. The token
 // may manage, as the person's own sign-in does: the shell is theirs to work
 // in. What is already there is left as it is, so running it again
-// changes nothing a person has since set.
+// changes nothing a person has since set: only a tool of the plan that has
+// no setting of its own in the rack is given one.
 func Rack(ctx context.Context, c *api.Client, p Plan, tokenPath string) error {
 	ns, relay, err := offered(ctx, c, p)
 	if err != nil {
@@ -145,10 +157,15 @@ func Rack(ctx context.Context, c *api.Client, p Plan, tokenPath string) error {
 	}
 	for _, want := range p.Connections {
 		// A connection the rack already includes is the person's to change.
-		if slices.ContainsFunc(rack.Connections, func(have api.Connection) bool { return have.Name == want.Server && have.Start != "" }) {
-			continue
+		// Only a tool they gave no setting of its own is given the plan's:
+		// one the plan gained since, or the server did.
+		had := slices.ContainsFunc(rack.Connections, func(have api.Connection) bool { return have.Name == want.Server && have.Start != "" })
+		if !had {
+			if err := c.IncludeConnection(ctx, "", p.Rack, want.Server, want.Start); err != nil {
+				return err
+			}
 		}
-		if err := include(ctx, c, p.Rack, want); err != nil {
+		if err := set(ctx, c, p.Rack, want, had); err != nil {
 			return err
 		}
 	}
@@ -219,12 +236,9 @@ func connect(ctx context.Context, c *api.Client, ns api.Namespace, relay api.Rel
 	return nil
 }
 
-// include puts a connection in the rack with its starting mode, and gives
-// the tools the plan names their own.
-func include(ctx context.Context, c *api.Client, rack string, want Connection) error {
-	if err := c.IncludeConnection(ctx, "", rack, want.Server, want.Start); err != nil {
-		return err
-	}
+// set gives the tools the plan names their own setting in the rack. In a
+// connection the rack had already, a tool that has a setting keeps it.
+func set(ctx context.Context, c *api.Client, rack string, want Connection, had bool) error {
 	if len(want.Tools) == 0 {
 		return nil
 	}
@@ -233,13 +247,23 @@ func include(ctx context.Context, c *api.Client, rack string, want Connection) e
 		return err
 	}
 	changes := api.ToolChanges{Rack: rack}
+	found := 0
 	for _, t := range have.Tools {
-		if set, ok := want.Tools[t.Name]; ok {
-			changes.Modes = append(changes.Modes, api.ToolDecision{Tool: t.ID, Hash: t.Hash, Mode: set.Mode, Rule: set.Rule})
+		set, ok := want.Tools[t.Name]
+		if !ok {
+			continue
 		}
+		found++
+		if had && t.Setting != "inherit" {
+			continue
+		}
+		changes.Modes = append(changes.Modes, api.ToolDecision{Tool: t.ID, Hash: t.Hash, Mode: set.Mode, Rule: set.Rule})
 	}
-	if len(changes.Modes) != len(want.Tools) {
+	if found != len(want.Tools) {
 		return fmt.Errorf("the connection %q does not offer every tool the plan sets", want.Server)
+	}
+	if len(changes.Modes) == 0 {
+		return nil
 	}
 	_, err = c.ChangeTools(ctx, "", want.Server, changes)
 	return err

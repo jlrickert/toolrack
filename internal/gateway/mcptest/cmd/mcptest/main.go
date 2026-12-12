@@ -3,7 +3,10 @@
 //	go run ./internal/gateway/mcptest/cmd/mcptest -addr 127.0.0.1:9090 -token example
 //
 // Add http://127.0.0.1:9090/mcp as a connection. Calling its change tool
-// rewrites the description of echo.
+// rewrites the description of echo. Beside the tools of every test server
+// it has release, a tool with arguments of several kinds, for a rule to
+// read and a page to show. It answers with its arguments and releases
+// nothing.
 //
 // With -stdio it serves on standard input and output, which is what a relay
 // starts:
@@ -50,6 +53,7 @@ func main() {
 	}
 
 	s := mcptest.NewServer()
+	s.Describe(mcptest.ReleaseTool())
 	if *stdio {
 		if err := s.ServeStdio(context.Background()); err != nil {
 			log.Fatal(err)

@@ -163,6 +163,52 @@ func (s *Server) Describe(tool *mcp.Tool) {
 	})
 }
 
+// ReleaseTool describes a tool with something to read: arguments of
+// several kinds, some required, one under another, with what its server
+// says about it and the schema of what it returns. It is for Describe, so
+// it answers with its arguments and releases nothing.
+func ReleaseTool() *mcp.Tool {
+	yes := true
+	words := func(about string, values ...any) map[string]any {
+		return map[string]any{"type": "string", "description": about, "enum": values}
+	}
+	return &mcp.Tool{
+		Name: "release", Title: "Release a service",
+		Description: "Releases a version of a service to an environment. A dry run reports what would change and changes nothing.",
+		InputSchema: map[string]any{
+			"type":     "object",
+			"required": []any{"environment", "service", "version", "strategy"},
+			"properties": map[string]any{
+				"environment": words("Where the version is released.", "devel", "staging", "production"),
+				"service":     map[string]any{"type": "string", "description": "The service's name, such as billing-api."},
+				"version":     map[string]any{"type": "string", "description": "The version to release, such as v1.4.2."},
+				"strategy":    words("How the version replaces the one running.", "rolling", "canary", "all-at-once"),
+				"dry_run":     map[string]any{"type": "boolean", "description": "Report what would change and change nothing.", "default": false},
+				"regions": map[string]any{
+					"type": "array", "description": "The regions to release to. Every region when left out.",
+					"items": map[string]any{"type": "string", "enum": []any{"us-east", "eu-west", "ap-south"}},
+				},
+				"notify": map[string]any{
+					"type": "object", "description": "Who is told when the release ends.",
+					"required": []any{"channel"},
+					"properties": map[string]any{
+						"channel":    map[string]any{"type": "string", "description": "The channel to post to."},
+						"on_failure": map[string]any{"type": "boolean", "description": "Post only when the release fails.", "default": false},
+					},
+				},
+			},
+		},
+		OutputSchema: map[string]any{
+			"type": "object", "required": []any{"released"},
+			"properties": map[string]any{
+				"released": map[string]any{"type": "boolean", "description": "Whether anything changed."},
+				"url":      map[string]any{"type": "string", "description": "Where the release can be followed."},
+			},
+		},
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &yes},
+	}
+}
+
 // SetImageTool adds a tool that answers with a line of text and then an
 // image, as a server that takes screenshots would.
 func (s *Server) SetImageTool(name, mimeType string, data []byte) {
