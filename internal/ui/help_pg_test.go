@@ -23,7 +23,10 @@ func explanations(t *testing.T, path, body string) map[string]string {
 		require.Equal(t, target, id, "%s: the button opens its own explanation", path)
 		require.NotContains(t, found, id, "%s: an id is used once", path)
 		before := body[:at[0]]
-		require.Greater(t, strings.LastIndex(before, `class="unit-label"`), strings.LastIndex(before, `class="unit-body"`), "%s: %s is beside its section's heading", path, id)
+		// Beside a section's heading, or beside the title of a page that is one list.
+		if head := strings.LastIndex(before, `class="page-head"`); head < 0 || strings.Contains(before[head:], "</header>") {
+			require.Greater(t, strings.LastIndex(before, `class="unit-label"`), strings.LastIndex(before, `class="unit-body"`), "%s: %s is beside its section's heading", path, id)
+		}
 		text := body[at[1]:]
 		end := strings.Index(text, "</div>")
 		require.Positive(t, end, path)
@@ -62,6 +65,14 @@ func TestASectionExplainsItselfBehindItsQuestionMark(t *testing.T) {
 		{"/admin", "about-gateway", "Totals for everyone."},
 	} {
 		require.Contains(t, said[want.path][want.id], want.text, "%s: %s", want.path, want.id)
+	}
+
+	// A page that is one list has no heading over the list: the title says
+	// what it is, and the list's own groups count it.
+	for _, path := range []string{"/@root/connections", "/@root/racks", "/@root/relays"} {
+		_, body := b.get(path)
+		require.NotContains(t, body, "<h2>Yours</h2>", path)
+		require.Regexp(t, `<h1>[A-Z][a-z]+</h1>\s*<div class="help">`, body, path)
 	}
 
 	// The script that shows one under the pointer is a file of its own.

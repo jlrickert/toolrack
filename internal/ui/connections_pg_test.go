@@ -372,7 +372,6 @@ func TestConnectionsAreOneListByReadiness(t *testing.T) {
 	}, 5*time.Second, 20*time.Millisecond, "every server is listed")
 	desktop.Detach()
 	_, body = b.get(page)
-	require.Contains(t, body, `<span class="count" id="connections-count">3</span>`)
 	ready, not, add := strings.Index(body, `colspan="4">Ready <span class="count">2</span>`), strings.Index(body, `colspan="4">Not ready <span class="count">1</span>`), strings.Index(body, `colspan="4">Available to add`)
 	require.Positive(t, ready)
 	require.Less(t, ready, not)

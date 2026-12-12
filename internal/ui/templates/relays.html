@@ -1,19 +1,17 @@
 {{define "content"}}
 <header class="page-head">
   <h1>Relays</h1>
+  <div class="help">
+    <button type="button" popovertarget="about-relays" aria-label="About relays">?</button>
+    <div id="about-relays" popover>
+      <p>A relay runs MCP servers on your own machine, which toolrack cannot reach by address, and offers them here. There are two kinds.</p>
+      <p>A <strong>machine</strong> relay is one you start with <code>toolrack relay</code>. It offers the servers in its configuration file. Open it to add the ones you want as connections: nothing reaches your agents until you add a server and turn its tools on in a rack. Servers counts the ones you added.</p>
+      <p>A <strong>project</strong> relay is the one <code>toolrack mcp</code> runs for a directory with servers of its own, listed in its <code>{{.Data.File}}</code>. While an agent works there it is offered their tools beside its rack's; agents working anywhere else are not. The file gives each tool its mode, so nothing is set here.</p>
+    </div>
+  </div>
 </header>
 {{- template "flashes" .}}
 <section class="unit">
-  <div class="unit-label"><h2>Yours</h2><span class="count">{{len .Data.Relays}}</span>
-    <div class="help">
-      <button type="button" popovertarget="about-relays" aria-label="About relays">?</button>
-      <div id="about-relays" popover>
-        <p>A relay runs MCP servers on your own machine, which toolrack cannot reach by address, and offers them here. There are two kinds.</p>
-        <p>A <strong>machine</strong> relay is one you start with <code>toolrack relay</code>. It offers the servers in its configuration file. Open it to add the ones you want as connections: nothing reaches your agents until you add a server and turn its tools on in a rack. Servers counts the ones you added.</p>
-        <p>A <strong>project</strong> relay is the one <code>toolrack mcp</code> runs for a directory with servers of its own, listed in its <code>{{.Data.File}}</code>. While an agent works there it is offered their tools beside its rack's; agents working anywhere else are not. The file gives each tool its mode, so nothing is set here.</p>
-      </div>
-    </div>
-  </div>
   <div class="unit-body">
     {{- if .Data.Relays}}
     <div class="scroll" role="region" aria-label="Relays" tabindex="0">

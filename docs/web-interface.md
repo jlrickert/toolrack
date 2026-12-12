@@ -56,7 +56,7 @@ A list with a filter is narrowed as you type in it, a moment after you stop, and
 
 After the first page has loaded, following a link or sending a form replaces only the part of the page that changes, and the address in the browser still names the page you are on. With scripts turned off every link and form still works, and loads a whole page.
 
-A section of a page that has more to say about itself has a **?** beside its heading. Rest the pointer on it to read what the section is; press it, or press Enter on it, to keep that open until you press Escape or anywhere else. With scripts turned off, pressing it still opens and closes it.
+A section of a page that has more to say about itself has a **?** beside its heading, and a page that is one list has it beside its title. Rest the pointer on it to read what the section is; press it, or press Enter on it, to keep that open until you press Escape or anywhere else. With scripts turned off, pressing it still opens and closes it.
 
 A change that ends someone's access, such as disabling a user or revoking a token, asks you to confirm it first.
 

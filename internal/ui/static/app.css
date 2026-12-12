@@ -1163,6 +1163,12 @@ p.planned {
   padding: var(--s5) var(--s5) var(--s4);
 }
 
+/* A page that is one list says what it is beside its title. */
+.page-head > .help {
+  align-self: center;
+  margin-inline-end: auto;
+}
+
 .pager {
   display: flex;
   align-items: center;
