@@ -53,7 +53,7 @@ on standard input:
   toolrack login --with-token < token-file
 
 The token is checked with the server and saved in place of a sign-in. Or set
-` + EnvToken + `, which saves nothing. An access token cannot run a relay.`,
+` + EnvToken + `, which saves nothing. Only an access token that may manage can run a relay.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
@@ -177,11 +177,11 @@ func (a *app) loginWithToken(cmd *cobra.Command, c *api.Client) error {
 		return err
 	}
 	if who.Credential != nil && who.Credential.Kind != api.KindCLI {
-		can := "reads and calls"
+		can := "reads and calls. It cannot run a relay, change your account, or administer"
 		if who.Manage {
-			can = "may manage"
+			can = "may manage, and can run a relay. It cannot change your account or administer"
 		}
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "This access token %s. It cannot run a relay, change your account, or administer: for those, sign in with `toolrack login`.\n", can)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "This access token %s: for those, sign in with `toolrack login`.\n", can)
 	}
 	return nil
 }
