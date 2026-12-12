@@ -1,0 +1,9 @@
+{
+  "name": "toolrack",
+  "description": "Gives the harness the tools of your toolrack rack, through `toolrack mcp`.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Jared Rickert"
+  },
+  "homepage": "https://github.com/jlrickert/toolrack"
+}

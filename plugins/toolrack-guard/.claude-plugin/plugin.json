@@ -1,0 +1,12 @@
+{
+  "name": "toolrack-guard",
+  "description": "Turns the agent away from running the toolrack command, toward the tools it was given.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Jared Rickert"
+  },
+  "homepage": "https://github.com/jlrickert/toolrack",
+  "dependencies": [
+    "toolrack"
+  ]
+}

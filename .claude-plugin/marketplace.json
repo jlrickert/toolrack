@@ -1,0 +1,19 @@
+{
+  "name": "toolrack",
+  "description": "Plugins that connect an agent harness to toolrack.",
+  "owner": {
+    "name": "Jared Rickert"
+  },
+  "plugins": [
+    {
+      "name": "toolrack",
+      "source": "./plugins/toolrack",
+      "description": "Gives the harness the tools of your toolrack rack, through `toolrack mcp`."
+    },
+    {
+      "name": "toolrack-guard",
+      "source": "./plugins/toolrack-guard",
+      "description": "Turns the agent away from running the toolrack command, toward the tools it was given."
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "toolrack": {
+      "command": "toolrack",
+      "args": ["mcp"]
+    }
+  }
+}
