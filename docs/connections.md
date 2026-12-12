@@ -8,6 +8,18 @@ A server's operator can also offer [hosted connections](hosted.md): you sign in 
 
 A connection belongs to the person who added it. Nobody else sees it, uses its tools, or reads its credential, and that includes administrators. The administrator's status page shows only how many connections, tools, and calls there are in all.
 
+## The list of your connections
+
+**Connections** shows everything you have added in one list, in groups:
+
+- **Ready**: connections whose tools are listed and can be called now.
+- **Not ready**: a connection whose relay is not connected, whose server did not answer, or whose tools are not listed yet. The row says which.
+- **Available to add**: [hosted services](hosted.md) this server offers that you have not added, each with an **Add** button.
+
+A group with nothing in it is not shown. Under each connection's name is where its server is: the host of its address, its name on its relay, or the hosted service.
+
+Type in **Name or server** to narrow the list as you type; it matches a connection's name, its address, its relay and its server's name there. The tabs beside it show only connections at an **Address**, through a **Relay**, or to a **Hosted service**.
+
 ## Adding a connection
 
 Open **Connections** in the web interface and fill in **New connection**.

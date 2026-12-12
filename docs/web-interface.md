@@ -52,6 +52,8 @@ The status page refreshes itself every five seconds. If the database stops answe
 
 The users list shows 20 accounts a page. Filter it by part of a username or name, and by role.
 
+A list with a filter is narrowed as you type in it, a moment after you stop, and at once when you choose from its menu or press one of its tabs: there is nothing to press afterwards. The address follows the filter, so a reload or a bookmark shows the same list. **Clear** shows the whole list again. With scripts turned off the filter has an **Apply** button instead.
+
 After the first page has loaded, following a link or sending a form replaces only the part of the page that changes, and the address in the browser still names the page you are on. With scripts turned off every link and form still works, and loads a whole page.
 
 A change that ends someone's access, such as disabling a user or revoking a token, asks you to confirm it first.

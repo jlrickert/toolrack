@@ -10,7 +10,7 @@ In the configuration, in the protocol and in an extension's code a hosted servic
 
 ## Using a hosted connection
 
-Open **Connections**. The hosted services this server offers are under **Hosted**, each with what the service says it is.
+Open **Connections**. The hosted services this server offers, and that you have not added yet, are at the foot of your list under **Available to add**, each with what the service says it is. The **Hosted service** tab shows only them and your hosted connections.
 
 1. Press **Add**. Read what the dialog says: it is the service's own warning about what the connection does and what it costs you. Name the connection and confirm.
 2. On the connection's page, follow **Account**. The service says what it needs: a form to fill, a code to type somewhere else, or a picture to scan. While it waits for you, that part of the page checks again by itself.
