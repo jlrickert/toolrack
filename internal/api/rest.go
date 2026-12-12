@@ -88,6 +88,7 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Get("/", h.account)
 			r.Put("/password", h.password)
 			r.Delete("/sessions", h.closeOtherSessions)
+			r.Get("/tokens", h.tokens)
 			r.Post("/tokens", h.createToken)
 			r.Delete("/tokens/{id}", h.revokeToken)
 			r.Post("/sign-ins", h.decideSignIn)
@@ -277,6 +278,14 @@ func (h *rest) closeOtherSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w)
+}
+
+func (h *rest) tokens(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Tokens(r.Context(), actor(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, Tokens{Tokens: tokensOf(v)})
 }
 
 func (h *rest) createToken(w http.ResponseWriter, r *http.Request) {

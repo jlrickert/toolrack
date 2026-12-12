@@ -133,6 +133,11 @@ type Account struct {
 	Tokens   []Token   `json:"tokens"`
 }
 
+// Tokens are a person's access tokens that still work, the newest first.
+type Tokens struct {
+	Tokens []Token `json:"tokens"`
+}
+
 // NewToken asks for an access token.
 type NewToken struct {
 	Name string `json:"name"`

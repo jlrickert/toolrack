@@ -406,7 +406,15 @@ var workflows = []workflow{
 		page: &request{method: "GET", path: "/account"},
 	},
 	{
-		name: "revoke one of their tokens", kind: account, method: "RevokeToken",
+		name: "list their tokens", kind: widen, method: "Tokens",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Tokens(ctx, a)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/account/tokens"},
+	},
+	{
+		name: "revoke one of their tokens", kind: widen, method: "RevokeToken",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
 			return c.RevokeToken(ctx, a, 999999)
 		},

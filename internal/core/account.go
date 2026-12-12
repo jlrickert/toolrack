@@ -215,10 +215,23 @@ func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string,
 	return s.accounts.MakeToken(ctx, a.Person.ID, auth.NewToken{Name: n.Name, Lifetime: n.Lifetime, Manage: n.Manage, RackID: rack})
 }
 
+// Tokens lists the actor's access tokens that still work, the newest
+// first, without their secrets. Whoever may make a token may see them: a
+// program that hands tokens out has to find the ones to take back. The
+// rest of an account (its browsers and its machines) stays the person's.
+func (s *Service) Tokens(ctx context.Context, a Actor) ([]Token, error) {
+	if _, err := s.authorize(a, Widen, Own); err != nil {
+		return nil, err
+	}
+	return s.accounts.Tokens(ctx, a.Person.ID)
+}
+
 // RevokeToken ends one of the actor's access tokens. One that is not theirs
-// is not found.
+// is not found. Whoever may make a token may end one: ending a credential
+// narrows what there is, and a token that manages can already end those of
+// a rack by removing the rack.
 func (s *Service) RevokeToken(ctx context.Context, a Actor, id int64) error {
-	if err := s.allow(a, Account); err != nil {
+	if _, err := s.authorize(a, Widen, Own); err != nil {
 		return err
 	}
 	return found(s.accounts.RevokeToken(ctx, a.Person.ID, id))

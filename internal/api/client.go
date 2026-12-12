@@ -55,6 +55,9 @@ type Client struct {
 	Unreachable string
 }
 
+// SignedIn reports whether the client has a credential to act with.
+func (c *Client) SignedIn() bool { return c.Credential != "" }
+
 // ErrNotSignedIn means the server refused a request for lack of a valid
 // access token.
 var ErrNotSignedIn = errors.New("not signed in")
@@ -91,7 +94,7 @@ func (c *Client) send(ctx context.Context, rq request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rq.auth && c.Credential == "" {
+	if rq.auth && !c.SignedIn() {
 		return nil, ErrNotSignedIn
 	}
 	req, err := http.NewRequestWithContext(ctx, rq.method, endpoint, rq.body)
@@ -108,7 +111,7 @@ func (c *Client) send(ctx context.Context, rq request) (*http.Response, error) {
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
 	}
-	if rq.auth {
+	if rq.auth && c.Credential != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Credential)
 	}
 	client := c.HTTP
@@ -412,6 +415,13 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 func (c *Client) Account(ctx context.Context) (Account, error) {
 	var out Account
 	return out, c.rest(ctx, http.MethodGet, AccountPath, nil, &out)
+}
+
+// Tokens lists the caller's access tokens that still work, without their
+// secrets.
+func (c *Client) Tokens(ctx context.Context) (Tokens, error) {
+	var out Tokens
+	return out, c.rest(ctx, http.MethodGet, AccountPath+"/tokens", nil, &out)
 }
 
 // CreateToken makes an access token. The answer's Secret is the token, and

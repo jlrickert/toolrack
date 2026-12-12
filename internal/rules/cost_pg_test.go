@@ -226,6 +226,7 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 		{"remove a step of a draft", 7, of("draft_remove_step", `{"draft":%d,"position":1}`)},
 		// Sessions, tokens, CLI sign-ins, and the racks a token can be for.
 		{"see their own account", 4, func() error { _, err := b.core.Account(ctx, b.person.actor); return err }},
+		{"list their tokens", 1, func() error { _, err := b.core.Tokens(ctx, b.person.actor); return err }},
 
 		// Find the connection, lock the tool, set its mode, and take the new
 		// definition of any tool that is now off in every rack. Each time it
@@ -484,6 +485,7 @@ func TestEachRESTWorkflowIsOneRequest(t *testing.T) {
 		}},
 		{"list the calls", func() error { _, err := cli.Calls(ctx, "", api.CallFilter{}); return err }},
 		{"see the account", func() error { _, err := cli.Account(ctx); return err }},
+		{"list the tokens", func() error { _, err := cli.Tokens(ctx); return err }},
 		{"make a token", func() error { _, err := cli.CreateToken(ctx, api.NewToken{Name: "another"}); return err }},
 		{"add a connection, its tools listed", func() error {
 			added, err := cli.AddConnection(ctx, "", api.NewConnection{Name: "second", Address: b.upstream.URL})
