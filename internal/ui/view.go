@@ -109,7 +109,11 @@ func partOf(r *http.Request) part {
 	// A filter that narrows a list as it is typed replaces the list's rows
 	// and leaves its own form alone. It is answered with the same part,
 	// of which htmx takes the rows.
-	p := part{asked: true, target: strings.TrimSuffix(r.Header.Get("HX-Target"), rowsSuffix)}
+	//
+	// A part a page has once for each row of a list carries the row's key
+	// after keySeparator, and is the same part whichever row asks.
+	target, _, _ := strings.Cut(r.Header.Get("HX-Target"), keySeparator)
+	p := part{asked: true, target: strings.TrimSuffix(target, rowsSuffix)}
 	if r.Method == http.MethodGet {
 		p.here = r.URL.RequestURI()
 	}
@@ -119,6 +123,11 @@ func partOf(r *http.Request) part {
 // partPrefix starts the name of a template that renders one region of a
 // page alone: "part-tools" renders the element whose id is "tools".
 const partPrefix = "part-"
+
+// keySeparator comes between the id of a part that a page has once for
+// each row of a list and the row's key: "tool--12" is the part "tool" of
+// the row 12. No part's own id has it.
+const keySeparator = "--"
 
 // rowsSuffix ends the id of the element, inside a part, that holds what a
 // filter narrows: "tools-rows" in the part "tools". The filters component

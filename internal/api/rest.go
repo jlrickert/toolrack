@@ -129,6 +129,7 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 				r.Get("/setup", h.setup)
 				r.Post("/setup", h.setUp)
 				r.Post("/tools", h.changeTools)
+				r.Get("/tools/{tool}", h.tool)
 			})
 		})
 		r.Get(AdminPath, h.totals)
@@ -763,6 +764,21 @@ func ruleIn(r *http.Request) core.RuleRef {
 
 func ruleVersionOf(v core.RuleVersion) RuleVersion {
 	return RuleVersion{Version: v.N, Rule: v.Rule, MadeBy: v.MadeBy, MadeAt: v.MadeAt, Live: v.Live}
+}
+
+// tool answers with one tool of a connection: everything its server says
+// about it, and its mode in the rack the query names, or the default one.
+func (h *rest) tool(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "tool"), 10, 64)
+	if err != nil || id <= 0 {
+		h.fail(w, r, core.ErrNotFound)
+		return
+	}
+	v, err := h.core.Tool(r.Context(), actor(r), namespaceIn(r), connectionIn(r), r.URL.Query().Get("rack"), id)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, toolsOf([]core.Tool{v.Tool}, v.Allowed)[0])
 }
 
 func (h *rest) rule(w http.ResponseWriter, r *http.Request) {

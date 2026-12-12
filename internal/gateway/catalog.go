@@ -623,6 +623,20 @@ func (s *Service) oneTool(ctx context.Context, sql string, args ...any) (Tool, e
 	return t, nil
 }
 
+// Tool returns one tool of a connection of the namespace nsID, with its
+// mode in a rack. rackID zero is the default rack.
+func (s *Service) Tool(ctx context.Context, nsID, connectionID, rackID, toolID int64) (Tool, error) {
+	t, err := s.oneTool(ctx, selectTools(4)+`WHERE `+canUse+` AND c.id = $2 AND t.id = $3`, nsID, connectionID, toolID, rackID)
+	if err != nil {
+		return Tool{}, err
+	}
+	// A person is shown a raise only while it counts.
+	if !t.Raised(s.clock.Now()) {
+		t.RaisedUntil = nil
+	}
+	return t, nil
+}
+
 // The states a list of tools can be narrowed to.
 const (
 	StateDirect  = "direct"

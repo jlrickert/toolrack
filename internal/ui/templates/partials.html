@@ -84,6 +84,22 @@
 </div>
 {{end}}
 
+{{/* more: the row under a tool's row in a list, which opens to everything
+     the tool's server says about it. M is where that is read and put,
+     Name the tool's name and Cols how many columns the list has. It is
+     asked for when the row is first opened; without scripts the link
+     inside leads to the same on a page of its own. */}}
+{{define "more"}}
+<tr class="more">
+  <td colspan="{{.Cols}}">
+    <details hx-get="{{.M.URL}}" hx-trigger="toggle once" hx-target="#{{.M.ID}}" hx-swap="innerHTML">
+      <summary>Details<span class="visually-hidden"> of {{.Name}}</span></summary>
+      <div id="{{.M.ID}}"><p><a href="{{.M.URL}}">Everything the server says about <code>{{.Name}}</code></a></p></div>
+    </details>
+  </td>
+</tr>
+{{end}}
+
 {{/* no-credentials: shown where a credential would be entered, on a server
      that has no key to seal one with. */}}
 {{define "no-credentials"}}

@@ -44,6 +44,7 @@ func (h *handler) mountConnections(r chi.Router) {
 	r.Post(one+"/remove", h.postConnectionRemove)
 	r.Post(one+setupPath, h.postConnectionSetup)
 	r.Get(one+setupPath+"/image/{item}", h.serveSetupImage)
+	r.Get(one+"/tools/{tool}", h.serveTool)
 	r.Post(one+"/tools/{tool}/accept", h.postToolAccept)
 }
 
@@ -378,10 +379,13 @@ type listedTool struct {
 	// turned on for the person: no agent of theirs is offered it, whatever
 	// its mode.
 	Off bool
+	// More opens everything the server says about the tool.
+	More more
 }
 
-func listedToolOf(t core.Tool, allowed core.Access) listedTool {
+func listedToolOf(t core.Tool, allowed core.Access, namespace string) listedTool {
 	return listedTool{
+		More: moreOf(namespace, t.Connection, t.ID),
 		Off:  t.Connector != "" && !allowed.Allows(t.Feature),
 		Name: t.Name, Title: t.Title, Description: short(t.Description, descriptionShown), ReadOnly: t.ReadOnly,
 		Changed: t.Changed() && !t.Missing(), Missing: t.Missing(), Unusable: t.Unusable(),
@@ -577,7 +581,7 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 		data.Racks = append(data.Racks, in)
 	}
 	for _, t := range tools {
-		data.Tools = append(data.Tools, listedToolOf(t, view.Allowed))
+		data.Tools = append(data.Tools, listedToolOf(t, view.Allowed, namespace))
 	}
 	for _, t := range view.Changed {
 		data.Changed = append(data.Changed, changedTool{

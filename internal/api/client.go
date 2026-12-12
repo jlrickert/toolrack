@@ -594,6 +594,17 @@ func (c *Client) Raise(ctx context.Context, namespace, rack string, n NewRaise) 
 	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "racks", rack, "raises"), n, &out)
 }
 
+// Tool returns one tool of a connection by its id: everything its server
+// says about it, and its mode in a rack. An empty rack is the default one.
+func (c *Client) Tool(ctx context.Context, namespace, connection, rack string, tool int64) (Tool, error) {
+	var out Tool
+	path := namespacePath(namespace, "connections", connection, "tools", strconv.FormatInt(tool, 10))
+	if rack != "" {
+		path += "?" + url.Values{"rack": {rack}}.Encode()
+	}
+	return out, c.rest(ctx, http.MethodGet, path, nil, &out)
+}
+
 // Rule returns the rule of a tool of a connection in a rack: its versions
 // and the caller's working copy.
 func (c *Client) Rule(ctx context.Context, namespace, rack, connection string, tool int64) (Rule, error) {

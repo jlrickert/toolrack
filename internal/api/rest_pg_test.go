@@ -104,6 +104,38 @@ func TestAProgramManagesANamespaceOverREST(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, api.ToolsChanged{Changed: 1}, did)
 
+	// Rule: one tool is read by its id with everything its server says
+	// about it, and its mode in the rack asked about. What the server left
+	// unsaid is left out, and a tool that is not the connection's is not
+	// found.
+	yes := true
+	upstream.Describe(&mcp.Tool{
+		Name: "wipe", Description: "Removes a note.", OutputSchema: map[string]any{"type": "object"},
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true},
+	})
+	_, err = cli.RefreshConnection(ctx, "", "test")
+	require.NoError(t, err)
+	all, err := cli.Connection(ctx, "", "test", api.ToolFilter{Query: "Removes a note"})
+	require.NoError(t, err)
+	require.Len(t, all.Tools, 1)
+	wipe, err := cli.Tool(ctx, "", "test", "default", all.Tools[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, "test__wipe", wipe.FullName)
+	require.Equal(t, &yes, wipe.Destructive)
+	require.True(t, wipe.Idempotent)
+	require.Nil(t, wipe.OpenWorld)
+	require.JSONEq(t, `{"type":"object"}`, string(wipe.OutputSchema))
+	require.Equal(t, "off", wipe.Mode)
+	one, err := cli.Tool(ctx, "", "test", "", echo.ID)
+	require.NoError(t, err)
+	require.Equal(t, "direct", one.Mode)
+	require.Nil(t, one.Destructive)
+	require.Nil(t, one.OutputSchema)
+	_, err = cli.Tool(ctx, "", "test", "", 999999)
+	require.True(t, api.IsProblem(err, api.ProblemNotFound))
+	_, err = cli.Tool(ctx, "", "test", "absent", echo.ID)
+	require.True(t, api.IsProblem(err, api.ProblemNotFound))
+
 	// A decision about a definition that is not the tool's is left alone.
 	did, err = cli.ChangeTools(ctx, "", "test", api.ToolChanges{Modes: []api.ToolDecision{{Tool: echo.ID, Hash: "stale", Mode: "off"}}})
 	require.NoError(t, err)

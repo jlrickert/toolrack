@@ -339,6 +339,8 @@ type toolRow struct {
 	FullName    string
 	Raisable    bool
 	RaisedUntil string
+	// More opens everything the server says about the tool.
+	More more
 }
 
 // toolRowOf is the row of a tool on the page at here, whose list is at
@@ -470,6 +472,7 @@ func (h *handler) renderRackConnection(w http.ResponseWriter, r *http.Request, n
 	data.Pager.Target = toolsPart
 	for _, t := range tools {
 		row := toolRowOf(t, view.Allowed, here, data.Return)
+		row.More = moreOf(namespace, t.Connection, t.ID)
 		data.Raisable = data.Raisable || row.Raisable
 		data.Rows = append(data.Rows, row)
 	}

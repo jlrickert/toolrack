@@ -178,6 +178,43 @@ func (s *Service) Connection(ctx context.Context, a Actor, namespace string, ref
 	return v, nil
 }
 
+// ToolView is one tool of a connection: everything its server says about
+// it, and its mode in a rack.
+type ToolView struct {
+	Namespace Namespace
+	Tool      Tool
+	// Allowed says which features of a hosted connection's connector the
+	// actor may use.
+	Allowed Access
+}
+
+// Tool returns one tool of a connection by its id, with the mode it has in
+// a rack. rack names one of the namespace's racks; empty is the default.
+func (s *Service) Tool(ctx context.Context, a Actor, namespace string, ref ConnectionRef, rack string, tool int64) (ToolView, error) {
+	ns, err := s.tools(a, Read, namespace)
+	if err != nil {
+		return ToolView{}, err
+	}
+	id, err := s.find(ctx, ns, ref)
+	if err != nil {
+		return ToolView{}, err
+	}
+	rackID, err := s.rackID(ctx, ns, rack)
+	if err != nil {
+		return ToolView{}, err
+	}
+	v := ToolView{Namespace: ns}
+	if v.Tool, err = s.gateway.Tool(ctx, ns.ID, id, rackID, tool); err != nil {
+		return ToolView{}, found(err)
+	}
+	if v.Tool.Connector != "" {
+		if v.Allowed, err = s.gateway.AccessTo(ctx, a.Person.ID, v.Tool.Connector); err != nil {
+			return ToolView{}, err
+		}
+	}
+	return v, nil
+}
+
 // Added is a connection that was added. Its tools are listed at once; when
 // that fails the connection stays, and ListErr says why.
 type Added struct {

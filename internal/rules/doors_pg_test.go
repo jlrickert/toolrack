@@ -139,6 +139,15 @@ var workflows = []workflow{
 		page: &request{method: "GET", path: "/@{me}/connections/absent"},
 	},
 	{
+		name: "see a tool of a connection", kind: read, method: "Tool",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Tool(ctx, a, core.Own, core.ByName("absent"), "", 1)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/connections/absent/tools/1"},
+		page: &request{method: "GET", path: "/@{me}/connections/absent/tools/1"},
+	},
+	{
 		name: "list the calls", kind: read, method: "Calls",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
 			_, err := c.Calls(ctx, a, core.Own, core.CallFilter{})

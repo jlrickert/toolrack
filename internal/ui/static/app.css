@@ -1146,6 +1146,40 @@ p.planned {
   color: var(--draft);
 }
 
+/* more: more about one thing, in its source's own words: what a server
+ * says about a tool. It is the body of the tool's own page, and in a list
+ * the row under the tool's row, which opens to the same. */
+
+.more h3 {
+  margin-block: var(--s4) var(--s2);
+  font-size: inherit;
+}
+
+.data tr:has(+ .more) > * {
+  padding-block-end: var(--s1);
+  border-bottom: 0;
+}
+
+.data .more > td {
+  padding-block-start: 0;
+}
+
+.more > td > details {
+  flex: 1;
+  min-width: 0;
+}
+
+.more > td > details > summary {
+  width: fit-content;
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+.more > td > details[open] > summary {
+  margin-block-end: var(--s2);
+}
+
 .names {
   margin: 0;
   padding: 0;
@@ -1615,8 +1649,13 @@ p.planned {
     border-bottom: 1px solid var(--line);
   }
 
-  .data.collapse tbody tr:last-child {
+  .data.collapse tbody tr:last-child,
+  .data.collapse tr:has(+ .more) {
     border-bottom: 0;
+  }
+
+  .data.collapse tr:has(+ .more) {
+    padding-block-end: 0;
   }
 
   .data.collapse tbody th,

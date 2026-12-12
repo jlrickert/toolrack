@@ -208,6 +208,12 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 		{"include a connection in a rack", 4, func() error {
 			return b.core.IncludeConnection(ctx, b.person.actor, core.Own, "spare", core.ByName("test"), core.ModeOff)
 		}},
+		// Find the connection, and read the tool with everything its server
+		// says about it.
+		{"see a tool of a connection", 2, func() error {
+			_, err := b.core.Tool(ctx, b.person.actor, core.Own, core.ByName("test"), "", echo.ID)
+			return err
+		}},
 		{"list the calls", 1, func() error { _, err := b.core.Calls(ctx, b.person.actor, core.Own, core.CallFilter{}); return err }},
 		// How many there are, and the page of them.
 		{"list the drafts", 2, func() error { _, err := b.core.Drafts(ctx, b.person.actor, core.Own, core.DraftFilter{}); return err }},
@@ -375,6 +381,7 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 		{"/@pat", 2},
 		{"/@pat/connections", 2},
 		{"/@pat/connections/test", 8},
+		{"/@pat/connections/test/tools/" + strconv.FormatInt(gatewaytest.Tool(t, b.gw, b.connection, "echo").ID, 10), 3},
 		{"/@pat/calls", 2},
 		{"/@pat/racks", 2},
 		{"/@pat/racks/spare", 4},

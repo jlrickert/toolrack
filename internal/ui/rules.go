@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -92,52 +91,23 @@ type ruleArg struct {
 	Required           bool
 }
 
-// argsOf reads the arguments a tool's own description of its input names.
-// The description is the server's: what cannot be read lists nothing.
+// argsOf reads the arguments a tool's own description of its input names:
+// the ones at the top, which are what a rule can name. The description is
+// the server's: what cannot be read lists nothing.
 func argsOf(schema json.RawMessage) []ruleArg {
-	var in struct {
-		Properties map[string]struct {
-			Type        any    `json:"type"`
-			Description string `json:"description"`
-		} `json:"properties"`
-		Required []string `json:"required"`
-	}
-	if json.Unmarshal(schema, &in) != nil {
-		return nil
-	}
-	required := map[string]bool{}
-	for _, name := range in.Required {
-		required[name] = true
-	}
-	names := make([]string, 0, len(in.Properties))
-	for name := range in.Properties {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	if len(names) > argsShown {
-		names = names[:argsShown]
-	}
-	out := make([]ruleArg, 0, len(names))
-	for _, name := range names {
-		p := in.Properties[name]
-		kind := ""
-		switch t := p.Type.(type) {
-		case string:
-			kind = t
-		case []any:
-			var kinds []string
-			for _, k := range t {
-				if s, ok := k.(string); ok {
-					kinds = append(kinds, s)
-				}
-			}
-			kind = strings.Join(kinds, " or ")
+	var out []ruleArg
+	for _, f := range fieldsOf(schema).Fields {
+		if f.Depth != 0 {
+			continue
 		}
-		write := "args." + name
-		if !plainName(name) {
-			write = "args[" + strconv.Quote(name) + "]"
+		if len(out) == argsShown {
+			break
 		}
-		out = append(out, ruleArg{Write: write, Type: short(kind, 40), About: short(p.Description, descriptionShown), Required: required[name]})
+		write := "args." + f.Key
+		if !plainName(f.Key) {
+			write = "args[" + strconv.Quote(f.Key) + "]"
+		}
+		out = append(out, ruleArg{Write: write, Type: f.Type, About: short(f.About, descriptionShown), Required: f.Required})
 	}
 	return out
 }

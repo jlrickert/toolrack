@@ -359,4 +359,35 @@
     </div>
   </div>
 </section>
+
+<section class="unit" id="more">
+  <div class="unit-label"><h2>More</h2><span class="count">more</span></div>
+  <div class="unit-body">
+    <div class="scroll" role="region" aria-label="Sample tools" tabindex="0">
+      <table class="data collapse">
+        <thead>
+          <tr><th scope="col">Tool</th><th scope="col">What the server says it does</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row" data-label="Tool"><code>search</code></th><td data-label="What the server says it does">Finds notes by their text.</td></tr>
+          <tr class="more">
+            <td colspan="2">
+              <details>
+                <summary>Details<span class="visually-hidden"> of search</span></summary>
+                <div>
+                  <p>Finds notes by their text, newest first.</p>
+                  <p><span class="state">says it only reads</span></p>
+                  <h3>What it takes</h3>
+                  <p class="empty">The tool names no arguments.</p>
+                </div>
+              </details>
+            </td>
+          </tr>
+          <tr><th scope="row" data-label="Tool"><code>remove</code></th><td data-label="What the server says it does">Removes a note.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">A row marked <code>more</code> belongs to the row over it and opens to more about it, in its source's own words. On a page it is asked for when it is first opened, into an element whose id is the part's name, two hyphens and the row's key; without scripts the link inside leads to the same on a page of its own. The same class on a unit's body lays the same content out there.</p>
+  </div>
+</section>
 {{end}}
