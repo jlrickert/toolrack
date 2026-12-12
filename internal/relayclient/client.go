@@ -58,7 +58,7 @@ type Modes struct {
 
 // ErrStopped is what Run returns when the toolrack server told the relay to
 // stay away: its owner disconnected it.
-var ErrStopped = errors.New("the relay was disconnected from the toolrack server's Connections page")
+var ErrStopped = errors.New("the relay was disconnected, or forgotten, from the toolrack server's Relays page")
 
 // Refused is what Run returns when the toolrack server will not have this
 // relay, and trying again would not help.
@@ -401,9 +401,9 @@ func (s *session) ended(env relay.Envelope) error {
 		if s.relay.opts.Project != nil {
 			return errors.New("another toolrack is forwarding this project's servers; this one takes over when that one stops")
 		}
-		return fmt.Errorf("a relay named %q is already connected for you; give this one another name with --name if that is a different machine", s.relay.opts.Name)
+		return fmt.Errorf("a relay named %q is already connected for you, or the name is a project's; give this one another name with --name if that is a different machine", s.relay.opts.Name)
 	case relay.CodeTooMany:
-		return errors.New("you have as many relays connected as one person can have")
+		return errors.New("you have as many relays connected, or remembered, as one person can have; forget one on the Relays page")
 	}
 	return fmt.Errorf("the server closed the connection (%s)", said.Code)
 }

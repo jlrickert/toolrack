@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"sync"
 	"testing"
@@ -168,12 +169,44 @@ type FakeRelay struct {
 func AttachRelay(t testing.TB, svc *gateway.Service, userID int64, name string, servers ...string) *FakeRelay {
 	t.Helper()
 	f := &FakeRelay{description: "Answers with what it was given."}
-	handle, err := svc.AttachRelay(userID, name, f)
+	handle, err := svc.AttachRelay(t.Context(), userID, name, nil, f)
 	require.NoError(t, err)
 	f.Relay = handle
 	t.Cleanup(handle.Detach)
 	handle.Offer(servers)
 	return f
+}
+
+// Connected returns the relays of a namespace that are connected now.
+func Connected(t testing.TB, svc *gateway.Service, nsID int64) []gateway.RelayInfo {
+	t.Helper()
+	all, err := svc.Relays(t.Context(), nsID)
+	require.NoError(t, err)
+	var out []gateway.RelayInfo
+	for _, r := range all {
+		if r.Connected {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Offered returns how many servers the relay a namespace knows by name
+// offers now: none when it is not connected or not known.
+func Offered(t testing.TB, svc *gateway.Service, nsID int64, name string) int {
+	t.Helper()
+	found, err := svc.Relay(t.Context(), nsID, name)
+	if errors.Is(err, gateway.ErrNotFound) {
+		return 0
+	}
+	require.NoError(t, err)
+	n := 0
+	for _, o := range found.Offers {
+		if o.Offered {
+			n++
+		}
+	}
+	return n
 }
 
 // AttachProject connects a fake relay that forwards a project for a user,
@@ -182,7 +215,7 @@ func AttachRelay(t testing.TB, svc *gateway.Service, userID int64, name string, 
 func AttachProject(t testing.TB, svc *gateway.Service, user auth.User, key string, tools []string, servers ...relay.Declared) *FakeRelay {
 	t.Helper()
 	f := &FakeRelay{description: "Answers with what it was given.", Tools: tools}
-	handle, err := svc.AttachProject(t.Context(), user.ID, relay.Project{Key: key, Label: key}, f)
+	handle, err := svc.AttachRelay(t.Context(), user.ID, "", &relay.Project{Key: key, Label: key}, f)
 	require.NoError(t, err)
 	f.Relay = handle
 	t.Cleanup(handle.Detach)
@@ -203,8 +236,9 @@ func (f *FakeRelay) Declare(t testing.TB, svc *gateway.Service, user auth.User, 
 		names = []string{"echo"}
 	}
 	settled := func() bool {
-		_, have, err := svc.Project(t.Context(), user.NamespaceID, key)
+		found, err := svc.Relay(t.Context(), user.NamespaceID, key)
 		require.NoError(t, err)
+		have := found.Servers
 		if len(have) != len(servers) {
 			return false
 		}

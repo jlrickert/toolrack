@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,12 +120,12 @@ func Default() Plan {
 // in. What is already there is left as it is, so running it again
 // changes nothing a person has since set.
 func Rack(ctx context.Context, c *api.Client, p Plan, tokenPath string) error {
-	ns, err := offered(ctx, c, p)
+	ns, relay, err := offered(ctx, c, p)
 	if err != nil {
 		return err
 	}
 	for _, want := range p.Connections {
-		if err := connect(ctx, c, ns, p.Relay, want.Server); err != nil {
+		if err := connect(ctx, c, ns, relay, want.Server); err != nil {
 			return err
 		}
 	}
@@ -155,44 +156,45 @@ func Rack(ctx context.Context, c *api.Client, p Plan, tokenPath string) error {
 }
 
 // offered waits until the relay offers every server of the plan, and
-// returns the namespace as it then is.
-func offered(ctx context.Context, c *api.Client, p Plan) (api.Namespace, error) {
+// returns the namespace and the relay as they then are.
+func offered(ctx context.Context, c *api.Client, p Plan) (api.Namespace, api.RelayDetail, error) {
 	deadline := time.Now().Add(p.Wait)
 	for {
 		ns, err := c.Namespace(ctx, "")
 		if err != nil {
-			return ns, err
+			return ns, api.RelayDetail{}, err
+		}
+		// A relay that never connected is not there yet.
+		relay, err := c.Relay(ctx, "", p.Relay)
+		var refused *api.Error
+		if err != nil && (!errors.As(err, &refused) || refused.Status != http.StatusNotFound) {
+			return ns, relay, err
 		}
 		missing := ""
 		for _, want := range p.Connections {
-			if _, ok := offer(ns, p.Relay, want.Server); !ok {
+			if o, _ := offer(relay, want.Server); !o.Offered {
 				missing = want.Server
 				break
 			}
 		}
 		if missing == "" {
-			return ns, nil
+			return ns, relay, nil
 		}
 		if time.Now().After(deadline) {
-			return ns, fmt.Errorf("the relay %q does not offer the server %q. Is it running and signed in as this person?", p.Relay, missing)
+			return ns, relay, fmt.Errorf("the relay %q does not offer the server %q. Is it running and signed in as this person?", p.Relay, missing)
 		}
 		select {
 		case <-ctx.Done():
-			return ns, ctx.Err()
+			return ns, relay, ctx.Err()
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
 }
 
-func offer(ns api.Namespace, relay, server string) (api.RelayOffer, bool) {
-	for _, r := range ns.Relays {
-		if r.Name != relay {
-			continue
-		}
-		for _, o := range r.Offers {
-			if o.Server == server {
-				return o, true
-			}
+func offer(relay api.RelayDetail, server string) (api.RelayOffer, bool) {
+	for _, o := range relay.Offers {
+		if o.Server == server {
+			return o, true
 		}
 	}
 	return api.RelayOffer{}, false
@@ -200,14 +202,14 @@ func offer(ns api.Namespace, relay, server string) (api.RelayOffer, bool) {
 
 // connect adds a connection for one of the relay's servers, named as the
 // server is, unless it is there.
-func connect(ctx context.Context, c *api.Client, ns api.Namespace, relay, server string) error {
-	if o, _ := offer(ns, relay, server); o.Connection != "" {
+func connect(ctx context.Context, c *api.Client, ns api.Namespace, relay api.RelayDetail, server string) error {
+	if o, _ := offer(relay, server); o.Connection != "" {
 		return nil
 	}
 	if slices.ContainsFunc(ns.Connections, func(have api.Connection) bool { return have.Name == server }) {
 		return fmt.Errorf("a connection named %q is already there and is not the relay's. Remove or rename it", server)
 	}
-	added, err := c.AddConnection(ctx, "", api.NewConnection{Name: server, Relay: relay, Server: server})
+	added, err := c.AddConnection(ctx, "", api.NewConnection{Name: server, Relay: relay.Relay.Name, Server: server})
 	if err != nil {
 		return err
 	}

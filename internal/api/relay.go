@@ -105,17 +105,15 @@ func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	)
 	if reg.Project != nil {
 		s.log = s.log.With("project", reg.Project.Key)
-		attach, cancel := context.WithTimeout(s.ctx, relay.RegisterWithin)
-		handle, by, err = e.core.AttachProject(attach, who, *reg.Project, s)
-		cancel()
-	} else {
-		handle, by, err = e.core.AttachRelay(who, reg.Name, s)
 	}
+	attach, stop := context.WithTimeout(s.ctx, relay.RegisterWithin)
+	handle, by, err = e.core.AttachRelay(attach, who, reg.Name, reg.Project, s)
+	stop()
 	switch {
-	case errors.Is(err, core.ErrRelayNameTaken):
+	case errors.Is(err, core.ErrRelayNameTaken), errors.Is(err, core.ErrRelayNameOther):
 		s.Close(relay.CodeNameTaken)
 		return
-	case errors.Is(err, core.ErrTooManyRelays), errors.Is(err, core.ErrTooManyProjects):
+	case errors.Is(err, core.ErrTooManyRelays):
 		s.Close(relay.CodeTooMany)
 		return
 	case err != nil:

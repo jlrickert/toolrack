@@ -105,8 +105,7 @@ func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 	go func() { done <- root.ExecuteContext(runCtx) }()
 
 	require.Eventually(t, func() bool {
-		relays, err := gw.Relays(ctx, pat.ID)
-		return err == nil && len(relays) == 1 && len(relays[0].Offers) == 1
+		return gatewaytest.Offered(t, gw, pat.NamespaceID, "laptop") == 1
 	}, 20*time.Second, 20*time.Millisecond)
 
 	// Its owner adds the server and turns a tool on, as on the page.
@@ -138,8 +137,7 @@ func TestRelayOffersALocalServerToAnAgent(t *testing.T) {
 		t.Fatal("the relay did not stop")
 	}
 	require.Eventually(t, func() bool {
-		relays, err := gw.Relays(ctx, pat.ID)
-		return err == nil && len(relays) == 0
+		return len(gatewaytest.Connected(t, gw, pat.NamespaceID)) == 0
 	}, 10*time.Second, 20*time.Millisecond)
 	res, err = agent.CallTool(ctx, &mcp.CallToolParams{Name: "mine__echo", Arguments: map[string]any{"text": "again"}})
 	require.NoError(t, err)

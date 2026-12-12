@@ -142,7 +142,7 @@ func modeSQL(rt, rc string) string {
 // and mode, the SQL for the mode it has in a rack, when it is not. A
 // project's tool is in no rack, and no rack's row changes it.
 func orProject(mode string) string {
-	return `(CASE WHEN c.project_id IS NOT NULL THEN COALESCE(t.project_mode, '` + ModeOff + `') ELSE ` + mode + ` END)`
+	return `(CASE WHEN c.directory THEN COALESCE(t.declared_mode, '` + ModeOff + `') ELSE ` + mode + ` END)`
 }
 
 // objectSchema reports whether schema is a JSON object whose type is
@@ -462,7 +462,7 @@ func (s *Service) store(ctx context.Context, connectionID int64, entries []liste
 
 	// One listing at a time for a connection. No row means it was removed.
 	var project bool
-	if err := tx.QueryRow(ctx, `SELECT project_id IS NOT NULL FROM toolrack.connections WHERE id = $1 FOR UPDATE`, connectionID).Scan(&project); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT directory FROM toolrack.connections WHERE id = $1 FOR UPDATE`, connectionID).Scan(&project); err != nil {
 		return fail(err)
 	}
 	// Every tool goes in one trip to the database, however many a server
@@ -529,7 +529,7 @@ func rackSQL(n int) string {
 func selectTools(rack int) string {
 	return `SELECT t.id, t.connection_id, t.name, t.title, t.description, t.input_schema, t.read_only,
 		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
-		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `, COALESCE(rt.rule, t.project_rule, ''),
+		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `, COALESCE(rt.rule, t.declared_rule, ''),
 		t.missing_at, c.name, c.connector, t.feature, ra.until, COALESCE(rt.rule_n, 0),
 		EXISTS (SELECT 1 FROM toolrack.rule_versions rv WHERE rv.tool_id = t.id AND rv.rack_id = ` + rackSQL(rack) + `)` + fromTools(rack) + raiseIn(rackSQL(rack))
 }

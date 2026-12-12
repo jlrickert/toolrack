@@ -143,7 +143,7 @@ func TestAProjectsToolsAreOfferedOnlyWithItsName(t *testing.T) {
 	p.site.Describe("Does something else now.")
 	p.site.Declare(t, p.gw, p.pat, site, db(relay.ModeDraft))
 	require.Eventually(t, func() bool {
-		view, err := p.core.Project(ctx, p.person.actor, core.Own, site)
+		view, err := p.core.Relay(ctx, p.person.actor, core.Own, site)
 		require.NoError(t, err)
 		return len(view.Servers) == 1 && len(view.Servers[0].Tools) == 4 && view.Servers[0].Tools[0].Description == "Does something else now."
 	}, 10*time.Second, 5*time.Millisecond)
@@ -169,7 +169,7 @@ func TestAProjectsFileReachesOnlyItsOwnTools(t *testing.T) {
 	for _, c := range ns.Connections {
 		require.NotEqual(t, "db", c.Name)
 	}
-	view, err := p.core.Project(ctx, p.person.actor, core.Own, site)
+	view, err := p.core.Relay(ctx, p.person.actor, core.Own, site)
 	require.NoError(t, err)
 	var query core.Tool
 	for _, tool := range view.Servers[0].Tools {
@@ -230,23 +230,24 @@ func TestAProjectIsForwardedWithWhatARelayNeeds(t *testing.T) {
 	token, _, err := p.core.CreateToken(ctx, p.person.actor, core.NewToken{Name: "agent"})
 	require.NoError(t, err)
 	agent := p.program(t, "an agent's token", token)
-	_, _, err = p.core.AttachProject(ctx, agent.actor, core.ProjectName{Key: "mine-00000000", Label: "mine"}, &gatewaytest.FakeRelay{})
+	_, _, err = p.core.AttachRelay(ctx, agent.actor, "", &core.ProjectName{Key: "mine-00000000", Label: "mine"}, &gatewaytest.FakeRelay{})
 	require.Contains(t, core.UserText(err), "This credential cannot run one")
-	_, _, err = p.core.AttachProject(ctx, core.Actor{}, core.ProjectName{Key: "mine-00000000", Label: "mine"}, &gatewaytest.FakeRelay{})
+	_, _, err = p.core.AttachRelay(ctx, core.Actor{}, "", &core.ProjectName{Key: "mine-00000000", Label: "mine"}, &gatewaytest.FakeRelay{})
 	require.Error(t, err)
 	// A project being forwarded is not taken over.
-	_, _, err = p.core.AttachProject(ctx, p.person.actor, core.ProjectName{Key: site, Label: "site"}, &gatewaytest.FakeRelay{})
+	_, _, err = p.core.AttachRelay(ctx, p.person.actor, "", &core.ProjectName{Key: site, Label: "site"}, &gatewaytest.FakeRelay{})
 	require.ErrorIs(t, err, core.ErrRelayNameTaken)
 
-	list, err := p.core.Projects(ctx, p.person.actor, core.Own)
+	list, err := p.core.Relays(ctx, p.person.actor, core.Own)
 	require.NoError(t, err)
-	require.Len(t, list.Projects, 1)
-	require.True(t, list.Projects[0].Connected)
-	require.Equal(t, 1, list.Projects[0].Servers)
-	require.Equal(t, 3, list.Projects[0].Tools)
+	require.Len(t, list.Relays, 1)
+	require.True(t, list.Relays[0].Directory)
+	require.True(t, list.Relays[0].Connected)
+	require.Equal(t, 1, list.Relays[0].Servers)
+	require.Equal(t, 3, list.Relays[0].Tools)
 
-	require.NoError(t, p.core.ForgetProject(ctx, p.person.actor, core.Own, site))
+	require.NoError(t, p.core.ForgetRelay(ctx, p.person.actor, core.Own, site))
 	require.Equal(t, relay.CodeDisconnect, p.site.Closed())
 	require.Equal(t, []string{"test__echo"}, p.offered(t, p.in(t, p.person.actor, "", site)))
-	require.ErrorIs(t, p.core.ForgetProject(ctx, p.person.actor, core.Own, site), core.ErrNotFound)
+	require.ErrorIs(t, p.core.ForgetRelay(ctx, p.person.actor, core.Own, site), core.ErrNotFound)
 }

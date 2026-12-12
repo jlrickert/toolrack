@@ -198,11 +198,8 @@ func TestRelayEndpointServesARelay(t *testing.T) {
 	token, _ := fx.signIn(t, pat.ID)
 
 	laptop := connectRelay(t, fx.url, token, "laptop", "files")
-	var relays []gateway.RelayInfo
 	require.Eventually(t, func() bool {
-		var err error
-		relays, err = fx.svc.Relays(ctx, pat.ID)
-		return err == nil && len(relays) == 1 && len(relays[0].Offers) == 1
+		return gatewaytest.Offered(t, fx.svc, pat.NamespaceID, "laptop") == 1
 	}, 5*time.Second, 10*time.Millisecond)
 
 	c, err := fx.svc.AddRelayConnection(ctx, pat.ID, "files", "laptop", "files")
@@ -254,8 +251,7 @@ func TestRelayEndpointServesARelay(t *testing.T) {
 	// The relay goes: the call says so.
 	require.NoError(t, laptop.conn.CloseNow())
 	require.Eventually(t, func() bool {
-		relays, err := fx.svc.Relays(ctx, pat.ID)
-		return err == nil && len(relays) == 0
+		return len(gatewaytest.Connected(t, fx.svc, pat.NamespaceID)) == 0
 	}, 5*time.Second, 10*time.Millisecond)
 	text, failed = call()
 	require.True(t, failed)
@@ -323,9 +319,7 @@ func TestRelayEndpointRefuses(t *testing.T) {
 	refusal, err := relay.Decode[relay.Error](env)
 	require.NoError(t, err)
 	require.Equal(t, relay.CodeNameTaken, refusal.Code)
-	relays, err := fx.svc.Relays(t.Context(), pat.ID)
-	require.NoError(t, err)
-	require.Len(t, relays, 1)
+	require.Len(t, gatewaytest.Connected(t, fx.svc, pat.NamespaceID), 1)
 
 	// A message that breaks the contract ends the relay that sent it.
 	require.NoError(t, first.conn.Write(t.Context(), websocket.MessageText, []byte(`{"v":1,"type":"exec","payload":{}}`)))
@@ -342,9 +336,7 @@ func TestRelayIsDroppedWhenItsTokenEnds(t *testing.T) {
 
 	server := connectRelay(t, fx.url, secret, "server", "files")
 	require.Eventually(t, func() bool { return server.saw(relay.TypePing) }, 5*time.Second, 10*time.Millisecond)
-	relays, err := fx.svc.Relays(ctx, pat.ID)
-	require.NoError(t, err)
-	require.Len(t, relays, 1)
+	require.Len(t, gatewaytest.Connected(t, fx.svc, pat.NamespaceID), 1)
 
 	require.NoError(t, fx.env.Auth.RevokeToken(ctx, pat.ID, token.ID))
 	require.Equal(t, relay.CodeRevoked, closedWith(t, server))
@@ -366,9 +358,7 @@ func TestRelayIsDroppedWhenItsSignInEnds(t *testing.T) {
 	laptop := connectRelay(t, fx.url, token, "laptop")
 	// It is pinged, and stays while it answers.
 	require.Eventually(t, func() bool { return laptop.saw(relay.TypePing) }, 5*time.Second, 10*time.Millisecond)
-	relays, err := fx.svc.Relays(t.Context(), pat.ID)
-	require.NoError(t, err)
-	require.Len(t, relays, 1)
+	require.Len(t, gatewaytest.Connected(t, fx.svc, pat.NamespaceID), 1)
 
 	// A connected relay is its sign-in in use: weeks pass, and the sign-in
 	// that would have ended unused is still there.
@@ -380,9 +370,7 @@ func TestRelayIsDroppedWhenItsSignInEnds(t *testing.T) {
 			return err == nil && len(signIns) == 1 && !signIns[0].LastUsed.Before(at)
 		}, 5*time.Second, 10*time.Millisecond)
 	}
-	relays, err = fx.svc.Relays(t.Context(), pat.ID)
-	require.NoError(t, err)
-	require.Len(t, relays, 1)
+	require.Len(t, gatewaytest.Connected(t, fx.svc, pat.NamespaceID), 1)
 
 	require.NoError(t, fx.env.Auth.CloseCLISession(t.Context(), pat.ID, signIn.ID))
 	require.Equal(t, relay.CodeRevoked, closedWith(t, laptop))
@@ -391,7 +379,7 @@ func TestRelayIsDroppedWhenItsSignInEnds(t *testing.T) {
 	token, _ = fx.signIn(t, pat.ID)
 	desk := connectRelay(t, fx.url, token, "desk")
 	require.Eventually(t, func() bool {
-		return fx.svc.DisconnectRelay(pat.ID, "desk") == nil
+		return fx.svc.DisconnectRelay(t.Context(), pat.NamespaceID, "desk") == nil
 	}, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, relay.CodeDisconnect, closedWith(t, desk))
 }

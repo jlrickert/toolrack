@@ -250,7 +250,7 @@ func (s *Service) draft(ctx context.Context, q querier, where string, args ...an
 	// Each step is read with what its tool is now, in the draft's rack.
 	rows, err = q.Query(ctx, `SELECT p.id, p.position, p.connection, p.tool, p.tool_hash, p.arguments, p.state, p.result, p.detail, p.ran_at,
 			t.id IS NOT NULL, COALESCE(t.hash, ''), COALESCE(t.accepted_hash, ''), COALESCE(t.missing_at IS NOT NULL, false), `+orProject(modeSQL("rt", "rc"))+`,
-			COALESCE(p.connection_id, 0), COALESCE(c.project_id IS NOT NULL, false)
+			COALESCE(p.connection_id, 0), COALESCE(c.directory, false)
 		FROM toolrack.draft_steps p
 		LEFT JOIN toolrack.connections c ON c.id = p.connection_id
 		LEFT JOIN toolrack.tools t ON t.connection_id = c.id AND t.name = p.tool

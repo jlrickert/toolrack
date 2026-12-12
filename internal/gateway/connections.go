@@ -28,8 +28,11 @@ type Connection struct {
 	// an Address and may have a credential. A relay connection has
 	// neither: it names the relay and the server on it. A hosted one names
 	// its Connector.
-	Kind                   string
-	Address                string
+	Kind    string
+	Address string
+	// RelayID is the relay of a relay connection, RelayName its name and
+	// RelayServer the server on it.
+	RelayID                int64
 	RelayName, RelayServer string
 	Connector              string
 	// AuthKind is how the credential is sent, and AuthHeader the header's
@@ -74,26 +77,27 @@ type NewConnection struct {
 // A project's connection is not among them: it is the project's file's to
 // set, and no person's workflow reads or changes one. canServe is what an
 // agent's requests use.
-const canUse = `c.namespace_id = $1 AND c.project_id IS NULL`
+const canUse = `c.namespace_id = $1 AND NOT c.directory`
 
 // canServe is canUse for what an agent is served: the namespace's own
-// connections, and those of the project whose id is parameter n, or of
-// none when that is zero. A connection of the namespace's own hides a
+// connections, and those of the project whose relay's id is parameter n,
+// or of none when that is zero. A connection of the namespace's own hides a
 // project's of the same name, so a name an agent uses is one tool.
 func canServe(n int) string {
 	p := "$" + strconv.Itoa(n) + "::bigint"
-	return `c.namespace_id = $1 AND (c.project_id IS NULL OR (c.project_id = ` + p + ` AND NOT EXISTS (
-		SELECT 1 FROM toolrack.connections own WHERE own.namespace_id = c.namespace_id AND own.project_id IS NULL AND own.name = c.name)))`
+	return `c.namespace_id = $1 AND (NOT c.directory OR (c.relay_id = ` + p + ` AND NOT EXISTS (
+		SELECT 1 FROM toolrack.connections own WHERE own.namespace_id = c.namespace_id AND NOT own.directory AND own.name = c.name)))`
 }
 
 // selectConnections reads connections, aliased c, with their tools counted
 // for the rack whose id is parameter $2, or for the default rack when that
 // is zero: whether the rack includes the connection and with what starting
 // mode, the tools it offers, and those waiting to be looked at.
-var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c.name, c.kind, c.address, c.relay_name, c.relay_server, c.connector, c.auth_kind, c.auth_header,
+var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c.name, c.kind, c.address, COALESCE(c.relay_id, 0), COALESCE(r.name, ''), c.relay_server, c.connector, c.auth_kind, c.auth_header,
 		c.credential IS NOT NULL, c.listed_at, c.list_failed, n.tools, n.direct, n.draft, n.custom, n.changed, COALESCE(rc.mode, ''), n.late
 	FROM toolrack.connections c
 	JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
+	LEFT JOIN toolrack.relays r ON r.id = c.relay_id
 	LEFT JOIN toolrack.rack_connections rc ON rc.connection_id = c.id AND rc.rack_id = ` + rackSQL(2) + `
 	CROSS JOIN LATERAL (SELECT
 			count(*) FILTER (WHERE ` + sqlPresent + `) AS tools,
@@ -106,7 +110,7 @@ var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c
 
 func scanConnection(row pgx.CollectableRow) (Connection, error) {
 	var c Connection
-	err := row.Scan(&c.ID, &c.NamespaceID, &c.Owner, &c.Name, &c.Kind, &c.Address, &c.RelayName, &c.RelayServer, &c.Connector, &c.AuthKind, &c.AuthHeader,
+	err := row.Scan(&c.ID, &c.NamespaceID, &c.Owner, &c.Name, &c.Kind, &c.Address, &c.RelayID, &c.RelayName, &c.RelayServer, &c.Connector, &c.AuthKind, &c.AuthHeader,
 		&c.HasCredential, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Draft, &c.Custom, &c.Changed, &c.Start, &c.Late)
 	return c, err
 }
@@ -221,9 +225,10 @@ type newRow struct {
 	name, kind string
 	// address and cred are a remote connection's; relay and server, a relay
 	// connection's.
-	address       string
-	cred          Credential
-	relay, server string
+	address string
+	cred    Credential
+	relay   int64
+	server  string
 	// connector and account are a hosted connection's.
 	connector, account string
 }
@@ -254,7 +259,7 @@ func (s *Service) insertConnection(ctx context.Context, nsID int64, n newRow) (i
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM toolrack.namespaces WHERE id = $1 FOR UPDATE`, nsID); err != nil {
 		return 0, fmt.Errorf("gateway: add a connection: %w", err)
 	}
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM toolrack.connections WHERE namespace_id = $1 AND project_id IS NULL`, nsID).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM toolrack.connections WHERE namespace_id = $1 AND NOT directory`, nsID).Scan(&count); err != nil {
 		return 0, fmt.Errorf("gateway: add a connection: %w", err)
 	}
 	if count >= MaxConnections {
@@ -262,8 +267,8 @@ func (s *Service) insertConnection(ctx context.Context, nsID int64, n newRow) (i
 	}
 
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (namespace_id, name, kind, address, relay_name, relay_server, auth_kind, auth_header, connector, account_key)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (namespace_id, name, kind, address, relay_id, relay_server, auth_kind, auth_header, connector, account_key)
+		VALUES ($1, $2, $3, $4, NULLIF($5::bigint, 0), $6, $7, $8, $9, $10) RETURNING id`,
 		nsID, n.name, n.kind, n.address, n.relay, n.server, cred.Kind, cred.Header, n.connector, n.account).Scan(&id)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.ConstraintName == relayServerIndex {

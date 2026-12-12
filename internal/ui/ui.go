@@ -168,7 +168,7 @@ type Options struct {
 type templates struct {
 	home, overview, connections, connection           *template.Template
 	planned, calls, racks, rack, rackConnection, rule *template.Template
-	projects, project                                 *template.Template
+	relays, relay                                     *template.Template
 	drafts, draft                                     *template.Template
 	login, signedOut, device, password, account       *template.Template
 	status, users, user, extension, gallery           *template.Template
@@ -193,8 +193,8 @@ func parseTemplates() templates {
 		rack:           parse("rack.html"),
 		rackConnection: parse("rack_connection.html"),
 		rule:           parse("rule.html"),
-		projects:       parse("projects.html"),
-		project:        parse("project.html"),
+		relays:         parse("relays.html"),
+		relay:          parse("relay.html"),
 		drafts:         parse("drafts.html"),
 		draft:          parse("draft.html"),
 		login:          parse("login.html"),

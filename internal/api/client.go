@@ -458,9 +458,27 @@ func (c *Client) ChangePassword(ctx context.Context, p NewPassword) error {
 	return c.rest(ctx, http.MethodPut, AccountPath+"/password", p, nil)
 }
 
-// DisconnectRelay drops one of the caller's connected relays.
-func (c *Client) DisconnectRelay(ctx context.Context, relay string) error {
-	return c.rest(ctx, http.MethodDelete, AccountPath+"/relays/"+url.PathEscape(relay), nil, nil)
+// Relays lists a namespace's relays, the one that connected last first.
+func (c *Client) Relays(ctx context.Context, namespace string) (Relays, error) {
+	var out Relays
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "relays"), nil, &out)
+}
+
+// Relay returns one relay with its servers.
+func (c *Client) Relay(ctx context.Context, namespace, relay string) (RelayDetail, error) {
+	var out RelayDetail
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "relays", relay), nil, &out)
+}
+
+// DisconnectRelay ends the connection of one of a namespace's relays. The
+// relay stays remembered.
+func (c *Client) DisconnectRelay(ctx context.Context, namespace, relay string) error {
+	return c.rest(ctx, http.MethodPost, namespacePath(namespace, "relays", relay, "disconnect"), nil, nil)
+}
+
+// ForgetRelay removes a relay with the connections that use it.
+func (c *Client) ForgetRelay(ctx context.Context, namespace, relay string) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "relays", relay), nil, nil)
 }
 
 // Namespace returns what a namespace holds. An empty name is the caller's

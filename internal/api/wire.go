@@ -220,20 +220,6 @@ func connectionOf(c core.ConnectionState) Connection {
 	}
 }
 
-// Relay is one of the caller's connected relays.
-type Relay struct {
-	Name   string       `json:"name"`
-	Since  time.Time    `json:"since"`
-	Offers []RelayOffer `json:"offers"`
-}
-
-// RelayOffer is a server a relay offers. Connection names the connection
-// that uses it, and is empty when it has not been added.
-type RelayOffer struct {
-	Server     string `json:"server"`
-	Connection string `json:"connection,omitempty"`
-}
-
 // Connector is a connector service the caller may add a hosted connection
 // to. Its title, summary, warning and features are the service's own text.
 type Connector struct {
@@ -345,7 +331,6 @@ type Namespace struct {
 	// Personal is true for a person's own namespace.
 	Personal    bool         `json:"personal"`
 	Connections []Connection `json:"connections"`
-	Relays      []Relay      `json:"relays"`
 	// Connectors are the connector services the caller may add a hosted
 	// connection to.
 	Connectors []Connector `json:"connectors"`
@@ -357,8 +342,8 @@ type Namespace struct {
 func namespaceOf(v core.NamespaceView) Namespace {
 	out := Namespace{
 		Name: v.Namespace.Name, Personal: v.Namespace.Personal, CanStoreCredentials: v.CanStoreCredentials,
-		Connections: make([]Connection, 0, len(v.Connections)), Relays: make([]Relay, 0, len(v.Relays)),
-		Connectors: make([]Connector, 0, len(v.Connectors)),
+		Connections: make([]Connection, 0, len(v.Connections)),
+		Connectors:  make([]Connector, 0, len(v.Connectors)),
 	}
 	for _, c := range v.Connectors {
 		connector := Connector{
@@ -372,13 +357,6 @@ func namespaceOf(v core.NamespaceView) Namespace {
 	}
 	for _, c := range v.Connections {
 		out.Connections = append(out.Connections, connectionOf(c))
-	}
-	for _, r := range v.Relays {
-		relay := Relay{Name: r.Name, Since: r.Since, Offers: make([]RelayOffer, 0, len(r.Offers))}
-		for _, o := range r.Offers {
-			relay.Offers = append(relay.Offers, RelayOffer{Server: o.Server, Connection: o.ConnectionName})
-		}
-		out.Relays = append(out.Relays, relay)
 	}
 	return out
 }
@@ -614,40 +592,62 @@ type Rack struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Projects is a namespace's projects, the one forwarded last first.
-type Projects struct {
-	Projects []Project `json:"projects"`
+// Relays is a namespace's relays, the one that connected last first.
+type Relays struct {
+	Relays []Relay `json:"relays"`
 }
 
-// Project is a directory on a person's machine whose own MCP servers
-// `toolrack mcp` forwards while an agent works there.
-type Project struct {
-	// Key tells the project from the namespace's others. Label is what the
-	// machine that forwards it calls it, and is that machine's own text.
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	// Connected is whether its servers are being forwarded now, and SeenAt
-	// when they last were.
-	Connected bool      `json:"connected"`
-	SeenAt    time.Time `json:"seen_at"`
-	// Servers counts its servers, and Tools the tools of them an agent
-	// that works in the project is offered.
+// Relay is a program on a person's machine that runs MCP servers and
+// offers them: the relay of a machine, which `toolrack relay` runs, or the
+// relay of a project's directory, which `toolrack mcp` runs while an agent
+// works there.
+type Relay struct {
+	// Name tells the relay from the namespace's others. Directory is true
+	// for a project's: Name is then the key its machine made for the
+	// directory, and Label the directory's name, in that machine's own
+	// text.
+	Name      string `json:"name"`
+	Label     string `json:"label,omitempty"`
+	Directory bool   `json:"directory"`
+	// Connected is whether it is connected now, Since from when, and
+	// SeenAt when it last connected.
+	Connected bool       `json:"connected"`
+	Since     *time.Time `json:"since,omitempty"`
+	SeenAt    time.Time  `json:"seen_at"`
+	// Servers counts the connections that use it. Tools counts the tools
+	// of a project an agent that works there is offered.
 	Servers int `json:"servers"`
 	Tools   int `json:"tools"`
 }
 
-func projectOf(p core.Project) Project {
-	return Project{Key: p.Key, Label: p.Label, Connected: p.Connected, SeenAt: p.SeenAt, Servers: p.Servers, Tools: p.Tools}
+func relayOf(r core.RelayInfo) Relay {
+	out := Relay{Name: r.Name, Label: r.Label, Directory: r.Directory, Connected: r.Connected, SeenAt: r.SeenAt, Servers: r.Servers, Tools: r.Tools}
+	if r.Connected {
+		out.Since = &r.Since
+	}
+	return out
 }
 
-// ProjectDetail is one project with its servers.
-type ProjectDetail struct {
-	Project Project         `json:"project"`
+// RelayDetail is one relay with its servers: Offers for a machine's,
+// Servers for a project's.
+type RelayDetail struct {
+	Relay   Relay           `json:"relay"`
+	Offers  []RelayOffer    `json:"offers"`
 	Servers []ProjectServer `json:"servers"`
 }
 
-// ProjectServer is one server of a project. The mode of each of its tools
-// is the one the project's file gives, and nothing here changes it.
+// RelayOffer is a server of a machine's relay. Offered is whether the
+// relay offers it now. Connection names the connection that uses it, and
+// is empty when it has not been added.
+type RelayOffer struct {
+	Server     string `json:"server"`
+	Offered    bool   `json:"offered"`
+	Connection string `json:"connection,omitempty"`
+}
+
+// ProjectServer is one server of a project's relay. The mode of each of
+// its tools is the one the project's file gives, and nothing here changes
+// it.
 type ProjectServer struct {
 	Name     string     `json:"name"`
 	Online   bool       `json:"online"`

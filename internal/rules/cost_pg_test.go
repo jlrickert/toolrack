@@ -79,6 +79,9 @@ func newBusy(t *testing.T, calls int) *busy {
 	_, err = b.core.AddRack(ctx, b.person.actor, core.Own, "spare")
 	require.NoError(t, err)
 	b.agent = b.throughRack(t, b.program(t, "an agent", b.token))
+	// A machine's relay that is remembered. It offered nothing, so nothing
+	// was listed for it while the statements below are counted.
+	gatewaytest.AttachRelay(t, b.gw, pat.ID, "laptop").Detach()
 	for range calls {
 		_, err = b.core.CallTool(ctx, b.agent.actor, "test__echo", json.RawMessage(`{"text":"hi"}`))
 		require.NoError(t, err)
@@ -164,11 +167,13 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 			return err
 		}},
 		{"list the racks", 1, func() error { _, err := b.core.Racks(ctx, b.person.actor, core.Own); return err }},
-		// A project is read with its servers and their tools. The agent that
-		// works in one is served it for one statement more, which finds it,
-		// and is then offered its tools in the statement that lists the rack's.
-		{"list the projects", 1, func() error { _, err := b.core.Projects(ctx, b.person.actor, core.Own); return err }},
-		{"see a project", 3, func() error { _, err := b.core.Project(ctx, b.person.actor, core.Own, "site-1a2b3c4d"); return err }},
+		// A relay is read with the connections that use it, and a project's
+		// with their tools as well. The agent that works in a project is
+		// served it for one statement more, which finds it, and is then
+		// offered its tools in the statement that lists the rack's.
+		{"list the relays", 1, func() error { _, err := b.core.Relays(ctx, b.person.actor, core.Own); return err }},
+		{"see a machine's relay", 2, func() error { _, err := b.core.Relay(ctx, b.person.actor, core.Own, "laptop"); return err }},
+		{"see a project's relay", 3, func() error { _, err := b.core.Relay(ctx, b.person.actor, core.Own, "site-1a2b3c4d"); return err }},
 		{"serve a person a rack and a project", 2, func() error {
 			_, err := b.core.ServeProject(ctx, b.person.actor, "spare", "site-1a2b3c4d")
 			return err

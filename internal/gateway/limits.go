@@ -6,8 +6,15 @@ import "time"
 const (
 	// MaxConnections is how many connections one person may have.
 	MaxConnections = 50
-	// MaxRelays is how many relays one person may have connected at once.
-	MaxRelays = 4
+	// MaxRelays is how many relays of their machines one person may have
+	// connected at once, and MaxRelaysRemembered how many are remembered.
+	MaxRelays           = 4
+	MaxRelaysRemembered = 16
+	// MaxProjectsConnected is how many projects' relays one person may
+	// have connected at once, and MaxProjects how many are remembered. One
+	// is forgotten before another is taken.
+	MaxProjectsConnected = 8
+	MaxProjects          = 32
 	// MaxRacks is how many racks one namespace may have.
 	MaxRacks         = 32
 	maxNameLen       = 32
@@ -74,3 +81,15 @@ const (
 	// countedCalls is the period Counts counts calls over.
 	countedCalls = 24 * time.Hour
 )
+
+// relayLimits is how many relays of one kind a person may have.
+type relayLimits struct{ connected, remembered int }
+
+// limitsOf returns the limits for the relays of projects' directories, or
+// for those of machines.
+func limitsOf(directory bool) relayLimits {
+	if directory {
+		return relayLimits{connected: MaxProjectsConnected, remembered: MaxProjects}
+	}
+	return relayLimits{connected: MaxRelays, remembered: MaxRelaysRemembered}
+}

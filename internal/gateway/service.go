@@ -80,12 +80,10 @@ type Service struct {
 	// its server said its tools changed. True means it said so once more
 	// meanwhile.
 	relisting map[int64]bool
-	// relays is each person's connected relays, by name.
-	relays map[int64]map[string]*attached
-	// projects is each person's projects whose servers are being
-	// forwarded now, by the project's key.
-	projects map[int64]map[string]*attached
-	closed   bool
+	// relays is the connected relays, by the id of each one's row: those
+	// of people's machines and those of projects alike.
+	relays map[int64]*attached
+	closed bool
 }
 
 // New returns a Service on pool. Close it when done.
@@ -93,8 +91,7 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 	s := &Service{
 		pool: pool, box: opts.Box, guard: opts.Guard, log: opts.Logger, clock: clock.OrDefault(opts.Clock),
 		listTimeout: opts.ListTimeout, callTimeout: opts.CallTimeout, version: opts.Version,
-		upstreams: map[int64]*upstream{}, relisting: map[int64]bool{}, relays: map[int64]map[string]*attached{},
-		projects:   map[int64]map[string]*attached{},
+		upstreams: map[int64]*upstream{}, relisting: map[int64]bool{}, relays: map[int64]*attached{},
 		connectors: map[string]*connectorService{}, access: opts.Access,
 		setupPoll: opts.SetupPoll, awaiting: map[int64]struct{}{},
 		rules: shape.New(),
@@ -151,12 +148,12 @@ func (s *Service) Close() {
 		return
 	}
 	s.closed = true
-	open, relays, projects := s.upstreams, s.relays, s.projects
-	s.upstreams, s.relays, s.projects = map[int64]*upstream{}, map[int64]map[string]*attached{}, map[int64]map[string]*attached{}
+	open, relays := s.upstreams, s.relays
+	s.upstreams, s.relays = map[int64]*upstream{}, map[int64]*attached{}
 	s.mu.Unlock()
 
 	s.cancel()
-	closeRelays(relays, projects)
+	closeRelays(relays)
 	s.wg.Wait()
 	closeAll(open)
 }

@@ -55,8 +55,9 @@ const (
 	// CapProjects: a relay may register as a project's (relay protocol
 	// version 2) and declare the modes of its servers' tools; MCPPath
 	// serves the project ProjectHeader names beside the rack; and a
-	// namespace's projects are read and forgotten below NamespacesPath.
-	// `toolrack mcp` needs it to forward a project's servers.
+	// namespace's relays, a project's among them, are read, disconnected
+	// and forgotten below NamespacesPath. `toolrack mcp` needs it to
+	// forward a project's servers.
 	CapProjects = "projects"
 )
 
@@ -93,7 +94,6 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Delete("/tokens/{id}", h.revokeToken)
 			r.Post("/sign-ins", h.decideSignIn)
 			r.Delete("/sign-ins/{id}", h.closeSignIn)
-			r.Delete("/relays/{relay}", h.disconnectRelay)
 		})
 		r.Route(NamespacesPath+"/{namespace}", func(r chi.Router) {
 			r.Get("/", h.namespace)
@@ -108,9 +108,10 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Get("/racks/{rack}/connections/{connection}/tools/{tool}/rule", h.rule)
 			r.Put("/racks/{rack}/connections/{connection}/tools/{tool}/rule/edit", h.editRule)
 			r.Post("/racks/{rack}/connections/{connection}/tools/{tool}/rule/versions", h.submitRule)
-			r.Get("/projects", h.projects)
-			r.Get("/projects/{project}", h.project)
-			r.Delete("/projects/{project}", h.forgetProject)
+			r.Get("/relays", h.relays)
+			r.Get("/relays/{relay}", h.relay)
+			r.Delete("/relays/{relay}", h.forgetRelay)
+			r.Post("/relays/{relay}/disconnect", h.disconnectRelay)
 			r.Get("/racks/{rack}/raises", h.raises)
 			r.Post("/racks/{rack}/raises", h.raise)
 			r.Delete("/racks/{rack}/raises", h.endRaises)
@@ -333,13 +334,6 @@ func (h *rest) closeSignIn(w http.ResponseWriter, r *http.Request) {
 	h.done(w)
 }
 
-func (h *rest) disconnectRelay(w http.ResponseWriter, r *http.Request) {
-	if h.fail(w, r, h.core.DisconnectRelay(r.Context(), actor(r), chi.URLParam(r, "relay"))) {
-		return
-	}
-	h.done(w)
-}
-
 // What a namespace holds.
 
 func (h *rest) namespace(w http.ResponseWriter, r *http.Request) {
@@ -384,26 +378,29 @@ func (h *rest) racks(w http.ResponseWriter, r *http.Request) {
 	h.write(w, http.StatusOK, out)
 }
 
-// A namespace's projects.
+// A namespace's relays.
 
-func (h *rest) projects(w http.ResponseWriter, r *http.Request) {
-	v, err := h.core.Projects(r.Context(), actor(r), namespaceIn(r))
+func (h *rest) relays(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Relays(r.Context(), actor(r), namespaceIn(r))
 	if h.fail(w, r, err) {
 		return
 	}
-	out := Projects{Projects: make([]Project, 0, len(v.Projects))}
-	for _, p := range v.Projects {
-		out.Projects = append(out.Projects, projectOf(p))
+	out := Relays{Relays: make([]Relay, 0, len(v.Relays))}
+	for _, info := range v.Relays {
+		out.Relays = append(out.Relays, relayOf(info))
 	}
 	h.write(w, http.StatusOK, out)
 }
 
-func (h *rest) project(w http.ResponseWriter, r *http.Request) {
-	v, err := h.core.Project(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "project"))
+func (h *rest) relay(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Relay(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "relay"))
 	if h.fail(w, r, err) {
 		return
 	}
-	out := ProjectDetail{Project: projectOf(v.Project), Servers: make([]ProjectServer, 0, len(v.Servers))}
+	out := RelayDetail{Relay: relayOf(v.Relay), Offers: make([]RelayOffer, 0, len(v.Offers)), Servers: make([]ProjectServer, 0, len(v.Servers))}
+	for _, o := range v.Offers {
+		out.Offers = append(out.Offers, RelayOffer{Server: o.Server, Offered: o.Offered, Connection: o.ConnectionName})
+	}
 	for _, server := range v.Servers {
 		out.Servers = append(out.Servers, ProjectServer{
 			Name: server.Name, Online: server.Online, ListedAt: server.ListedAt,
@@ -413,8 +410,15 @@ func (h *rest) project(w http.ResponseWriter, r *http.Request) {
 	h.write(w, http.StatusOK, out)
 }
 
-func (h *rest) forgetProject(w http.ResponseWriter, r *http.Request) {
-	if h.fail(w, r, h.core.ForgetProject(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "project"))) {
+func (h *rest) disconnectRelay(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.DisconnectRelay(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "relay"))) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) forgetRelay(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.ForgetRelay(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "relay"))) {
 		return
 	}
 	h.done(w)

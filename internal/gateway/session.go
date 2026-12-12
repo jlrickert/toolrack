@@ -241,13 +241,14 @@ func (s *Service) closeIdle() {
 type dialTarget struct {
 	id, nsID int64
 	// owner is the person a personal namespace belongs to, or zero.
-	owner         int64
-	kind          string
-	address       string
-	credential    Credential
-	relay, server string
-	// project says the connection is a project's, and relay its key.
-	project bool
+	owner      int64
+	kind       string
+	address    string
+	credential Credential
+	// relay and server are a relay connection's: the relay's id, and the
+	// name of its server.
+	relay  int64
+	server string
 	// connector and account are a hosted connection's.
 	connector, account string
 }
@@ -258,9 +259,9 @@ func (s *Service) target(ctx context.Context, connectionID int64) (dialTarget, e
 	t := dialTarget{id: connectionID}
 	var sealed []byte
 	var keyID string
-	err := s.pool.QueryRow(ctx, `SELECT c.namespace_id, COALESCE(ns.user_id, 0), c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header, c.credential, c.key_id, c.connector, c.account_key, c.project_id IS NOT NULL
+	err := s.pool.QueryRow(ctx, `SELECT c.namespace_id, COALESCE(ns.user_id, 0), c.kind, c.address, COALESCE(c.relay_id, 0), c.relay_server, c.auth_kind, c.auth_header, c.credential, c.key_id, c.connector, c.account_key
 		FROM toolrack.connections c JOIN toolrack.namespaces ns ON ns.id = c.namespace_id WHERE c.id = $1`, connectionID).
-		Scan(&t.nsID, &t.owner, &t.kind, &t.address, &t.relay, &t.server, &t.credential.Kind, &t.credential.Header, &sealed, &keyID, &t.connector, &t.account, &t.project)
+		Scan(&t.nsID, &t.owner, &t.kind, &t.address, &t.relay, &t.server, &t.credential.Kind, &t.credential.Header, &sealed, &keyID, &t.connector, &t.account)
 	if err != nil {
 		return t, fmt.Errorf("gateway: read connection %d: %w", connectionID, err)
 	}
@@ -281,7 +282,7 @@ func (s *Service) dialConnection(ctx context.Context, connectionID int64) (serve
 	if t.kind == KindRelay {
 		// Nothing is opened: the relay's connection is already there, or it
 		// is not, which each use finds out.
-		return &relayed{s: s, userID: t.owner, relay: t.relay, server: t.server, project: t.project}, nil
+		return &relayed{s: s, relayID: t.relay, server: t.server}, nil
 	}
 	if t.kind == KindHosted {
 		return s.dialHosted(ctx, t)

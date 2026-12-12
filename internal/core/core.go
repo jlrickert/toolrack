@@ -64,8 +64,6 @@ type (
 	Raise = gateway.Raise
 	// Refreshed says what listing a connection's tools again found.
 	Refreshed = gateway.Refreshed
-	// RelayInfo is a connected relay and what it offers.
-	RelayInfo = gateway.RelayInfo
 	// RelayLink is a connected relay, as the gateway uses it.
 	RelayLink = gateway.RelayLink
 	// Relay is the handle a connected relay is driven through.
@@ -224,6 +222,7 @@ var (
 	ErrArguments       = gateway.ErrArguments
 	ErrRelayOffline    = gateway.ErrRelayOffline
 	ErrRelayNameTaken  = gateway.ErrRelayNameTaken
+	ErrRelayNameOther  = gateway.ErrRelayNameOther
 	ErrTooManyRelays   = gateway.ErrTooManyRelays
 	ErrProviderFailed  = auth.ErrOIDCFailed
 	ErrProviderRefused = auth.ErrOIDCNotAllowed

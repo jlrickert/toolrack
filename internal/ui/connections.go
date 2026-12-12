@@ -44,16 +44,11 @@ func (h *handler) mountConnections(r chi.Router) {
 	r.Post(one+setupPath, h.postConnectionSetup)
 	r.Get(one+setupPath+"/image/{item}", h.serveSetupImage)
 	r.Post(one+"/tools/{tool}/accept", h.postToolAccept)
-	// A relay is its person's, whichever namespace they are looking at.
-	r.Post(relayDisconnectPath, h.postRelayDisconnect)
 }
 
 // setupPath is where a hosted connection's account is set up, below the
 // connection's own address.
 const setupPath = "/setup"
-
-// relayDisconnectPath is where a person disconnects one of their relays.
-const relayDisconnectPath = accountPath + "/relays/disconnect"
 
 // connectionsURL is the address of a namespace's connections.
 func connectionsURL(namespace string) string { return namespaceURL(namespace) + connectionsPath }
@@ -142,22 +137,6 @@ type connectionForm struct {
 	Auth                  selectField
 }
 
-// relayRow is a connected relay as the page shows it.
-type relayRow struct {
-	Name, Since string
-	Offers      []offerRow
-}
-
-// offerRow is a server a relay offers: the connection that uses it, or the
-// form that adds one.
-type offerRow struct {
-	Relay, Server string
-	// ConnectionName and ConnectionURL are set when it has been added.
-	ConnectionName, ConnectionURL string
-	// FieldID is the id of the name field in the form that adds it.
-	FieldID string
-}
-
 // connectorRow is a connector service a person may add a hosted connection
 // to: the connection that uses it, or the dialog that adds one. Its title,
 // summary and warning are the service's own text.
@@ -179,12 +158,11 @@ const noWarning = "This adds a connection to a service this server's operator ru
 
 type connectionsData struct {
 	// URL is the page's own address, which its forms post to, and
-	// DisconnectURL where a relay is disconnected.
-	URL, DisconnectURL string
-	Connections        []connectionRow
-	Relays             []relayRow
-	Connectors         []connectorRow
-	Form               connectionForm
+	// RelaysURL where the namespace's relays are listed.
+	URL, RelaysURL string
+	Connections    []connectionRow
+	Connectors     []connectorRow
+	Form           connectionForm
 	// CanStore is false when the server has no key to seal a credential.
 	CanStore bool
 }
@@ -197,20 +175,9 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 	name := ns.Namespace.Name
-	data := connectionsData{URL: connectionsURL(name), DisconnectURL: relayDisconnectPath, Form: form, CanStore: ns.CanStoreCredentials}
+	data := connectionsData{URL: connectionsURL(name), RelaysURL: relaysURL(name), Form: form, CanStore: ns.CanStoreCredentials}
 	for _, c := range ns.Connections {
 		data.Connections = append(data.Connections, connectionRowOf(name, c))
-	}
-	for _, info := range ns.Relays {
-		row := relayRow{Name: info.Name, Since: info.Since.UTC().Format(timeLayout)}
-		for _, o := range info.Offers {
-			offer := offerRow{Relay: info.Name, Server: o.Server, ConnectionName: o.ConnectionName, FieldID: "add-" + info.Name + "-" + o.Server}
-			if o.ConnectionID != 0 {
-				offer.ConnectionURL = connectionURL(name, o.ConnectionName)
-			}
-			row.Offers = append(row.Offers, offer)
-		}
-		data.Relays = append(data.Relays, row)
 	}
 	for _, o := range ns.Connectors {
 		row := connectorRow{
@@ -266,7 +233,8 @@ func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 	if relay := r.PostFormValue("relay"); relay != "" {
 		added, err := h.core.AddRelayConnection(r.Context(), actor(r), namespace,
 			strings.TrimSpace(r.PostFormValue("name")), relay, r.PostFormValue("server"))
-		h.added(w, r, namespace, added, err, connectionForm{Auth: credentialField("", authHint)})
+		// The form is on the relay's page, which is where a refusal is shown.
+		h.added(w, r, namespace, added, err, func(problem string) { h.renderRelay(w, r, namespace, relay, problem) })
 		return
 	}
 	credential := credentialOf(r)
@@ -279,32 +247,17 @@ func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 	added, err := h.core.AddConnection(r.Context(), actor(r), namespace, core.NewConnection{
 		Name: form.Name, Address: form.Address, Credential: credential,
 	})
-	h.added(w, r, namespace, added, err, form)
-}
-
-func (h *handler) postRelayDisconnect(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	name := r.PostFormValue("relay")
-	// Back to the person's own connections, where their relays are listed.
-	own := actor(r).Person.Username
-	h.settle(w, r, h.core.DisconnectRelay(r.Context(), actor(r), name), change{
-		what:  "relay disconnected",
-		attrs: []any{"relay", name},
-		again: func(problem string) {
-			h.renderConnections(w, r, own, connectionForm{Auth: credentialField("", authHint)}, problem)
-		},
-		to: connectionsURL(own), notice: noticeRelayDisconnected,
-	})
+	h.added(w, r, namespace, added, err, func(problem string) { h.renderConnections(w, r, namespace, form, problem) })
 }
 
 // added answers a posted new connection: on to its page with its tools
-// listed, or the connections page again with what was wrong.
-func (h *handler) added(w http.ResponseWriter, r *http.Request, namespace string, added core.Added, err error, form connectionForm) {
+// listed, or again, the page its form is on, with what was wrong.
+func (h *handler) added(w http.ResponseWriter, r *http.Request, namespace string, added core.Added, err error, again func(problem string)) {
 	c := added.Connection
 	answer := change{
 		what:  "connection added",
 		attrs: []any{"namespace", namespace, "connection", c.Name},
-		again: func(problem string) { h.renderConnections(w, r, namespace, form, problem) },
+		again: again,
 		to:    connectionURL(namespace, c.Name), notice: noticeConnectionAdded,
 	}
 	if err == nil && added.ListErr != nil {

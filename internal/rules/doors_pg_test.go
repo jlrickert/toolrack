@@ -171,30 +171,38 @@ var workflows = []workflow{
 		page: &request{method: "GET", path: "/@{me}/racks"},
 	},
 	{
-		name: "list the projects", kind: read, method: "Projects",
+		name: "list the relays", kind: read, method: "Relays",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Projects(ctx, a, core.Own)
+			_, err := c.Relays(ctx, a, core.Own)
 			return err
 		},
-		rest: &request{method: "GET", path: "/api/v1/namespaces/~/projects"},
-		page: &request{method: "GET", path: "/@{me}/projects"},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/relays"},
+		page: &request{method: "GET", path: "/@{me}/relays"},
 	},
 	{
-		name: "see a project", kind: read, method: "Project",
+		name: "see a relay", kind: read, method: "Relay",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Project(ctx, a, core.Own, "absent")
+			_, err := c.Relay(ctx, a, core.Own, "absent")
 			return err
 		},
-		rest: &request{method: "GET", path: "/api/v1/namespaces/~/projects/absent"},
-		page: &request{method: "GET", path: "/@{me}/projects/absent"},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/relays/absent"},
+		page: &request{method: "GET", path: "/@{me}/relays/absent"},
 	},
 	{
-		name: "forget a project", kind: manage, method: "ForgetProject",
+		name: "disconnect a relay", kind: manage, method: "DisconnectRelay",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.ForgetProject(ctx, a, core.Own, "absent")
+			return c.DisconnectRelay(ctx, a, core.Own, "absent")
 		},
-		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/projects/absent"},
-		page: &request{method: "POST", path: "/@{me}/projects/absent/forget", form: none},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/relays/absent/disconnect"},
+		page: &request{method: "POST", path: "/@{me}/relays/absent/disconnect", form: none},
+	},
+	{
+		name: "forget a relay", kind: manage, method: "ForgetRelay",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.ForgetRelay(ctx, a, core.Own, "absent")
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/relays/absent"},
+		page: &request{method: "POST", path: "/@{me}/relays/absent/forget", form: none},
 	},
 	{
 		name: "see a rack", kind: read, method: "Rack",
@@ -317,14 +325,6 @@ var workflows = []workflow{
 		},
 		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections/absent/setup", json: `{"action":"absent"}`},
 		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/setup", form: form("action", "absent")},
-	},
-	{
-		name: "disconnect a relay", kind: manage, method: "DisconnectRelay",
-		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			return c.DisconnectRelay(ctx, a, "absent")
-		},
-		rest: &request{method: "DELETE", path: "/api/v1/account/relays/absent"},
-		page: &request{method: "POST", path: "/account/relays/disconnect", form: form("relay", "absent")},
 	},
 	{
 		name: "list a connection's tools again", kind: manage, method: "RefreshConnection",
@@ -678,8 +678,7 @@ func TestEveryWorkflowIsInTheTable(t *testing.T) {
 		"SignOut":              "ends the asker's own session, whoever they are",
 		"FinishProviderSignIn": "takes the session being replaced, and anyone may sign in",
 		"EndCredential":        "a credential may always end itself: TestLoginWhoamiLogout",
-		"AttachRelay":          "a CLI sign-in or a managing token runs a relay: TestRelayEndpointRefuses",
-		"AttachProject":        "a CLI sign-in or a managing token forwards a project: TestAProjectIsForwardedWithWhatARelayNeeds",
+		"AttachRelay":          "a CLI sign-in or a managing token runs a relay, of a machine or of a project: TestRelayEndpointRefuses, TestAProjectIsForwardedWithWhatARelayNeeds",
 		"ServeProject":         "chooses the rack and the project a request is served: TestAProjectsToolsAreOfferedOnlyWithItsName",
 		"Serve":                "chooses the rack a request is served, and holds a token that cannot manage to its own: TestAnAgentIsServedOneRack",
 	}

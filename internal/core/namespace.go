@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -30,9 +29,6 @@ func (s *Service) stateOf(c Connection) ConnectionState {
 type NamespaceView struct {
 	Namespace   Namespace
 	Connections []ConnectionState
-	// Relays are the actor's own connected relays and what they offer. A
-	// relay is a person's, whichever namespace is being looked at.
-	Relays []RelayInfo
 	// Connectors are the connector services the actor may add a hosted
 	// connection to, each with the connection that already uses it.
 	Connectors []ConnectorOffer
@@ -42,7 +38,7 @@ type NamespaceView struct {
 }
 
 // Namespace returns what a namespace holds: its connections with their
-// state, and the relays its reader has connected.
+// state, and the hosted services its reader may add one from.
 func (s *Service) Namespace(ctx context.Context, a Actor, namespace string) (NamespaceView, error) {
 	ns, err := s.tools(a, Read, namespace)
 	if err != nil {
@@ -55,9 +51,6 @@ func (s *Service) Namespace(ctx context.Context, a Actor, namespace string) (Nam
 	}
 	for _, c := range list {
 		v.Connections = append(v.Connections, s.stateOf(c))
-	}
-	if v.Relays, err = s.gateway.Relays(ctx, a.Person.ID); err != nil {
-		return NamespaceView{}, err
 	}
 	if v.Connectors, err = s.gateway.ConnectorOffers(ctx, a.Person.ID); err != nil {
 		return NamespaceView{}, err
@@ -283,18 +276,6 @@ func (s *Service) listed(ctx context.Context, ns Namespace, c Connection) Added 
 	return Added{Connection: c, ListErr: err}
 }
 
-// DisconnectRelay drops one of the actor's connected relays. One that left
-// by itself meanwhile is what was asked for.
-func (s *Service) DisconnectRelay(_ context.Context, a Actor, name string) error {
-	if _, err := s.tools(a, Manage, Own); err != nil {
-		return err
-	}
-	if err := found(s.gateway.DisconnectRelay(a.Person.ID, name)); !errors.Is(err, ErrNotFound) {
-		return err
-	}
-	return nil
-}
-
 // RefreshConnection lists a connection's tools again.
 func (s *Service) RefreshConnection(ctx context.Context, a Actor, namespace string, ref ConnectionRef) (Refreshed, error) {
 	ns, err := s.tools(a, Manage, namespace)
@@ -437,26 +418,6 @@ type RelayCredential struct{ signInID, tokenID int64 }
 // session may not, and nothing asked through a rack may.
 func (a Actor) MayRelay() bool {
 	return a.ByCredential() && !a.ThroughRack() && a.May(Manage)
-}
-
-// AttachRelay connects a relay that calls itself name for the actor, and
-// returns the credential it came with. A relay puts a machine's servers in
-// front of the person's agents; it offers them and adds nothing.
-func (s *Service) AttachRelay(a Actor, name string, link RelayLink) (*Relay, RelayCredential, error) {
-	if s.gateway == nil {
-		return nil, RelayCredential{}, ErrNoGateway
-	}
-	if !a.MayRelay() {
-		return nil, RelayCredential{}, errRelayNeedsCredential
-	}
-	by := RelayCredential{}
-	if a.Via == ViaToken {
-		by.tokenID = a.Token.ID
-	} else {
-		by.signInID = a.CLI.ID
-	}
-	r, err := s.gateway.AttachRelay(a.Person.ID, name, link)
-	return r, by, err
 }
 
 // CallRecord is one call made through a namespace's connections.

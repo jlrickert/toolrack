@@ -52,7 +52,7 @@ func namespacePages() []page {
 		{Title: "Overview", mount: func(h *handler, r chi.Router) { r.Get(namespacePattern, h.serveOverview) }},
 		{Title: "Connections", Path: connectionsPath, tools: true, mount: (*handler).mountConnections},
 		{Title: "Racks", Path: racksPath, tools: true, mount: (*handler).mountRacks},
-		{Title: "Projects", Path: projectsPath, tools: true, mount: (*handler).mountProjects},
+		{Title: "Relays", Path: relaysPath, tools: true, mount: (*handler).mountRelays},
 		{Title: "Drafts", Path: draftsPath, tools: true, mount: (*handler).mountDrafts},
 		{Title: "Calls", Path: callsPath, tools: true, mount: (*handler).mountCalls},
 	}
