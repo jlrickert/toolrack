@@ -304,7 +304,8 @@ func allowedBeforePasswordChange(path string) bool {
 	// The provider's round trip is allowed so that signing in again, as
 	// oneself or as someone else, still works from such a browser.
 	return path == PasswordPath || path == "/logout" || strings.HasPrefix(path, "/static/") ||
-		path == "/healthz" || path == "/readyz" || path == core.ProviderLoginPath || path == core.ProviderCallbackPath
+		path == "/healthz" || path == "/readyz" || path == core.ProviderLoginPath || path == core.ProviderCallbackPath ||
+		path == core.ProviderUsernamePath
 }
 
 // redirect sends the browser to path. An htmx request cannot follow an

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -66,10 +66,30 @@ func (b *browser) toProvider(next string) string {
 	return resp.header.Get("Location")
 }
 
-// viaProvider signs in through the provider and returns the last answer.
+// viaProvider signs in through the provider and returns the last answer. A
+// person seen for the first time takes the username the page starts from.
 func (b *browser) viaProvider(next string) (answer, string) {
 	b.t.Helper()
-	return b.getURL(b.toProvider(next))
+	resp, body := b.getURL(b.toProvider(next))
+	if resp.header.Get("Location") != usernamePath {
+		return resp, body
+	}
+	return b.post(usernamePath, "username", b.suggested())
+}
+
+const usernamePath = "/auth/oidc/username"
+
+var suggestedName = regexp.MustCompile(`name="username"(?: value="([^"]*)")?`)
+
+// suggested opens the page a username is chosen on and returns the one it
+// starts from.
+func (b *browser) suggested() string {
+	b.t.Helper()
+	resp, body := b.get(usernamePath)
+	require.Equal(b.t, http.StatusOK, resp.code, body)
+	found := suggestedName.FindStringSubmatch(body)
+	require.NotNil(b.t, found, body)
+	return found[1]
 }
 
 var ada = oidctest.Person{Subject: "sub-ada", Username: "ada", Name: "Ada Lovelace", Email: "ada@example.com"}
@@ -137,39 +157,115 @@ func TestOIDCNeverTakesOverAnExistingAccount(t *testing.T) {
 	issuer := oidctest.New(t)
 	base := oidcSite(t, env, issuer, nil)
 
-	// Same username and same email as a local administrator: still a
-	// separate, ordinary user.
+	// Same username and same email as a local administrator: the name is
+	// theirs, and whoever the provider vouches for is a separate, ordinary
+	// user under another.
 	issuer.SignInAs(ada)
 	b := newBrowser(t, base)
-	resp, _ := b.viaProvider("/")
+	resp, _ := b.getURL(b.toProvider("/"))
+	require.Equal(t, usernamePath, resp.header.Get("Location"))
+	resp, body := b.post(usernamePath, "username", "ada")
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Contains(t, body, "That username is already taken.")
+	resp, _ = b.post(usernamePath, "username", "countess")
 	require.Equal(t, http.StatusSeeOther, resp.code)
-	other, err := env.Auth.UserByUsername(t.Context(), "ada-2")
+	other, err := env.Auth.UserByUsername(t.Context(), "countess")
 	require.NoError(t, err)
 	require.NotEqual(t, local.ID, other.ID)
 	require.False(t, other.Admin())
 	resp, _ = b.get("/admin")
 	require.Equal(t, http.StatusForbidden, resp.code)
+}
 
-	_, err = env.Pool.Exec(t.Context(), `INSERT INTO toolrack.namespaces (name, kind) VALUES ('team', 'shared')`)
+// Rule: a person the provider vouches for whom toolrack has not seen
+// chooses their username. Until they have, nothing is made for them. A
+// name that breaks the rule, that a user has, or that a namespace has is
+// refused and they choose again; the one they choose names their namespace.
+func TestAPersonChoosesTheirUsernameAtTheirFirstSignIn(t *testing.T) {
+	env := authtest.New(t)
+	env.User(t, "root", true)
+	issuer := oidctest.New(t)
+	base := oidcSite(t, env, issuer, nil)
+	_, err := env.Pool.Exec(t.Context(), `INSERT INTO toolrack.namespaces (name, kind) VALUES ('team', 'shared')`)
 	require.NoError(t, err)
-
-	// Usernames the provider allows and toolrack does not are made to fit.
-	// In order: each case depends on the names the ones before it took.
-	for i, c := range []struct{ given, want string }{
-		{"Grace Hopper@Example.COM", "grace-hopper-example.com"},
-		{"", "user"},
-		{"_", "user-2"},
-		{"ada", "ada-3"},
-		// A name a namespace that is nobody's own holds is taken as well.
-		{"team", "team-2"},
-	} {
-		subject := "sub-" + strconv.Itoa(i)
-		issuer.SignInAs(oidctest.Person{Subject: subject, Username: c.given})
-		resp, _ := newBrowser(t, base).viaProvider("/")
-		require.Equal(t, http.StatusSeeOther, resp.code, c.given)
-		_, err := env.Auth.UserByUsername(t.Context(), c.want)
-		require.NoError(t, err, "%q should become %q", c.given, c.want)
+	people := func() int {
+		users, err := env.Auth.Users(t.Context())
+		require.NoError(t, err)
+		return len(users)
 	}
+
+	issuer.SignInAs(oidctest.Person{Subject: "sub-grace", Username: "Grace Hopper@Example.COM", Name: "Grace Hopper", Email: "grace@example.com"})
+	b := newBrowser(t, base)
+	resp, _ := b.getURL(b.toProvider("/account"))
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	require.Equal(t, usernamePath, resp.header.Get("Location"))
+	require.Equal(t, 1, people(), "nothing is made until a username is chosen")
+	resp, _ = b.get("/account")
+	require.Equal(t, "/login?next=%2Faccount", resp.header.Get("Location"), "and nobody is signed in")
+
+	// The page starts from the provider's name, made to fit the rule.
+	require.Equal(t, "grace-hopper-example.com", b.suggested())
+
+	for name, why := range map[string]string{
+		"":           "A username is 1 to 63",
+		"_grace":     "A username is 1 to 63",
+		"grace hop":  "A username is 1 to 63",
+		"root":       "That username is already taken.",
+		"ROOT":       "That username is already taken.",
+		"team":       "That username is already taken.",
+		"<b>grace":   "A username is 1 to 63",
+		"a/../admin": "A username is 1 to 63",
+	} {
+		resp, body := b.post(usernamePath, "username", name)
+		require.Equal(t, http.StatusUnprocessableEntity, resp.code, name)
+		require.Contains(t, body, why, name)
+		require.NotContains(t, body, "<b>grace", "what was typed is shown as text")
+		require.Equal(t, 1, people(), name)
+	}
+	// What was typed stays in the box.
+	_, body := b.post(usernamePath, "username", "root")
+	require.Contains(t, body, `name="username" value="root"`)
+
+	// Another browser cannot choose for them: it holds no key.
+	resp, _ = newBrowser(t, base).post(usernamePath, "username", "mallory")
+	require.Equal(t, http.StatusUnauthorized, resp.code)
+	resp, _ = newBrowser(t, base).get(usernamePath)
+	require.Equal(t, http.StatusUnauthorized, resp.code)
+	require.Equal(t, 1, people())
+
+	resp, _ = b.post(usernamePath, "username", " Grace ")
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	require.Equal(t, "/account", resp.header.Get("Location"), "they go on to where they were going")
+	grace, err := env.Auth.UserByUsername(t.Context(), "grace")
+	require.NoError(t, err)
+	require.Equal(t, "Grace Hopper", grace.DisplayName)
+	require.Equal(t, "grace@example.com", grace.Email)
+	require.NotZero(t, grace.NamespaceID)
+	resp, body = b.get("/account")
+	require.Equal(t, http.StatusOK, resp.code, body)
+	require.Contains(t, body, "grace")
+
+	// The choice was theirs once: the page is gone for them, and the next
+	// sign-in asks nothing.
+	resp, _ = b.get(usernamePath)
+	require.Equal(t, http.StatusUnauthorized, resp.code)
+	again := newBrowser(t, base)
+	resp, _ = again.getURL(again.toProvider("/"))
+	require.Equal(t, "/", resp.header.Get("Location"))
+	require.Equal(t, 2, people())
+
+	// A provider that names nobody leaves the box empty.
+	issuer.SignInAs(oidctest.Person{Subject: "sub-nobody", Username: "_"})
+	nobody := newBrowser(t, base)
+	resp, _ = nobody.getURL(nobody.toProvider("/"))
+	require.Equal(t, usernamePath, resp.header.Get("Location"))
+	require.Empty(t, nobody.suggested())
+
+	// A person who waits too long starts again at the provider.
+	env.Clock.Advance(11 * time.Minute)
+	resp, _ = nobody.post(usernamePath, "username", "nobody")
+	require.Equal(t, http.StatusUnauthorized, resp.code)
+	require.Equal(t, 2, people())
 }
 
 func TestOIDCRefusesABrokenRoundTrip(t *testing.T) {
@@ -193,6 +289,8 @@ func TestOIDCRefusesABrokenRoundTrip(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, resp.code)
 	resp, body := newBrowserWithCookiesOf(t, b, base).getURL(back)
 	refused(resp, body, "replayed")
+	resp, _ = b.post(usernamePath, "username", "ada")
+	require.Equal(t, http.StatusSeeOther, resp.code)
 
 	// Another browser cannot finish a sign-in it did not start, which is
 	// what tricking someone into opening the address would be.

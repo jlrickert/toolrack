@@ -1,0 +1,15 @@
+{{define "content"}}
+<main class="solo" id="main" tabindex="-1">
+  <h1>Choose your username</h1>
+  {{- template "flashes" .}}
+  <form method="post" action="/auth/oidc/username" class="stack">
+    {{- if .CSRF}}
+    {{/* A browser that signed in as someone in another window meanwhile. */}}
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{- end}}
+    {{- template "field" (dict "Name" "username" "Label" "Username" "Value" .Data.Username "Autocomplete" "username" "Capitalize" "none" "Required" true "Autofocus" true "Hint" "1 to 63 lower-case letters, digits, dots, hyphens, or underscores, starting with a letter or digit.")}}
+    <p class="hint">It names you here and starts the address of every rack you give an agent, such as <code>@pat/default</code>. It cannot be changed later.</p>
+    <button type="submit" class="button">Continue</button>
+  </form>
+</main>
+{{end}}

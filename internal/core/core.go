@@ -143,6 +143,9 @@ const (
 	// provider is told the second, so it is fixed here.
 	ProviderLoginPath    = auth.OIDCLoginPath
 	ProviderCallbackPath = auth.OIDCCallbackPath
+	// ProviderUsernamePath is where a person the provider vouched for
+	// chooses their username, the first time they sign in.
+	ProviderUsernamePath = auth.OIDCUsernamePath
 
 	// TokenPrefix and CLISecretPrefix tell an access token from a CLI
 	// sign-in's secret.
@@ -226,6 +229,10 @@ var (
 	ErrTooManyRelays   = gateway.ErrTooManyRelays
 	ErrProviderFailed  = auth.ErrOIDCFailed
 	ErrProviderRefused = auth.ErrOIDCNotAllowed
+	// ErrUsernameTaken and ErrInvalidUsername refuse a username a person
+	// chose: one a user or a namespace has, and one that breaks the rule.
+	ErrUsernameTaken   = auth.ErrUsernameTaken
+	ErrInvalidUsername = auth.ErrInvalidUsername
 )
 
 // SignInError is how a CLI's poll for its sign-in ended, in the words of

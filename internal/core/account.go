@@ -69,14 +69,55 @@ func (s *Service) BeginProviderSignIn(ctx context.Context, next string) (to, bro
 	return s.provider.Begin(ctx, next)
 }
 
-// FinishProviderSignIn completes a sign-in the provider sent back, and
-// returns the new session's value and where the person was going. current's
-// session, if any, is closed.
-func (s *Service) FinishProviderSignIn(ctx context.Context, current Actor, state, code, browser string) (session, next string, err error) {
+// ProviderSignIn is how a sign-in the provider sent back ended.
+type ProviderSignIn struct {
+	// Session is the new session's value, and Next where the person was
+	// going. Session is empty for a person seen for the first time.
+	Session, Next string
+	// SignUp is set instead for a person seen for the first time, who has
+	// a username to choose: the value their browser keeps until they have.
+	SignUp string
+}
+
+// FinishProviderSignIn completes a sign-in the provider sent back. A person
+// toolrack has seen before is signed in, and current's session, if any, is
+// closed. A person it has not is kept, with nothing made for them, until
+// ChooseUsername.
+func (s *Service) FinishProviderSignIn(ctx context.Context, current Actor, state, code, browser string) (ProviderSignIn, error) {
+	if s.provider == nil {
+		return ProviderSignIn{}, ErrNotFound
+	}
+	done, err := s.provider.Finish(ctx, state, code, browser)
+	if err != nil {
+		return ProviderSignIn{}, err
+	}
+	if done.SignUp == "" {
+		s.closeSession(ctx, current)
+	}
+	return ProviderSignIn{Session: done.Session, Next: done.Next, SignUp: done.SignUp}, nil
+}
+
+// SignUp returns the username a person who is choosing one starts from:
+// the provider's, made to fit the rule, or none. signUp is the value
+// FinishProviderSignIn gave their browser, and one that is unknown, used or
+// expired is refused.
+func (s *Service) SignUp(ctx context.Context, signUp string) (suggested string, err error) {
+	if s.provider == nil {
+		return "", ErrNotFound
+	}
+	return s.provider.SignUp(ctx, signUp)
+}
+
+// ChooseUsername makes the account of a person seen for the first time,
+// under the username they chose, and signs them in: it returns the new
+// session's value and where they were going. current's session, if any, is
+// closed. A username that does not fit the rule or is taken is refused, and
+// they may choose again.
+func (s *Service) ChooseUsername(ctx context.Context, current Actor, signUp, username string) (session, next string, err error) {
 	if s.provider == nil {
 		return "", "", ErrNotFound
 	}
-	session, next, err = s.provider.Finish(ctx, state, code, browser)
+	session, next, err = s.provider.Choose(ctx, signUp, username)
 	if err != nil {
 		return "", "", err
 	}

@@ -686,6 +686,7 @@ func TestEveryWorkflowIsInTheTable(t *testing.T) {
 		"SignIn":               "takes the session being replaced, and anyone may sign in",
 		"SignOut":              "ends the asker's own session, whoever they are",
 		"FinishProviderSignIn": "takes the session being replaced, and anyone may sign in",
+		"ChooseUsername":       "takes the session being replaced, and anyone the provider vouched for may choose: TestAPersonChoosesTheirUsernameAtTheirFirstSignIn",
 		"EndCredential":        "a credential may always end itself: TestLoginWhoamiLogout",
 		"AttachRelay":          "a CLI sign-in or a managing token runs a relay, of a machine or of a project: TestRelayEndpointRefuses, TestAProjectIsForwardedWithWhatARelayNeeds",
 		"ServeProject":         "chooses the rack and the project a request is served: TestAProjectsToolsAreOfferedOnlyWithItsName",

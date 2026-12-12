@@ -20,6 +20,8 @@ func (h *handler) mountSignIn(r chi.Router) {
 	if h.hasProvider() {
 		r.Get(core.ProviderLoginPath, h.serveOIDCLogin)
 		r.Get(core.ProviderCallbackPath, h.serveOIDCCallback)
+		r.Get(core.ProviderUsernamePath, h.serveUsername)
+		r.Post(core.ProviderUsernamePath, h.postUsername)
 	}
 }
 

@@ -171,6 +171,7 @@ type templates struct {
 	relays, relay, tool                               *template.Template
 	drafts, draft                                     *template.Template
 	login, signedOut, device, password, account       *template.Template
+	username                                          *template.Template
 	status, users, user, extension, gallery           *template.Template
 }
 
@@ -199,6 +200,7 @@ func parseTemplates() templates {
 		drafts:         parse("drafts.html"),
 		draft:          parse("draft.html"),
 		login:          parse("login.html"),
+		username:       parse("username.html"),
 		signedOut:      parse("signedout.html"),
 		device:         parse("device.html"),
 		password:       parse("password.html"),

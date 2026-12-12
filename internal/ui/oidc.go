@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 
@@ -17,10 +18,21 @@ const (
 )
 
 func (h *handler) setOIDCCookie(w http.ResponseWriter, value string, maxAge int) {
+	h.setRoundTripCookie(w, oidcCookie, value, maxAge)
+}
+
+// signUpCookie holds the value that ties a person seen for the first time
+// to the browser that signed in at the provider, until they have chosen a
+// username.
+const signUpCookie = "toolrack_signup"
+
+// setRoundTripCookie sets a cookie that lives for one sign-in through the
+// provider and is sent only to its addresses.
+func (h *handler) setRoundTripCookie(w http.ResponseWriter, name, value string, maxAge int) {
 	// Secure follows the base URL, like the session cookie. Lax, because
 	// the provider sends the browser back with a cross-site navigation.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // see above
-		Name:     oidcCookie,
+		Name:     name,
 		Value:    value,
 		Path:     oidcCookiePath,
 		MaxAge:   maxAge,
@@ -72,11 +84,73 @@ func (h *handler) serveOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		h.loginProblem(w, r, core.ErrProviderFailed, http.StatusUnauthorized)
 		return
 	}
-	session, next, err := h.core.FinishProviderSignIn(r.Context(), actor(r), q.Get("state"), q.Get("code"), browser)
+	done, err := h.core.FinishProviderSignIn(r.Context(), actor(r), q.Get("state"), q.Get("code"), browser)
 	if err != nil {
 		h.loginProblem(w, r, err, http.StatusUnauthorized)
 		return
 	}
+	if done.SignUp != "" {
+		// Seen for the first time: nothing is made for them until they
+		// have chosen a username.
+		h.setRoundTripCookie(w, signUpCookie, done.SignUp, oidcCookieAge)
+		seeOther(w, r, core.ProviderUsernamePath)
+		return
+	}
+	h.opts.Guard.SetSessionCookie(w, done.Session)
+	seeOther(w, r, done.Next)
+}
+
+// usernameData is the page a person chooses their username on.
+type usernameData struct {
+	Username string
+}
+
+// signUp is the value that names the person choosing, from their cookie.
+func signUp(r *http.Request) string {
+	if c, err := r.Cookie(signUpCookie); err == nil {
+		return c.Value
+	}
+	return ""
+}
+
+// renderUsername shows the page a username is chosen on. problem is why
+// the last one was refused.
+func (h *handler) renderUsername(w http.ResponseWriter, r *http.Request, username, problem string, code int) {
+	v := h.view(r, "Choose your username")
+	v.Error = problem
+	showCode(h, w, h.t.username, v, usernameData{Username: username}, code)
+}
+
+// serveUsername asks a person seen for the first time for a username,
+// starting from the provider's.
+func (h *handler) serveUsername(w http.ResponseWriter, r *http.Request) {
+	suggested, err := h.core.SignUp(r.Context(), signUp(r))
+	if err != nil {
+		h.setRoundTripCookie(w, signUpCookie, "", -1)
+		h.loginProblem(w, r, err, http.StatusUnauthorized)
+		return
+	}
+	h.renderUsername(w, r, suggested, "", http.StatusOK)
+}
+
+// postUsername makes the person's account under the username they chose,
+// and signs them in.
+func (h *handler) postUsername(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	username := r.PostFormValue("username")
+	session, next, err := h.core.ChooseUsername(r.Context(), actor(r), signUp(r), username)
+	switch {
+	case errors.Is(err, core.ErrUsernameTaken), errors.Is(err, core.ErrInvalidUsername):
+		// Theirs to put right: what they typed stays, and so does their
+		// turn to choose.
+		h.renderUsername(w, r, username, core.UserText(err), http.StatusUnprocessableEntity)
+		return
+	case err != nil:
+		h.setRoundTripCookie(w, signUpCookie, "", -1)
+		h.loginProblem(w, r, err, http.StatusUnauthorized)
+		return
+	}
+	h.setRoundTripCookie(w, signUpCookie, "", -1)
 	h.opts.Guard.SetSessionCookie(w, session)
 	seeOther(w, r, next)
 }
