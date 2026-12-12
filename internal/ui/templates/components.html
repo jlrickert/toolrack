@@ -161,7 +161,7 @@
      why); optional Target, the id of the region htmx then replaces
      alone. */}}
 {{define "choice"}}
-<form method="post" action="{{.C.Action}}" class="choice" role="group" aria-label="{{.C.Label}}"{{if .C.Target}} hx-target="#{{.C.Target}}" hx-swap="outerHTML"{{end}}>
+<form method="post" action="{{.C.Action}}" class="choice" role="group" aria-label="{{.C.Label}}"{{if .C.Target}} hx-target="#{{.C.Target}}" hx-swap="outerHTML show:none"{{end}}>
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   {{- range .C.Keep}}
   <input type="hidden" name="{{.Name}}" value="{{.Value}}">

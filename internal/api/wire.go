@@ -719,6 +719,10 @@ type RackDetail struct {
 	Connections []Connection `json:"connections"`
 	// Raises are the raises that are live in the rack.
 	Raises []Raise `json:"raises"`
+	// Open is the connection the request asked for with the rack, as the
+	// rack has it, with a page of its tools. It is left out when the
+	// request asked for none.
+	Open *RackConnection `json:"open,omitempty"`
 }
 
 // Included is how a rack includes a connection.

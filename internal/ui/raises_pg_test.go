@@ -73,7 +73,7 @@ func TestAToolIsRaisedAndLoweredOnThePages(t *testing.T) {
 	require.NotContains(t, body, `id="raise-`+fail+`"`)
 	_, body = b.get("/@pat/racks/default")
 	require.Contains(t, body, "Raised now")
-	require.Contains(t, body, `<a href="`+page+`"><code>notes__fail</code></a>`)
+	require.Contains(t, body, `<a href="/@pat/racks/default?open=notes"><code>notes__fail</code></a>`, "a raised tool leads to its connection, open on the rack's page")
 	require.Contains(t, body, until)
 
 	// An agent's call to it runs, and the Calls page says why.

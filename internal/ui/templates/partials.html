@@ -138,10 +138,10 @@
           <div class="mode-set">
             {{- template "choice" (dict "CSRF" $.CSRF "C" .Modes)}}
             <button type="button" class="button quiet" command="show-modal" commandfor="editor" hx-get="{{.RuleURL}}" hx-target="#editor-body" hx-swap="innerHTML">Rule<span class="visually-hidden"> of {{.Name}}</span></button>
+            {{- if .Rule}}
+            <p class="rule" title="{{.Rule}}"><code>{{.Rule}}</code></p>
+            {{- end}}
           </div>
-          {{- if .Rule}}
-          <p class="rule"><code>{{.Rule}}</code></p>
-          {{- end}}
           {{- end -}}
         </td>
         <td data-label="Raise">

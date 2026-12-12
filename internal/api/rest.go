@@ -426,13 +426,27 @@ func (h *rest) forgetRelay(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *rest) rack(w http.ResponseWriter, r *http.Request) {
-	v, err := h.core.Rack(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"))
+	q := r.URL.Query()
+	limit, ok := h.count(w, r, "limit")
+	if !ok {
+		return
+	}
+	offset, ok := h.count(w, r, "offset")
+	if !ok {
+		return
+	}
+	v, err := h.core.Rack(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"), q.Get("open"), core.ToolFilter{
+		Query: q.Get("q"), State: q.Get("state"), Limit: limit, Offset: offset,
+	})
 	if h.fail(w, r, err) {
 		return
 	}
 	out := RackDetail{Rack: rackOf(v.Namespace, v.Rack), Connections: make([]Connection, 0, len(v.Connections)), Raises: raisesOf(v.Raises).Raises}
 	for _, c := range v.Connections {
 		out.Connections = append(out.Connections, connectionOf(c))
+	}
+	if o := v.Open; o != nil {
+		out.Open = &RackConnection{Rack: o.Rack.Name, Connection: connectionOf(o.Connection), Tools: toolsOf(o.Tools, o.Allowed), Total: o.Total}
 	}
 	h.write(w, http.StatusOK, out)
 }

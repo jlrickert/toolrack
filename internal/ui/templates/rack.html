@@ -11,6 +11,38 @@
 {{- if not .Data.Refused}}
 {{- template "flashes" .}}
 {{- end}}
+{{template "part-rack" .}}
+{{- if .Data.Others.Options}}
+
+{{/* The form that includes a connection, in a dialog the button above
+     opens. It is sent open when the form was refused, with why. */}}
+<dialog class="confirm" id="include" aria-labelledby="include-title" aria-describedby="include-text"{{if .Data.Refused}} open{{end}}>
+  <h2 id="include-title">Include a connection</h2>
+  <form method="post" action="{{.Data.IncludeURL}}" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{- if .Data.Refused}}
+    <p class="flash err" role="alert">{{.Error}}</p>
+    {{- end}}
+    {{- template "select" .Data.Others}}
+    {{- template "select" .Data.Start}}
+    <p class="hint" id="include-text">Including brings every tool the connection offers. Start with off to turn tools on one by one, or with direct to offer them all and turn off the ones you do not want. A tool the server adds later is never direct until you have looked at it.</p>
+    <p class="actions">
+      <button type="button" class="button quiet" command="close" commandfor="include">Cancel</button>
+      <button type="submit" class="button">Include</button>
+    </p>
+  </form>
+</dialog>
+{{- end}}
+{{- if .Data.Connections}}
+{{- template "editor" (dict "Label" "Rule of a tool")}}
+{{- end}}
+{{end}}
+
+{{/* part-rack: everything on the page that a change to a tool can change,
+     for a press on the open connection, which replaces it alone. The
+     dialogs are outside it and stay as they are. */}}
+{{define "part-rack"}}
+<div id="rack">
 {{- with .Data.R}}
 <section class="unit">
   <div class="unit-label"><h2>Rack</h2></div>
@@ -36,7 +68,7 @@
     <div class="help">
       <button type="button" popovertarget="about-connections" aria-label="About the connections of a rack">?</button>
       <div id="about-connections" popover>
-        <p>A rack offers the tools of the connections it includes. Open a connection to set each tool. The same tool can be direct in one rack and off in another.</p>
+        <p>A rack offers the tools of the connections it includes. Press a connection to open it here and set each of its tools; press it again to close it. The same tool can be direct in one rack and off in another.</p>
       </div>
     </div>
   </div>
@@ -47,10 +79,10 @@
         <thead>
           <tr><th scope="col">Connection</th><th scope="col">Starting mode</th><th scope="col" class="num">Direct</th><th scope="col" class="num">Draft</th><th scope="col" class="num">Custom</th><th scope="col" class="num">Tools</th><th scope="col">Added since</th></tr>
         </thead>
-        <tbody>
-          {{- range .Data.Connections}}
+        {{- range .Data.Connections}}
+        <tbody class="fold">
           <tr>
-            <th scope="row" data-label="Connection"><a href="{{.URL}}"><code>{{.Name}}</code></a></th>
+            <th scope="row" data-label="Connection"><a href="{{.URL}}" aria-expanded="{{if .Open}}true{{else}}false{{end}}" hx-target="#rack" hx-swap="outerHTML show:none"><code>{{.Name}}</code></a></th>
             <td data-label="Starting mode">{{.Start}}</td>
             <td data-label="Direct" class="num">{{.Direct}}</td>
             <td data-label="Draft" class="num">{{.Draft}}</td>
@@ -58,8 +90,15 @@
             <td data-label="Tools" class="num">{{.Tools}}</td>
             <td data-label="Added since">{{if .Late}}<span class="state warn">{{.Late}} to look at</span>{{else}}none{{end}}</td>
           </tr>
+          {{- if .Open}}
+          <tr>
+            <td colspan="7">
+              {{- template "opened" (dict "CSRF" $.CSRF "Data" $.Data.Open)}}
+            </td>
+          </tr>
           {{- end}}
         </tbody>
+        {{- end}}
       </table>
     </div>
     {{- else}}
@@ -122,25 +161,46 @@
     </dl>
   </div>
 </section>
-{{- if .Data.Others.Options}}
+</div>
+{{end}}
 
-{{/* The form that includes a connection, in a dialog the button above
-     opens. It is sent open when the form was refused, with why. */}}
-<dialog class="confirm" id="include" aria-labelledby="include-title" aria-describedby="include-text"{{if .Data.Refused}} open{{end}}>
-  <h2 id="include-title">Include a connection</h2>
-  <form method="post" action="{{.Data.IncludeURL}}" class="stack">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{- if .Data.Refused}}
-    <p class="flash err" role="alert">{{.Error}}</p>
-    {{- end}}
-    {{- template "select" .Data.Others}}
-    {{- template "select" .Data.Start}}
-    <p class="hint" id="include-text">Including brings every tool the connection offers. Start with off to turn tools on one by one, or with direct to offer them all and turn off the ones you do not want. A tool the server adds later is never direct until you have looked at it.</p>
-    <p class="actions">
-      <button type="button" class="button quiet" command="close" commandfor="include">Cancel</button>
-      <button type="submit" class="button">Include</button>
-    </p>
-  </form>
-</dialog>
+{{/* part-tools: the open connection's list of tools alone, for its filter
+     and its pager, which change nothing else on the page. */}}
+{{define "part-tools"}}
+{{- with .Data.Open}}
+{{- template "open-tools" (dict "CSRF" $.CSRF "Data" .)}}
 {{- end}}
+{{end}}
+
+{{/* opened: a connection as the rack has it, under its row. It is what the
+     connection's own page in the rack shows. */}}
+{{define "opened"}}
+<div>
+  <div class="unit-label"><h3>Starting mode</h3>
+    <div class="help">
+      <button type="button" popovertarget="about-start" aria-label="About the starting mode">?</button>
+      <div id="about-start" popover>
+        <p>The mode every tool of the connection has in this rack until you set the tool itself. Pressing a mode, the same one included, takes in the tools the server added since.</p>
+      </div>
+    </div>
+  </div>
+  {{- template "choice" (dict "CSRF" .CSRF "C" .Data.Start)}}
+  {{- if .Data.Late}}
+  <p><span class="state warn">{{.Data.Late}} to look at</span> The server added them after you set the starting mode, so none of them is direct by it.</p>
+  {{- end}}
+  {{- template "open-tools" .}}
+  <div class="actions">
+    <a href="{{.Data.URL}}">Open <code>{{.Data.Name}}</code> on a page of its own</a>
+    {{- template "confirm" (dict "ID" "exclude" "Class" "button quiet danger" "Open" "Remove from rack" "Title" (print "Remove " .Data.Name " from the rack " .Data.Rack "?") "Text" "Agents given this rack no longer see any of its tools, and the modes you set for them here are forgotten. The connection itself is kept." "Action" (print .Data.URL "/remove") "CSRF" .CSRF "Submit" "Remove from rack" "Danger" true)}}
+  </div>
+</div>
+{{end}}
+
+{{define "open-tools"}}
+<div id="tools">
+  <div class="unit-label"><h3>Tools</h3><span class="count" id="tools-count">{{.Data.Pager.Total}}</span>
+    {{- template "rack-tools-help" .}}
+  </div>
+  {{- template "rack-tools" .}}
+</div>
 {{end}}

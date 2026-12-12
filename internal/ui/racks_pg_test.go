@@ -125,8 +125,9 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Contains(t, part, `<a href="/@pat/racks/review/connections/notes" hx-target="#tools" hx-select="unset" hx-select-oob="unset" hx-swap="outerHTML">Clear</a>`)
 	require.NotContains(t, part, "<h1>")
 	_, body = b.get("/@pat/racks/review")
-	require.Contains(t, body, `<a href="/@pat/racks/review/connections/notes"><code>notes</code></a>`)
+	require.Contains(t, body, `<a href="/@pat/racks/review?open=notes" aria-expanded="false" hx-target="#rack" hx-swap="outerHTML show:none"><code>notes</code></a>`)
 	require.Contains(t, body, `<td data-label="Starting mode">off</td>`)
+	require.NotContains(t, body, `id="tools"`, "no connection is open until one is pressed")
 	require.Contains(t, body, "Every connection you have is in this rack.")
 	require.NotContains(t, body, `commandfor="include"`, "with nothing to include there is no button")
 
@@ -221,4 +222,115 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Contains(t, body, `<td data-label="Rack"><span class="state">removed</span></td>`)
 	resp, _ = b.get("/@pat/racks/review")
 	require.Equal(t, http.StatusNotFound, resp.code)
+}
+
+// Rule: a rack's page opens one of its connections under the connection's
+// row, and shows there what the connection's own page in the rack shows.
+// Which one is open is in the address, so every press in it comes back to
+// the rack's page with it still open.
+func TestAConnectionOpensOnItsRacksPage(t *testing.T) {
+	env := authtest.New(t)
+	pat := env.User(t, "pat", false)
+	svc := newGateway(t, env)
+	base := siteWith(t, env, svc)
+
+	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "notes", mcptest.New(t))
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "echo")
+	other := gatewaytest.Connect(t, svc, pat.NamespaceID, "tracker", mcptest.New(t))
+	gatewaytest.SetMode(t, svc, other, gateway.ModeOff, "echo")
+	fail := gatewaytest.Tool(t, svc, c, "fail")
+	id := strconv.FormatInt(fail.ID, 10)
+
+	b := newBrowser(t, base)
+	b.signIn("pat", authtest.Password)
+	rack, open := "/@pat/racks/default", "/@pat/racks/default?open=notes"
+	own := "/@pat/racks/default/connections/notes"
+	csrf := b.csrf(rack)
+
+	// Closed, each connection is a row whose link opens it.
+	resp, body := b.get(rack)
+	require.Equal(t, http.StatusOK, resp.code)
+	require.Equal(t, 2, strings.Count(body, `<tbody class="fold">`))
+	require.Contains(t, body, `<a href="`+open+`" aria-expanded="false" hx-target="#rack" hx-swap="outerHTML show:none"><code>notes</code></a>`)
+	require.NotContains(t, body, `id="tools"`)
+	require.Contains(t, body, `<dialog class="editor" id="editor"`, "the rule editor is on the page before a row is opened")
+
+	// Open, the row's link closes it, the other row's opens that one
+	// instead, and under the row is the connection as the rack has it.
+	resp, body = b.get(open)
+	require.Equal(t, http.StatusOK, resp.code)
+	require.Contains(t, body, `<a href="`+rack+`" aria-expanded="true" hx-target="#rack" hx-swap="outerHTML show:none"><code>notes</code></a>`)
+	require.Contains(t, body, `<a href="/@pat/racks/default?open=tracker" aria-expanded="false"`)
+	require.Equal(t, 1, strings.Count(body, `id="tools"`), "one connection is open at a time")
+	require.Equal(t, 1, strings.Count(body, `id="tools-rows"`))
+	require.Contains(t, body, "4 in all. Agents given this rack can call 1 <span")
+	require.Contains(t, body, `<form method="post" action="`+own+`/start" class="choice" role="group" aria-label="Starting mode">`)
+	require.Contains(t, body, `<form method="post" action="`+own+`/tools/`+id+`/mode" class="choice" role="group" aria-label="Mode of fail" hx-target="#rack" hx-swap="outerHTML show:none">`)
+	require.Contains(t, body, `hx-get="`+own+`/tools/`+id+`/rule" hx-target="#editor-body"`)
+	require.Contains(t, body, `<a href="`+own+`">Open <code>notes</code> on a page of its own</a>`)
+	require.Contains(t, body, `action="`+own+`/remove"`)
+	require.Equal(t, 6, strings.Count(body, `<input type="hidden" name="return" value="`+open+`">`), "the starting mode, each of four tools, and the form that ends a raise")
+	require.Contains(t, body, `<tr class="more">`)
+	requireNothingInline(t, open, body)
+	explanations(t, open, body)
+
+	// Its filter and pager stay on the rack's page and keep the row open.
+	require.Contains(t, body, `<form method="get" action="`+rack+`" class="filters" hx-get="`+rack+`"`)
+	require.Contains(t, body, `<input type="hidden" name="open" value="notes">`)
+	resp, part := b.htmx("tools-rows").get(open + "&state=direct")
+	require.Equal(t, http.StatusOK, resp.code)
+	require.True(t, strings.HasPrefix(strings.TrimSpace(part), `<div id="tools">`), part[:min(len(part), 120)])
+	require.Contains(t, part, `<span class="count" id="tools-count">1</span>`)
+	require.Contains(t, part, `<a href="`+open+`" hx-target="#tools" hx-select="unset" hx-select-oob="unset" hx-swap="outerHTML">Clear</a>`)
+	require.Contains(t, part, `<input type="hidden" name="return" value="/@pat/racks/default?open=notes&amp;state=direct">`)
+	require.NotContains(t, part, `class="fold"`)
+
+	// A press on a tool's mode comes back to the rack's page, open, and
+	// htmx is given everything a mode can change: the counts in the row
+	// and what the rack offers with the list.
+	resp, _ = b.post(own+"/tools/"+id+"/mode", "csrf", csrf, "hash", fail.Hash, "mode", gateway.ModeDraft, "return", open)
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	require.Equal(t, open, resp.header.Get("Location"))
+	resp, part = b.htmx("rack").get(open)
+	require.Equal(t, http.StatusOK, resp.code)
+	require.True(t, strings.HasPrefix(strings.TrimSpace(part), `<div id="rack">`), part[:min(len(part), 120)])
+	require.NotContains(t, part, "<h1>")
+	require.NotContains(t, part, "<dialog class=\"editor\"", "the dialogs stay as they are")
+	require.Contains(t, part, `<td data-label="Draft" class="num">1</td>`)
+	require.Contains(t, part, `value="draft" class="draft" aria-pressed="true"`)
+
+	// A raise and its end, the starting mode, and a press that is refused
+	// all come back to it too.
+	resp, _ = b.post(own+"/raise", "csrf", csrf, "tool", "notes__fail", "for", "30", "return", open)
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	require.Equal(t, open+"&notice=raised", resp.header.Get("Location"))
+	_, body = b.get(open)
+	require.Contains(t, body, `<button type="submit" form="f-lower" name="tool" value="notes__fail" class="button quiet">End</button>`)
+	resp, _ = b.post(own+"/lower", "csrf", csrf, "tool", "notes__fail", "return", open)
+	require.Equal(t, open+"&notice=lowered", resp.header.Get("Location"))
+	resp, _ = b.post(own+"/start", "csrf", csrf, "mode", gateway.ModeOff, "return", open)
+	require.Equal(t, open+"&notice=start-set", resp.header.Get("Location"))
+	resp, body = b.post(own+"/tools/"+id+"/mode", "csrf", csrf, "hash", "stale", "mode", gateway.ModeDirect, "return", open)
+	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
+	require.Contains(t, body, "The tool changed while you were looking")
+	require.Contains(t, body, `<a href="`+rack+`" aria-expanded="true"`, "refused, the rack's page is shown again with the row open")
+
+	// Rule: a return that is not this rack's page with this connection
+	// open is not followed.
+	for _, bad := range []string{"https://example.com/", "/@pat/racks/default?open=tracker", "/@pat/racks/other?open=notes", "/@pat/racks/default"} {
+		resp, _ = b.post(own+"/start", "csrf", csrf, "mode", gateway.ModeOff, "return", bad)
+		require.Equal(t, own+"?notice=start-set", resp.header.Get("Location"), bad)
+	}
+
+	// A connection the rack does not include, or that is not there, opens
+	// nothing: the page is not found. Taken out of the rack from the open
+	// row, the rack's page is where it leads.
+	resp, _ = b.get("/@pat/racks/default?open=absent")
+	require.Equal(t, http.StatusNotFound, resp.code)
+	resp, _ = b.post("/@pat/racks", "csrf", csrf, "name", "review")
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	resp, _ = b.get("/@pat/racks/review?open=notes")
+	require.Equal(t, http.StatusNotFound, resp.code)
+	resp, _ = b.post(own+"/remove", "csrf", csrf)
+	require.Equal(t, rack+"?notice=excluded", resp.header.Get("Location"))
 }

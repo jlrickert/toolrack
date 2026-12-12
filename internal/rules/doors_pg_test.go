@@ -216,7 +216,7 @@ var workflows = []workflow{
 	{
 		name: "see a rack", kind: read, method: "Rack",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
-			_, err := c.Rack(ctx, a, core.Own, "absent")
+			_, err := c.Rack(ctx, a, core.Own, "absent", "", core.ToolFilter{})
 			return err
 		},
 		rest: &request{method: "GET", path: "/api/v1/namespaces/~/racks/absent"},

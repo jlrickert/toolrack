@@ -168,7 +168,7 @@ func TestARaiseMakesADraftToolRunForAWhile(t *testing.T) {
 	require.False(t, r.lastCall(t).Raised)
 
 	// A person reading the rack is shown what is raised there.
-	view, err := r.core.Rack(ctx, r.person.actor, core.Own, core.DefaultRack)
+	view, err := r.core.Rack(ctx, r.person.actor, core.Own, core.DefaultRack, "", core.ToolFilter{})
 	require.NoError(t, err)
 	require.Len(t, view.Raises, 1)
 	tools, err := r.core.RackConnection(ctx, r.person.actor, core.Own, "", core.ByName("test"), core.ToolFilter{})

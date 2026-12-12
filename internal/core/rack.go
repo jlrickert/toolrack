@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,10 +176,17 @@ type RackView struct {
 	Connections []ConnectionState
 	// Raises are the raises that are live in the rack.
 	Raises []Raise
+	// Open is the connection that was asked for with the rack, as the
+	// rack has it, with a page of its tools. It is nil when none was.
+	Open *RackConnectionView
 }
 
-// Rack returns one of a namespace's racks by name.
-func (s *Service) Rack(ctx context.Context, a Actor, namespace, name string) (RackView, error) {
+// Rack returns one of a namespace's racks by name. open names one
+// connection the rack includes, to be returned with the tools of it that f
+// chooses, as RackConnection returns them: a rack's page shows the rack
+// and one of its connections, opened, in one go. An empty open asks for
+// none, and a connection the rack does not include is not found.
+func (s *Service) Rack(ctx context.Context, a Actor, namespace, name, open string, f ToolFilter) (RackView, error) {
 	ns, err := s.tools(a, Read, namespace)
 	if err != nil {
 		return RackView{}, err
@@ -197,6 +205,23 @@ func (s *Service) Rack(ctx context.Context, a Actor, namespace, name string) (Ra
 	if v.Raises, err = s.gateway.Raises(ctx, ns.ID, v.Rack.ID); err != nil {
 		return RackView{}, err
 	}
+	if open == "" {
+		return v, nil
+	}
+	i := slices.IndexFunc(list, func(c Connection) bool { return c.Name == open && c.Included() })
+	if i < 0 {
+		return RackView{}, ErrNotFound
+	}
+	in := RackConnectionView{Namespace: ns, Rack: v.Rack, Connection: s.stateOf(list[i])}
+	if in.Tools, in.Total, err = s.gateway.Tools(ctx, ns.ID, list[i].ID, v.Rack.ID, f); err != nil {
+		return RackView{}, found(err)
+	}
+	if list[i].Kind == KindHosted {
+		if in.Allowed, err = s.gateway.AccessTo(ctx, a.Person.ID, list[i].Connector); err != nil {
+			return RackView{}, err
+		}
+	}
+	v.Open = &in
 	return v, nil
 }
 

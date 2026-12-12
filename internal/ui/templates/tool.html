@@ -77,10 +77,10 @@
         <th scope="row" data-label="Field"><code>{{.Name}}</code></th>
         <td data-label="Kind">{{.Type}}</td>
         <td data-label="{{$.Need}}">{{if .Required}}{{$.Yes}}{{else}}{{$.No}}{{end}}</td>
-        <td data-label="The server says">{{.About}}
+        <td data-label="The server says"><span>{{.About}}
           {{- if .Values}} One of {{range $i, $v := .Values}}{{if $i}}, {{end}}<code>{{$v}}</code>{{end}}{{if .More}}, and more{{end}}.{{end}}
           {{- if .Default}} Starts as <code>{{.Default}}</code>.{{end -}}
-        </td>
+        </span></td>
       </tr>
       {{- end}}
     </tbody>

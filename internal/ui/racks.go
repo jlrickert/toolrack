@@ -168,9 +168,28 @@ func startChoice(here, pressed string) choice {
 	}
 }
 
+// openParam names, in the address of a rack's page, the connection that
+// is open on it.
+const openParam = "open"
+
+// rackOpenURL is the address of a rack's page with one of its connections
+// open.
+func rackOpenURL(namespace, rack, connection string) string {
+	return rackURL(namespace, rack) + "?" + url.Values{openParam: {connection}}.Encode()
+}
+
+// rackPart is the id of everything on a rack's page that a change to one
+// of its tools can change: what the rack offers, each connection's counts,
+// the open connection's tools and what is raised.
+const rackPart = "rack"
+
 // rackConnection is a connection a rack includes, on the rack's page.
 type rackConnection struct {
-	Name, URL string
+	Name string
+	// Open says the connection is open on the page. URL is where pressing
+	// its row leads: the page with it open, or with none open when it is.
+	Open bool
+	URL  string
 	// Start is the connection's starting mode in the rack.
 	Start string
 	// Direct and Draft are how many of its tools an agent served the rack
@@ -198,6 +217,9 @@ type rackData struct {
 	// Refused says the form that includes a connection was refused: the
 	// page then shows it again, open, with why.
 	Refused bool
+	// Open is the connection that is open on the page, as the rack has
+	// it, or nil when none is.
+	Open *rackConnectionData
 }
 
 // raiseRow is a live raise on a rack's page.
@@ -208,10 +230,23 @@ type raiseRow struct {
 // renderRack shows one rack. A rack that is not the namespace's, or is in a
 // namespace the person may not open, does not exist for them.
 //
+// open names the connection that is open on the page, or is empty. Its
+// tools are those the address's filter chooses.
+//
 // including says problem is why the form that includes a connection was
 // refused, which the form's dialog then says.
-func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, name, problem string, including bool) {
-	view, err := h.core.Rack(r.Context(), actor(r), namespace, name)
+func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, name, open, problem string, including bool) {
+	ctx := r.Context()
+	query, state, asked := toolsAsked(r.URL.Query())
+	var view core.RackView
+	tools, page, total, err := fetchPage(asked, toolsPerPage, func(limit, offset int) ([]core.Tool, int, error) {
+		var err error
+		view, err = h.core.Rack(ctx, actor(r), namespace, name, open, core.ToolFilter{Query: query, State: state, Limit: limit, Offset: offset})
+		if err != nil || view.Open == nil {
+			return nil, 0, err
+		}
+		return view.Open.Tools, view.Open.Total, nil
+	})
 	if !h.answer(w, r, "reading a rack failed", err) {
 		return
 	}
@@ -232,25 +267,46 @@ func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, 
 			data.Others.Options = append(data.Others.Options, option{Value: c.Name, Label: c.Name})
 			continue
 		}
-		data.Connections = append(data.Connections, rackConnection{
-			Name: c.Name, URL: connectionInRackURL(ns, c.Name, view.Rack.Name), Start: modeLabels[c.Start],
+		row := rackConnection{
+			Name: c.Name, URL: rackOpenURL(ns, view.Rack.Name, c.Name), Start: modeLabels[c.Start],
 			Direct: c.Direct, Draft: c.Draft, Custom: c.Custom, Tools: c.Tools, Late: c.Late,
-		})
+		}
+		if view.Open != nil && c.ID == view.Open.Connection.ID {
+			row.Open, row.URL = true, data.R.URL
+		}
+		data.Connections = append(data.Connections, row)
 	}
 	for _, raise := range view.Raises {
 		data.Raises = append(data.Raises, raiseRow{
-			Tool: raise.FullName, URL: connectionInRackURL(ns, raise.Connection, view.Rack.Name),
+			Tool: raise.FullName, URL: rackOpenURL(ns, view.Rack.Name, raise.Connection),
 			Until: raise.Until.UTC().Format(timeLayout), By: raise.GrantedBy,
 		})
 	}
 	v := h.userView(r, view.Rack.Name, ns, racksURL(ns))
 	v.Crumb, v.Error = &crumb{Title: "Racks", URL: racksURL(ns)}, problem
 	v.address = data.R.URL
+	if view.Open != nil {
+		at := place{list: data.R.URL, keep: url.Values{openParam: {view.Open.Connection.Name}}, part: rackPart}
+		in := inRackOf(*view.Open, tools, query, state, page, total, at)
+		// A press on the open connection comes back to this page, with it
+		// still open.
+		in.Start.Keep = []kept{{Name: "return", Value: in.Return}}
+		if v.part.asked && (v.part.target == toolsPart || v.part.target == rackPart) {
+			// The part is shown alone, without the place above it where
+			// the page says what was wrong.
+			in.Problem = problem
+		}
+		data.Open = &in
+		v.address = in.Return
+	}
 	show(h, w, h.t.rack, v, data)
 }
 
+// openIn is the connection a request's address asks a rack's page to open.
+func openIn(r *http.Request) string { return r.URL.Query().Get(openParam) }
+
 func (h *handler) serveRack(w http.ResponseWriter, r *http.Request) {
-	h.renderRack(w, r, namespaceIn(r), rackIn(r), "", false)
+	h.renderRack(w, r, namespaceIn(r), rackIn(r), openIn(r), "", false)
 }
 
 // postRackRemove removes a rack, which ends the tokens made for it.
@@ -260,7 +316,7 @@ func (h *handler) postRackRemove(w http.ResponseWriter, r *http.Request) {
 	h.settle(w, r, h.core.RemoveRack(r.Context(), actor(r), namespace, name), change{
 		what:  "rack removed",
 		attrs: []any{"namespace", namespace, "rack", name},
-		again: func(problem string) { h.renderRack(w, r, namespace, name, problem, false) },
+		again: func(problem string) { h.renderRack(w, r, namespace, name, "", problem, false) },
 		to:    racksURL(namespace), notice: noticeRackRemoved,
 	})
 }
@@ -275,7 +331,7 @@ func (h *handler) postRackInclude(w http.ResponseWriter, r *http.Request) {
 	h.settle(w, r, err, change{
 		what:  "connection included in a rack",
 		attrs: []any{"namespace", namespace, "rack", rack, "connection", connection, "mode", mode},
-		again: func(problem string) { h.renderRack(w, r, namespace, rack, problem, true) },
+		again: func(problem string) { h.renderRack(w, r, namespace, rack, "", problem, true) },
 		to:    connectionInRackURL(namespace, connection, rack), notice: noticeIncluded,
 	})
 }
@@ -290,8 +346,8 @@ func (h *handler) postRackStart(w http.ResponseWriter, r *http.Request) {
 	h.settle(w, r, err, change{
 		what:  "starting mode set",
 		attrs: []any{"namespace", namespace, "rack", rack, "connection", connection, "mode", mode},
-		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, connection, problem) },
-		to:    connectionInRackURL(namespace, connection, rack), notice: noticeStartSet,
+		again: h.againInRack(w, r, namespace, rack, connection),
+		to:    backToTools(r.PostForm, namespace, rack, connection), notice: noticeStartSet,
 	})
 }
 
@@ -554,8 +610,8 @@ func (h *handler) postToolMode(w http.ResponseWriter, r *http.Request) {
 	}
 	done, err := h.core.ChangeTools(r.Context(), actor(r), namespace, core.ByName(name), core.ToolChanges{Rack: rack, Modes: []core.ModeChange{ch}})
 	here := connectionInRackURL(namespace, name, rack)
-	again := func(problem string) { h.renderRackConnection(w, r, namespace, rack, name, problem) }
-	to := backToTools(r.PostForm, here)
+	again := h.againInRack(w, r, namespace, rack, name)
+	to := backToTools(r.PostForm, namespace, rack, name)
 	if r.PostForm.Get("after") == "rule" {
 		// The press was made in the editor, which is shown again and has
 		// the list behind it read again.
@@ -583,13 +639,37 @@ func (h *handler) postToolMode(w http.ResponseWriter, r *http.Request) {
 // raiseChoices are how long a raise made on the page lasts, in minutes.
 var raiseChoices = []string{"30", "30 minutes", "60", "1 hour", "240", "4 hours", "480", "8 hours"}
 
-// backToTools is where a form of the tools list returns to: the page of the
-// list it was sent from, or the connection's page in the rack.
-func backToTools(form url.Values, here string) string {
-	if next := form.Get("return"); strings.HasPrefix(next, here+"?") {
+// backToTools is where a form about a connection in a rack returns to: the
+// page of the list it was sent from, which is the connection's own page in
+// the rack or the rack's page with the connection open, or else the
+// connection's page in the rack.
+func backToTools(form url.Values, namespace, rack, connection string) string {
+	here := connectionInRackURL(namespace, connection, rack)
+	next := form.Get("return")
+	if strings.HasPrefix(next, here+"?") || onRackPage(form, namespace, rack, connection) {
 		return core.SafeNext(next)
 	}
 	return here
+}
+
+// onRackPage reports whether a form about a connection in a rack was sent
+// from the rack's page with that connection open: its return says so.
+func onRackPage(form url.Values, namespace, rack, connection string) bool {
+	query, ok := strings.CutPrefix(form.Get("return"), rackURL(namespace, cmp.Or(rack, core.DefaultRack))+"?")
+	if !ok {
+		return false
+	}
+	q, err := url.ParseQuery(query)
+	return err == nil && q.Get(openParam) == connection
+}
+
+// againInRack shows the page a form about a connection in a rack was sent
+// from again, with why the form was refused.
+func (h *handler) againInRack(w http.ResponseWriter, r *http.Request, namespace, rack, connection string) func(problem string) {
+	if onRackPage(r.PostForm, namespace, rack, connection) {
+		return func(problem string) { h.renderRack(w, r, namespace, rack, connection, problem, false) }
+	}
+	return func(problem string) { h.renderRackConnection(w, r, namespace, rack, connection, problem) }
 }
 
 // postRackRaise raises the ticked tools for the time chosen.
@@ -605,12 +685,11 @@ func (h *handler) postRackRaise(w http.ResponseWriter, r *http.Request) {
 	minutes, _ := strconv.Atoi(r.PostForm.Get("for"))
 	minutes = max(0, min(minutes, 24*60))
 	_, err := h.core.Raise(r.Context(), actor(r), namespace, rack, r.PostForm["tool"], time.Duration(minutes)*time.Minute)
-	here := connectionInRackURL(namespace, name, rack)
 	h.settle(w, r, err, change{
 		what:  "tools raised",
 		attrs: []any{"namespace", namespace, "connection", name, "rack", rack, "tools", len(r.PostForm["tool"]), "minutes", minutes},
-		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, name, problem) },
-		to:    backToTools(r.PostForm, here), notice: noticeRaised,
+		again: h.againInRack(w, r, namespace, rack, name),
+		to:    backToTools(r.PostForm, namespace, rack, name), notice: noticeRaised,
 	})
 }
 
@@ -623,11 +702,10 @@ func (h *handler) postRackLower(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := h.core.EndRaises(r.Context(), actor(r), namespace, rack, r.PostForm["tool"])
-	here := connectionInRackURL(namespace, name, rack)
 	h.settle(w, r, err, change{
 		what:  "raise ended",
 		attrs: []any{"namespace", namespace, "connection", name, "rack", rack},
-		again: func(problem string) { h.renderRackConnection(w, r, namespace, rack, name, problem) },
-		to:    backToTools(r.PostForm, here), notice: noticeLowered,
+		again: h.againInRack(w, r, namespace, rack, name),
+		to:    backToTools(r.PostForm, namespace, rack, name), notice: noticeLowered,
 	})
 }

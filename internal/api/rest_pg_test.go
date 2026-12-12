@@ -89,6 +89,21 @@ func TestAProgramManagesANamespaceOverREST(t *testing.T) {
 	require.Equal(t, "direct", in.Tools[0].Mode)
 	require.Equal(t, "inherit", in.Tools[0].Setting)
 	require.True(t, in.Tools[0].Offered)
+	// Rule: a rack is read with one of its connections opened, in one
+	// request: the same connection and tools, under the rack. A connection
+	// the rack does not include opens nothing.
+	with, err := cli.RackWith(ctx, "", "default", "test", api.ToolFilter{Query: "Returns what"})
+	require.NoError(t, err)
+	require.Equal(t, "default", with.Rack.Name)
+	require.NotNil(t, with.Open)
+	require.Equal(t, in, *with.Open)
+	plain, err := cli.Rack(ctx, "", "default")
+	require.NoError(t, err)
+	require.Nil(t, plain.Open)
+	require.Equal(t, plain.Connections, with.Connections)
+	_, err = cli.RackWith(ctx, "", "default", "absent", api.ToolFilter{})
+	require.True(t, api.IsProblem(err, api.ProblemNotFound))
+
 	// Including again sets the starting mode again.
 	require.NoError(t, cli.IncludeConnection(ctx, "", "default", "test", "off"))
 

@@ -480,6 +480,10 @@ p.planned {
   min-width: 0;
   max-width: var(--measure);
   padding-bottom: var(--s6);
+  /* A part of the page is replaced by putting the new one in before the
+   * old one is taken out. A browser that holds the page still by what is
+   * on screen would follow the old one down the page as that happens. */
+  overflow-anchor: none;
 }
 
 .solo {
@@ -651,7 +655,6 @@ p.planned {
 
 .mode-set {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
 }
@@ -1029,6 +1032,53 @@ p.planned {
   margin: 0 0 var(--s4);
 }
 
+/* fold: a group of rows of a table that opens in place. Its first row names
+ * a thing with a link that opens it and closes it, and says which with
+ * aria-expanded; open, a second row holds the thing, in one cell. */
+
+.data .fold:not(:last-child) > tr:last-child > * {
+  border-bottom: 1px solid var(--line);
+}
+
+.data .fold > tr:has(+ tr) > * {
+  border-bottom: 0;
+}
+
+.fold a[aria-expanded]::before {
+  content: "\25B8" / "";
+  display: inline-block;
+  width: var(--s4);
+  color: var(--ink-dim);
+}
+
+.fold a[aria-expanded="true"]::before {
+  content: "\25BE" / "";
+}
+
+.data .fold > tr + tr > td {
+  padding: 0 0 var(--s4) var(--s4);
+}
+
+.fold > tr + tr > td > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.fold .unit-label {
+  margin-block: var(--s4) var(--s2);
+  padding: 0;
+  border: 0;
+}
+
+.fold h3 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.fold [id$="-rows"] > * + form {
+  margin-top: var(--s4);
+}
+
 /* help: a "?" beside a heading, and the explanation it opens over the
  * page. The explanation is a popover, so the browser closes it on Escape
  * and on a press anywhere else. Where the browser can place one thing by
@@ -1164,6 +1214,10 @@ p.planned {
   padding-block-start: 0;
 }
 
+.more .state + .state {
+  margin-inline-start: var(--s3);
+}
+
 .more > td > details {
   flex: 1;
   min-width: 0;
@@ -1249,9 +1303,19 @@ p.planned {
   color: var(--ink);
 }
 
+/* rule: the rule of a custom tool, beside the buttons of its mode. It is
+ * one line however long the rule is, on the buttons' own line, and gives
+ * way to them when the line is short, so a tool with a rule is no taller
+ * than one without. */
 .rule {
-  margin-block: var(--s2) 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: var(--column);
+  margin: 0;
+  overflow: hidden;
   font-size: var(--t-small);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .scroll {
@@ -1674,6 +1738,12 @@ p.planned {
     flex: none;
     width: var(--label);
     color: var(--ink-dim);
+  }
+
+  /* A rule goes under the buttons of its mode here, where there is no
+   * room beside them and no column to keep even. */
+  .data.collapse .mode-set {
+    flex-wrap: wrap;
   }
 }
 

@@ -156,7 +156,7 @@ func TestARuleIsWrittenSubmittedAndPutToUseInTheEditor(t *testing.T) {
 	require.Equal(t, 1, saved.RuleN)
 	_, body = b.get(page)
 	require.Contains(t, body, `<button type="submit" id="mode-`+id+`-custom" name="mode" value="custom" aria-pressed="true" title="Custom: its rule decides call by call">`)
-	require.Contains(t, body, `<p class="rule"><code>args.environment == &#34;devel&#34;</code>`)
+	require.Contains(t, body, `<p class="rule" title="args.environment == &#34;devel&#34;"><code>args.environment == &#34;devel&#34;</code>`)
 	require.Contains(t, body, "For 1 custom, a rule decides call by call.")
 	_, body = b.get(page + "?state=custom")
 	require.Contains(t, body, `<code>echo</code>`)

@@ -521,6 +521,15 @@ func (c *Client) Rack(ctx context.Context, namespace, rack string) (RackDetail, 
 	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "racks", rack), nil, &out)
 }
 
+// RackWith returns one rack as Rack does, and with it one connection the
+// rack includes and the tools of it a filter chooses, as RackConnection
+// returns them: the answer's Open.
+func (c *Client) RackWith(ctx context.Context, namespace, rack, connection string, f ToolFilter) (RackDetail, error) {
+	var out RackDetail
+	q := url.Values{"open": {connection}, "q": {f.Query}, "state": {f.State}, "limit": {strconv.Itoa(f.Limit)}, "offset": {strconv.Itoa(f.Offset)}}
+	return out, c.rest(ctx, http.MethodGet, withQuery(namespacePath(namespace, "racks", rack), q), nil, &out)
+}
+
 // AddRack makes an empty rack.
 func (c *Client) AddRack(ctx context.Context, namespace, name string) (Rack, error) {
 	var out Rack
