@@ -408,6 +408,16 @@ type Tool struct {
 	Schema      json.RawMessage `json:"schema,omitempty"`
 	// ReadOnly is the server's claim that the tool changes nothing.
 	ReadOnly bool `json:"read_only"`
+	// Destructive, Idempotent and OpenWorld are the server's other claims:
+	// that the tool may delete or overwrite, that repeating a call changes
+	// nothing more, and that the tool reaches outside its own system.
+	// Destructive and OpenWorld are left out when the server did not say.
+	// OutputSchema is the schema of what the tool returns, when the server
+	// sent one. None of them is part of the definition Hash names.
+	Destructive  *bool           `json:"destructive,omitempty"`
+	Idempotent   bool            `json:"idempotent"`
+	OpenWorld    *bool           `json:"open_world,omitempty"`
+	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
 	// Hash names this definition. A decision about the tool sends it back,
 	// and is left alone when the definition has changed since.
 	Hash string `json:"hash"`
@@ -461,6 +471,7 @@ func toolsOf(in []core.Tool, allowed core.Access) []Tool {
 			Schema: t.Schema, ReadOnly: t.ReadOnly, Hash: t.Hash, Mode: t.Mode, Setting: t.Own, Rule: t.Rule, Late: t.Late,
 			Offered: t.Offered() && may, Changed: t.Changed(), Missing: t.Missing(),
 			RaisedUntil: t.RaisedUntil,
+			Destructive: t.Destructive, Idempotent: t.Idempotent, OpenWorld: t.OpenWorld, OutputSchema: t.OutputSchema,
 		}
 		if t.Changed() {
 			tool.Accepted = &ToolDefinition{Title: t.AcceptedTitle, Description: t.AcceptedDescription, Schema: t.AcceptedSchema}

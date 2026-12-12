@@ -35,8 +35,12 @@ func TestUnusableTools(t *testing.T) {
 
 func TestReadListing(t *testing.T) {
 	schema := map[string]any{"type": "object", "properties": map[string]any{"b": 1, "a": 2}}
+	yes, no := true, false
 	entries, skipped := readListing([]*mcp.Tool{
-		{Name: "a", Description: "one\x00two", InputSchema: schema, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+		{
+			Name: "a", Description: "one\x00two", InputSchema: schema, OutputSchema: map[string]any{"type": "object"},
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: &no, OpenWorldHint: &yes},
+		},
 		{Name: "a", InputSchema: schema},
 		nil,
 		{Name: "", InputSchema: schema},
@@ -57,9 +61,20 @@ func TestReadListing(t *testing.T) {
 	// A tool without a schema is kept, so its owner can see why it is not offered.
 	require.Equal(t, "null", string(entries[1].Schema))
 
-	// The hash covers what an agent is shown, and nothing else.
+	// Rule: what a server says about a tool beyond its definition is kept,
+	// and what it left unsaid stays unsaid.
+	require.True(t, entries[0].idempotent)
+	require.Equal(t, &no, entries[0].destructive)
+	require.Equal(t, &yes, entries[0].openWorld)
+	require.JSONEq(t, `{"type":"object"}`, string(entries[0].output))
+	require.Nil(t, entries[1].destructive)
+	require.Nil(t, entries[1].openWorld)
+	require.Nil(t, entries[1].output)
+
+	// Rule: the hash covers what an agent is shown, and nothing else, so a
+	// change to a claim or to the output schema holds no tool back.
 	same := entries[0]
-	same.readOnly = false
+	same.readOnly, same.idempotent, same.destructive, same.openWorld, same.output = false, false, &yes, nil, nil
 	require.Equal(t, entries[0].hash(), same.hash())
 	other := entries[0]
 	other.Description = "onetwo."

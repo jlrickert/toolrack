@@ -291,6 +291,53 @@ func TestAChangedToolIsHeldUntilAccepted(t *testing.T) {
 	require.True(t, gatewaytest.Tool(t, svc, c, "echo").Offered())
 }
 
+func TestWhatAServerSaysAboutAToolIsKeptAndHoldsNothingBack(t *testing.T) {
+	env := authtest.New(t)
+	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
+	pat := env.User(t, "pat", false)
+	ctx := t.Context()
+
+	yes, no := true, false
+	upstream := mcptest.New(t)
+	upstream.Describe(&mcp.Tool{
+		Name: "wipe", Description: "Removes a note.",
+		OutputSchema: map[string]any{"type": "object", "properties": map[string]any{"removed": map[string]any{"type": "boolean"}}},
+		Annotations:  &mcp.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
+	})
+	c := gatewaytest.Connect(t, svc, pat.NamespaceID, "test", upstream)
+	gatewaytest.SetMode(t, svc, c, gateway.ModeDirect, "wipe")
+
+	// Rule: a server's claims about a tool and the schema of what it
+	// returns are kept with the tool.
+	wipe := gatewaytest.Tool(t, svc, c, "wipe")
+	require.Equal(t, &yes, wipe.Destructive)
+	require.Equal(t, &no, wipe.OpenWorld)
+	require.True(t, wipe.Idempotent)
+	require.JSONEq(t, `{"type":"object","properties":{"removed":{"type":"boolean"}}}`, string(wipe.OutputSchema))
+
+	// Rule: a claim a server did not make reads as unsaid, not as no.
+	echo := gatewaytest.Tool(t, svc, c, "echo")
+	require.Nil(t, echo.Destructive)
+	require.Nil(t, echo.OpenWorld)
+	require.False(t, echo.Idempotent)
+	require.Nil(t, echo.OutputSchema)
+
+	// Rule: they are no part of a tool's definition. A server that changes
+	// them changes what the tool's owner reads and holds no tool back.
+	upstream.Describe(&mcp.Tool{Name: "wipe", Description: "Removes a note.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}})
+	r, err := svc.Refresh(ctx, pat.NamespaceID, c.ID)
+	require.NoError(t, err)
+	require.Zero(t, r.Changed)
+	after := gatewaytest.Tool(t, svc, c, "wipe")
+	require.Equal(t, wipe.Hash, after.Hash)
+	require.False(t, after.Changed())
+	require.True(t, after.Offered())
+	require.True(t, after.ReadOnly)
+	require.Nil(t, after.Destructive)
+	require.False(t, after.Idempotent)
+	require.Nil(t, after.OutputSchema)
+}
+
 func TestCredentialIsSealedAndBoundToItsRow(t *testing.T) {
 	env := authtest.New(t)
 	oldKey := gatewaytest.Key(t)

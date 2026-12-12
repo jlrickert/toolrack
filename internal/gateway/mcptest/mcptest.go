@@ -150,6 +150,19 @@ func (s *Server) SetTool(name, description string) {
 		})
 }
 
+// Describe adds a tool that answers as SetTool's does, or replaces one,
+// with everything a server may say about it: tool is sent as it is, and
+// given the schema of an object when it has none.
+func (s *Server) Describe(tool *mcp.Tool) {
+	if tool.InputSchema == nil {
+		tool.InputSchema = object
+	}
+	s.mcp.AddTool(tool, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		s.note(req)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(req.Params.Arguments)}}}, nil
+	})
+}
+
 // SetImageTool adds a tool that answers with a line of text and then an
 // image, as a server that takes screenshots would.
 func (s *Server) SetImageTool(name, mimeType string, data []byte) {

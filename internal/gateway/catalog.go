@@ -33,6 +33,16 @@ type Tool struct {
 	Schema json.RawMessage
 	// ReadOnly is the server's claim that the tool changes nothing.
 	ReadOnly bool
+	// Destructive, Idempotent and OpenWorld are the server's other claims
+	// about the tool: that it may delete or overwrite, that repeating a
+	// call changes nothing more, and that it reaches outside its own
+	// system. Destructive and OpenWorld are nil when the server did not
+	// say. OutputSchema is the JSON schema of what the tool returns, or
+	// nil when the server sent none. They are shown to the tool's owner
+	// and are no part of its definition.
+	Destructive, OpenWorld *bool
+	Idempotent             bool
+	OutputSchema           json.RawMessage
 	// Hash identifies the definition. While it differs from AcceptedHash the
 	// tool is held back, and the Accepted fields are what its owner last saw.
 	Hash, AcceptedHash                 string
@@ -198,6 +208,12 @@ func acceptSQL(source, when string) string {
 type listed struct {
 	definition
 	readOnly bool
+	// destructive, idempotent, openWorld and output are the rest of what
+	// the server says about the tool. An agent is shown none of them, so
+	// the hash covers none.
+	destructive, openWorld *bool
+	idempotent             bool
+	output                 json.RawMessage
 	// feature is the part of a connector the tool belongs to, or empty.
 	feature string
 }
@@ -224,12 +240,29 @@ func readListing(tools []*mcp.Tool) (out []listed, skipped int) {
 		l := listed{definition: definition{
 			Name: t.Name, Title: clean(t.Title), Description: clean(t.Description), Schema: schema,
 		}}
-		if t.Annotations != nil {
-			l.readOnly = t.Annotations.ReadOnlyHint
+		if a := t.Annotations; a != nil {
+			l.readOnly, l.idempotent = a.ReadOnlyHint, a.IdempotentHint
+			l.destructive, l.openWorld = a.DestructiveHint, a.OpenWorldHint
 		}
+		l.output = outputSchema(t.OutputSchema)
 		out = append(out, l)
 	}
 	return out, skipped
+}
+
+// outputSchema is the schema of what a tool returns as it is stored, or nil
+// when the server sent none or sent one that cannot be kept. It is only
+// shown, so a tool is not left out for it.
+func outputSchema(v any) json.RawMessage {
+	if v == nil {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	// The database stores no NUL, however it is written.
+	if err != nil || len(b) > maxSchema || bytes.Contains(b, []byte(`\u0000`)) || bytes.Equal(b, []byte("null")) {
+		return nil
+	}
+	return b
 }
 
 // storableName reports whether a tool's name can be kept: printable text of
@@ -429,11 +462,14 @@ var settleTools = `UPDATE toolrack.tools t SET ` + acceptSQL("t.", "") + `
 // its definition accepted; one already there takes the new definition, and
 // accepts it only while it is off in every rack.
 var upsertTool = `INSERT INTO toolrack.tools AS t (connection_id, name, title, description, input_schema, read_only,
-		hash, accepted_hash, accepted_title, accepted_description, accepted_schema, first_seen_at, feature)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $3, $4, $5, $8, $9)
+		hash, accepted_hash, accepted_title, accepted_description, accepted_schema, first_seen_at, feature,
+		destructive, idempotent, open_world, output_schema)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $3, $4, $5, $8, $9, $10, $11, $12, $13)
 	ON CONFLICT (connection_id, name) DO UPDATE SET
 		title = EXCLUDED.title, description = EXCLUDED.description,
 		input_schema = EXCLUDED.input_schema, read_only = EXCLUDED.read_only, feature = EXCLUDED.feature,
+		destructive = EXCLUDED.destructive, idempotent = EXCLUDED.idempotent,
+		open_world = EXCLUDED.open_world, output_schema = EXCLUDED.output_schema,
 		hash = EXCLUDED.hash, missing_at = NULL,
 		` + acceptSQL("EXCLUDED.", sqlInNoRack) + `
 	RETURNING (xmax = 0), hash <> accepted_hash`
@@ -471,7 +507,8 @@ func (s *Service) store(ctx context.Context, connectionID int64, entries []liste
 	batch := &pgx.Batch{}
 	for _, e := range entries {
 		names = append(names, e.Name)
-		batch.Queue(upsertTool, connectionID, e.Name, e.Title, e.Description, []byte(e.Schema), e.readOnly, e.hash(), now, e.feature)
+		batch.Queue(upsertTool, connectionID, e.Name, e.Title, e.Description, []byte(e.Schema), e.readOnly, e.hash(), now, e.feature,
+			e.destructive, e.idempotent, e.openWorld, e.output)
 	}
 	if len(entries) > 0 {
 		results := tx.SendBatch(ctx, batch)
@@ -531,7 +568,8 @@ func selectTools(rack int) string {
 		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
 		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `, COALESCE(rt.rule, t.declared_rule, ''),
 		t.missing_at, c.name, c.connector, t.feature, ra.until, COALESCE(rt.rule_n, 0),
-		EXISTS (SELECT 1 FROM toolrack.rule_versions rv WHERE rv.tool_id = t.id AND rv.rack_id = ` + rackSQL(rack) + `)` + fromTools(rack) + raiseIn(rackSQL(rack))
+		EXISTS (SELECT 1 FROM toolrack.rule_versions rv WHERE rv.tool_id = t.id AND rv.rack_id = ` + rackSQL(rack) + `),
+		t.destructive, t.idempotent, t.open_world, t.output_schema` + fromTools(rack) + raiseIn(rackSQL(rack))
 }
 
 // raiseIn joins a tool, aliased t, to its raise in a rack, aliased ra. Only
@@ -559,11 +597,12 @@ func ownRow(rack string) string {
 
 func scanTool(row pgx.CollectableRow) (Tool, error) {
 	var t Tool
-	var schema, accepted []byte
+	var schema, accepted, output []byte
 	err := row.Scan(&t.ID, &t.ConnectionID, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
 		&t.Hash, &t.AcceptedHash, &t.AcceptedTitle, &t.AcceptedDescription, &accepted,
-		&t.Mode, &t.Own, &t.Late, &t.Rule, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature, &t.RaisedUntil, &t.RuleN, &t.Versioned)
-	t.Schema, t.AcceptedSchema = schema, accepted
+		&t.Mode, &t.Own, &t.Late, &t.Rule, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature, &t.RaisedUntil, &t.RuleN, &t.Versioned,
+		&t.Destructive, &t.Idempotent, &t.OpenWorld, &output)
+	t.Schema, t.AcceptedSchema, t.OutputSchema = schema, accepted, output
 	t.FullName = t.Connection + separator + t.Name
 	return t, err
 }
