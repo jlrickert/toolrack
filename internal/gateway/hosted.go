@@ -861,7 +861,7 @@ func (s *Service) resume() {
 // hosted is a session to a hosted connection's account: an MCP session,
 // and the service to ask which feature each tool belongs to.
 type hosted struct {
-	connector
+	serverSession
 	svc *connectorService
 	now func() time.Time
 }
@@ -892,7 +892,7 @@ func (h *hosted) features(ctx context.Context) (map[string]string, error) {
 }
 
 // dialHosted opens the MCP session to a hosted connection's account.
-func (s *Service) dialHosted(ctx context.Context, t dialTarget) (connector, error) {
+func (s *Service) dialHosted(ctx context.Context, t dialTarget) (serverSession, error) {
 	svc, ok := s.connectors[t.connector]
 	if !ok {
 		return nil, fromUpstream(fmt.Errorf("%w: the connector %q is not configured", errConnector, t.connector))
@@ -911,5 +911,5 @@ func (s *Service) dialHosted(ctx context.Context, t dialTarget) (connector, erro
 	if err != nil {
 		return nil, fromUpstream(err)
 	}
-	return &hosted{connector: conn, svc: svc, now: s.clock.Now}, nil
+	return &hosted{serverSession: conn, svc: svc, now: s.clock.Now}, nil
 }

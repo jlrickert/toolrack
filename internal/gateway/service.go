@@ -64,7 +64,7 @@ type Service struct {
 	awaiting map[int64]struct{}
 
 	// dial opens a session to a connection's server. Tests replace it.
-	dial func(ctx context.Context, connectionID int64) (connector, error)
+	dial func(ctx context.Context, connectionID int64) (serverSession, error)
 
 	// ctx ends when the service closes. Work nobody is waiting for runs
 	// under it, and wg counts that work so Close can wait for it.

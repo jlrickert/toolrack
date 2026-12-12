@@ -53,7 +53,7 @@ func (f *fakeSession) Close() error {
 }
 
 // cache returns a service with no database, whose sessions come from dial.
-func cache(t *testing.T, dial func(ctx context.Context, connectionID int64) (connector, error)) (*Service, *clock.TestClock) {
+func cache(t *testing.T, dial func(ctx context.Context, connectionID int64) (serverSession, error)) (*Service, *clock.TestClock) {
 	t.Helper()
 	tc := clock.NewTestClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	s := New(nil, Options{Clock: tc, ListTimeout: 5 * time.Second})
@@ -67,14 +67,14 @@ func TestOneSessionIsOpenedHoweverManyAsk(t *testing.T) {
 	var dials atomic.Int32
 	release := make(chan struct{})
 	session := &fakeSession{}
-	s, _ := cache(t, func(context.Context, int64) (connector, error) {
+	s, _ := cache(t, func(context.Context, int64) (serverSession, error) {
 		dials.Add(1)
 		<-release
 		return session, nil
 	})
 
 	var wg sync.WaitGroup
-	got := make([]connector, 20)
+	got := make([]serverSession, 20)
 	for i := range got {
 		wg.Go(func() {
 			conn, err := s.connect(t.Context(), 7)
@@ -98,7 +98,7 @@ func TestOneSessionIsOpenedHoweverManyAsk(t *testing.T) {
 func TestAFailedOpeningIsNotKept(t *testing.T) {
 	var dials atomic.Int32
 	session := &fakeSession{}
-	s, _ := cache(t, func(context.Context, int64) (connector, error) {
+	s, _ := cache(t, func(context.Context, int64) (serverSession, error) {
 		if dials.Add(1) == 1 {
 			return nil, fromUpstream(errors.New("refused"))
 		}
@@ -116,7 +116,7 @@ func TestAFailedOpeningIsNotKept(t *testing.T) {
 func TestACallerThatGivesUpLeavesTheOpeningRunning(t *testing.T) {
 	release := make(chan struct{})
 	session := &fakeSession{}
-	s, _ := cache(t, func(context.Context, int64) (connector, error) {
+	s, _ := cache(t, func(context.Context, int64) (serverSession, error) {
 		<-release
 		return session, nil
 	})
@@ -138,7 +138,7 @@ func TestAFailedListingClosesOnlyItsOwnSession(t *testing.T) {
 	first := &fakeSession{listing: make(chan struct{})}
 	second := &fakeSession{listing: make(chan struct{})}
 	var dials atomic.Int32
-	s, _ := cache(t, func(context.Context, int64) (connector, error) {
+	s, _ := cache(t, func(context.Context, int64) (serverSession, error) {
 		if dials.Add(1) == 1 {
 			return first, nil
 		}
@@ -177,7 +177,7 @@ func TestDroppingASessionThatIsStillOpeningClosesIt(t *testing.T) {
 	release := make(chan struct{})
 	first, second := &fakeSession{}, &fakeSession{}
 	var dials atomic.Int32
-	s, _ := cache(t, func(context.Context, int64) (connector, error) {
+	s, _ := cache(t, func(context.Context, int64) (serverSession, error) {
 		if dials.Add(1) == 1 {
 			<-release
 			return first, nil
@@ -205,7 +205,7 @@ func TestDroppingASessionThatIsStillOpeningClosesIt(t *testing.T) {
 
 func TestIdleSessionsAreClosed(t *testing.T) {
 	sessions := map[int64]*fakeSession{1: {}, 2: {}}
-	s, tc := cache(t, func(_ context.Context, id int64) (connector, error) { return sessions[id], nil })
+	s, tc := cache(t, func(_ context.Context, id int64) (serverSession, error) { return sessions[id], nil })
 	_, err := s.connect(t.Context(), 1)
 	require.NoError(t, err)
 	tc.Advance(idleClose - time.Minute)
@@ -220,7 +220,7 @@ func TestIdleSessionsAreClosed(t *testing.T) {
 
 func TestCloseEndsSessionsAndWaitsForWhatItStarted(t *testing.T) {
 	session := &fakeSession{listing: make(chan struct{})}
-	s, _ := cache(t, func(context.Context, int64) (connector, error) { return session, nil })
+	s, _ := cache(t, func(context.Context, int64) (serverSession, error) { return session, nil })
 	_, err := s.connect(t.Context(), 7)
 	require.NoError(t, err)
 
@@ -246,7 +246,7 @@ func TestCloseEndsSessionsAndWaitsForWhatItStarted(t *testing.T) {
 // one listing runs at a time and at most one more is owed.
 func TestChangeNoticesAreCoalesced(t *testing.T) {
 	session := &fakeSession{listing: make(chan struct{})}
-	s, _ := cache(t, func(context.Context, int64) (connector, error) { return session, nil })
+	s, _ := cache(t, func(context.Context, int64) (serverSession, error) { return session, nil })
 
 	for range 100 {
 		s.noticed(7)

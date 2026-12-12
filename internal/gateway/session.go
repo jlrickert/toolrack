@@ -19,8 +19,8 @@ import (
 	"github.com/jlrickert/toolrack/internal/relay"
 )
 
-// connector is a session to one connection's server.
-type connector interface {
+// serverSession is an open MCP session to one connection's server.
+type serverSession interface {
 	// ListTools returns the tools the server offers, at most maxToolsListed.
 	ListTools(ctx context.Context) ([]*mcp.Tool, error)
 	// CallTool runs one tool with the JSON object args.
@@ -102,7 +102,7 @@ func offline(err error) bool {
 // opened. ready is closed once opening has finished, with conn or err set.
 type upstream struct {
 	ready    chan struct{}
-	conn     connector
+	conn     serverSession
 	err      error
 	lastUsed atomic.Int64
 }
@@ -127,7 +127,7 @@ func closeAll(sessions map[int64]*upstream) {
 // connect returns the session to a connection's server, opening it when
 // there is none. Callers have already checked that the namespace owns the
 // connection.
-func (s *Service) connect(ctx context.Context, connectionID int64) (connector, error) {
+func (s *Service) connect(ctx context.Context, connectionID int64) (serverSession, error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -200,7 +200,7 @@ func (s *Service) drop(connectionID int64) {
 // dropFailed closes conn, a session to a connection's server that failed its
 // caller, if it is still the session in use. By then another caller may have
 // replaced it with a new one, which is left alone.
-func (s *Service) dropFailed(connectionID int64, conn connector) {
+func (s *Service) dropFailed(connectionID int64, conn serverSession) {
 	s.mu.Lock()
 	up := s.upstreams[connectionID]
 	if up == nil || !up.holds(conn) {
@@ -213,7 +213,7 @@ func (s *Service) dropFailed(connectionID int64, conn connector) {
 }
 
 // holds reports whether up has finished opening as conn.
-func (u *upstream) holds(conn connector) bool {
+func (u *upstream) holds(conn serverSession) bool {
 	select {
 	case <-u.ready:
 		return u.conn == conn
@@ -273,7 +273,7 @@ func (s *Service) target(ctx context.Context, connectionID int64) (dialTarget, e
 }
 
 // dialConnection opens a session to a connection's server.
-func (s *Service) dialConnection(ctx context.Context, connectionID int64) (connector, error) {
+func (s *Service) dialConnection(ctx context.Context, connectionID int64) (serverSession, error) {
 	t, err := s.target(ctx, connectionID)
 	if err != nil {
 		return nil, err
@@ -295,7 +295,7 @@ type remote struct {
 	session *mcp.ClientSession
 }
 
-func (s *Service) dialRemote(ctx context.Context, t dialTarget) (connector, error) {
+func (s *Service) dialRemote(ctx context.Context, t dialTarget) (serverSession, error) {
 	// The address is checked again at the moment of use, and the guard
 	// checks what the name resolves to when the connection is made.
 	endpoint, err := netguard.CheckURL(t.address)
@@ -313,7 +313,7 @@ func (s *Service) dialRemote(ctx context.Context, t dialTarget) (connector, erro
 }
 
 // dialMCP opens an MCP session over streamable HTTP for a connection.
-func (s *Service) dialMCP(ctx context.Context, id int64, endpoint *url.URL, client *http.Client) (connector, error) {
+func (s *Service) dialMCP(ctx context.Context, id int64, endpoint *url.URL, client *http.Client) (serverSession, error) {
 	mc := mcp.NewClient(&mcp.Implementation{Name: "toolrackd", Version: s.version}, &mcp.ClientOptions{
 		// The server says its tools changed: list them again. What it sent
 		// with the notice is not read.

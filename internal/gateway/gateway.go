@@ -18,7 +18,7 @@
 //     method returns it.
 //
 // The files: connections.go and credentials.go hold what a person sets up,
-// connector.go the sessions to their servers, catalog.go what those servers
+// session.go the sessions to their servers, catalog.go what those servers
 // offer, decisions.go what the person decided about each tool, call.go the
 // calls, and service.go the service itself. limits.go has every limit.
 package gateway
