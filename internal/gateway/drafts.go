@@ -687,7 +687,7 @@ func (s *Service) runStep(ctx context.Context, d Draft, p DraftStep, by Caller) 
 			return false
 		}
 		if len(allowed) == 0 {
-			problem = "This tool's connector is not turned on for you."
+			problem = "This tool's hosted service is not turned on for you."
 		}
 	}
 	if problem != "" {

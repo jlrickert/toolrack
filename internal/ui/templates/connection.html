@@ -153,7 +153,7 @@
 
 {{/* part-account: a hosted connection's account alone. While its setup is
      waiting it asks for itself again. What it says, but for the state and
-     the last line, is the connector service's own text. */}}
+     the last line, is the hosted service's own text. */}}
 {{define "part-account"}}
 {{- with .Data.Account}}
 <section class="unit" id="account"{{if .Refresh}} hx-get="{{$.Data.C.URL}}" hx-trigger="every {{.Refresh}}s" hx-target="this" hx-swap="outerHTML"{{end}}>
@@ -207,7 +207,7 @@
     {{- if .Refresh}}
     <p class="hint">This part of the page checks again every {{.Refresh}} seconds.</p>
     {{- end}}
-    <p class="hint">The account is at the service behind the connector <code>{{$.Data.C.Connector}}</code>, which this server's operator runs. The words above are that service's own.</p>
+    <p class="hint">The account is at the hosted service <code>{{$.Data.C.Connector}}</code>, which this server's operator runs. The words above are that service's own.</p>
   </div>
 </section>
 {{- end}}

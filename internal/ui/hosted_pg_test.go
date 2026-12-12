@@ -44,7 +44,7 @@ func TestHostedConnectionPages(t *testing.T) {
 	// The account needs setting up, in the service's words.
 	resp, body = b.get("/@pat/connections/phone")
 	require.Equal(t, http.StatusOK, resp.code)
-	require.Contains(t, body, `the connector <code>test</code>`)
+	require.Contains(t, body, `the hosted service <code>test</code>`)
 	require.Contains(t, body, `<span class="state warn">needs setting up</span> Sign in to the test account.`)
 	require.Contains(t, body, `<input type="hidden" name="action" value="sign-in">`)
 	require.Contains(t, body, `type="tel" id="setup-phone" name="field-phone"`)
@@ -182,6 +182,6 @@ func TestAPageShowsWhatIsNotTurnedOn(t *testing.T) {
 	_, body = b.get("/@pat/connections")
 	require.NotContains(t, body, `id="hosted"`)
 	_, body = b.get("/@pat/connections/hosted")
-	require.Contains(t, body, `<span class="state">turned off</span> This connector is not turned on for you`)
+	require.Contains(t, body, `<span class="state">turned off</span> This hosted service is not turned on for you`)
 	require.Contains(t, body, "Remove connection")
 }

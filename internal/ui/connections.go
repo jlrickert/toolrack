@@ -375,7 +375,7 @@ func hostedAccountOf(row connectionRow, setup core.Setup, csrf string) *hostedAc
 		}
 	case core.SetupOff:
 		a.StateLabel = "turned off"
-		a.Own = "This connector is not turned on for you, so none of its tools are offered to your agents. Ask the administrator of this server. You can still remove the connection."
+		a.Own = "This hosted service is not turned on for you, so none of its tools are offered to your agents. Ask the administrator of this server. You can still remove the connection."
 	case core.SetupUnreachable:
 		a.StateLabel, a.StateClass = "unreachable", "err"
 		a.Own = "The service behind this connection did not answer. Calls to its tools fail until it does. Load the page again in a moment."

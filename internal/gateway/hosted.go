@@ -131,10 +131,10 @@ var errConnector = errors.New("gateway: the connector service did not answer")
 
 // Errors about hosted connections, in words for the person.
 const (
-	errNoConnector          = UserError("There is no such connector here.")
-	errConnectorOff         = UserError("This connector is not turned on for you. Ask the administrator of this server.")
+	errNoConnector          = UserError("There is no such hosted service here.")
+	errConnectorOff         = UserError("This hosted service is not turned on for you. Ask the administrator of this server.")
 	errConnectorUnreachable = UserError("The service behind this connection did not answer. Try again in a moment.")
-	errConnectorTaken       = UserError("You have already added that connector.")
+	errConnectorTaken       = UserError("You have already added a connection from that hosted service.")
 )
 
 // CheckConnector reports whether c can be a connector service's
