@@ -22,7 +22,7 @@ Type in **Name or server** to narrow the list as you type; it matches a connecti
 
 ## Adding a connection
 
-Open **Connections** in the web interface and fill in **New connection**.
+Open **Connections** in the web interface and press **New connection**. A dialog opens with the form; **Cancel** or Escape closes it and adds nothing. If what you entered is refused, the dialog stays open and says why, with what you typed still in it.
 
 | Field         | What to enter                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------- |
@@ -78,7 +78,7 @@ A rack is a named set of your connections, with a mode for each of their tools. 
 
 Every namespace starts with one rack, `default`. An agent that names no rack is given it, so with one rack nothing here changes how toolrack works. Make another when two agents should see different tools: one rack for the agent that reviews code, another for the one that writes to your notes.
 
-- **Make one** on the **Racks** page. Its name is lower-case letters and digits, in groups joined by single hyphens. A namespace can have 32. A new rack offers nothing.
+- **Make one** with **New rack** on the **Racks** page, which opens a dialog for its name. Its name is lower-case letters and digits, in groups joined by single hyphens. A namespace can have 32. A new rack offers nothing.
 - **Include a connection** on the rack's page, with a **starting mode**: the mode every tool of the connection has in the rack until you give a tool its own. Start with off to turn tools on one by one, with direct to offer them all and turn off the ones you do not want, or with draft to let an agent propose anything and run nothing unread.
 - **Set its tools** by opening the connection from the rack's page. Each tool has a row of five buttons, each a picture whose name shows when the pointer rests on it: **Auto**, which follows the starting mode, **Direct**, **Draft**, **Custom** and **Off**. The page names them under the list. Pressing one sets the mode at once; there is nothing to save. Custom needs a [rule](#rules), and cannot be pressed for a tool that has none yet: **Rule**, beside the buttons, opens the rule editor. The starting mode has the same buttons at the top of the page. An agent sees a change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
 - **Take a connection out** with **Remove from rack** on that page. The rack stops offering its tools, and the modes you set for them there are forgotten. The connection itself is kept.
