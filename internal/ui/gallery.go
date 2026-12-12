@@ -2,6 +2,7 @@ package ui
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -105,13 +106,16 @@ func (h *handler) serveGallery(w http.ResponseWriter, r *http.Request) {
 	v := h.adminView(r, "Components", GalleryPath)
 	v.Crumb = &crumb{Title: "Development"}
 	data := gallerySample
-	query, role := strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("role")
-	data.Filter.Query, data.Filter.Filtered = query, query != "" || role != ""
+	query, role, state := strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("role"), r.URL.Query().Get("state")
+	data.Filter.Query, data.Filter.Filtered = query, query != "" || role != "" || state != ""
+	data.Filter.Keep = []kept{{Name: "state", Value: state}}
+	data.Filter.Tabs = tabsOf("State", peoplePart, GalleryPath, url.Values{"q": {query}, "role": {role}}, "state", state,
+		"", "All", "active", "Active", "disabled", "Disabled")
 	data.Filter.Select.Options = options(role, "", "Any", "admin", "Administrator", "user", "User")
 	data.Rows = nil
 	for _, row := range gallerySample.Rows {
 		named := strings.Contains(strings.ToLower(row.Username+" "+row.Name), strings.ToLower(query))
-		if named && strings.HasPrefix(row.Role, role) {
+		if named && strings.HasPrefix(row.Role, role) && (state == "" || row.State == state) {
 			data.Rows = append(data.Rows, row)
 		}
 	}

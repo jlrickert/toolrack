@@ -302,6 +302,11 @@ h2 {
   font-weight: 600;
 }
 
+small {
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
 p {
   margin: 0 0 var(--s3);
   max-width: var(--prose);
@@ -759,6 +764,21 @@ p.planned {
 
 .data .num {
   text-align: right;
+}
+
+/* The heading of a group of rows, in a table that is shown in groups. */
+.data th[scope="rowgroup"] {
+  padding-top: var(--s4);
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+
+.data tbody:first-of-type th[scope="rowgroup"] {
+  padding-top: var(--s2);
+}
+
+.data tbody + tbody tr:first-child > * {
+  border-top: 0;
 }
 
 .data.nowrap tbody th,
@@ -1292,6 +1312,56 @@ p.planned {
  * so nothing in the page moves. An ok toast goes by itself after --stay,
  * waiting while the pointer or the focus is on it; a warn toast stays until
  * it is closed. Inside a unit, in the gallery, they are held in place. */
+.tabs {
+  display: inline-flex;
+  margin-bottom: var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.filters .tabs {
+  margin-bottom: 0;
+}
+
+.tabs a {
+  display: inline-grid;
+  place-items: center;
+  min-block-size: 2.25rem;
+  padding: var(--s1) var(--s3);
+  border-inline-start: 1px solid var(--line);
+  color: var(--ink-dim);
+  font-size: var(--t-small);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs a:first-child {
+  border-inline-start: 0;
+}
+
+.tabs a:hover {
+  background: var(--surface-high);
+  color: var(--ink);
+}
+
+.tabs a:focus-visible {
+  outline-offset: -2px;
+}
+
+.tabs a[aria-current="true"] {
+  background: var(--surface-high);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+
+@media (pointer: coarse) {
+  .tabs a {
+    min-block-size: 2.75rem;
+  }
+}
+
 .toast {
   display: flex;
   align-items: flex-start;

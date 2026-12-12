@@ -3,9 +3,11 @@ package ui_test
 import (
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -317,4 +319,96 @@ func TestOverviewShowsWhatNeedsItsOwner(t *testing.T) {
 	require.NotContains(t, body, "notes")
 	require.NotContains(t, body, `id="needs-you"`)
 	require.Contains(t, body, "No connections yet.")
+}
+
+// Rule: a person's connections are one list, narrowed by what is typed and
+// by where the server is. Those that can be used now come first, then those
+// that cannot, then the hosted services the person may add and has not. A
+// group with nothing in it is not shown, and each connection says under its
+// name where its server is.
+func TestConnectionsAreOneListByReadiness(t *testing.T) {
+	env := authtest.New(t)
+	pat := env.User(t, "pat", false)
+	service := mcptest.NewConnector(t)
+	svc := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback, Connectors: gatewaytest.Connectors(service)})
+	base := siteWith(t, env, svc)
+	b := newBrowser(t, base)
+	b.signIn("pat", authtest.Password)
+	const page = "/@pat/connections"
+
+	// With nothing added, the list offers the hosted service and says so.
+	_, body := b.get(page)
+	require.NotContains(t, body, `scope="rowgroup" colspan="4">Ready`)
+	require.NotContains(t, body, `scope="rowgroup" colspan="4">Not ready`)
+	require.Contains(t, body, `Available to add <span class="count">1</span>`)
+	require.Contains(t, body, `<span class="state">a hosted service, not added</span>`)
+	require.Contains(t, body, `<input type="hidden" name="connector" value="test">`)
+	_, body = b.get(page + "?kind=relay")
+	require.Contains(t, body, "No connection matches.")
+	require.NotContains(t, body, "Available to add")
+
+	gatewaytest.Connect(t, svc, pat.NamespaceID, "tickets", mcptest.New(t))
+	gatewaytest.AttachRelay(t, svc, pat.ID, "laptop", "files")
+	desktop := gatewaytest.AttachRelay(t, svc, pat.ID, "desktop", "db")
+	csrf := b.csrf(page)
+	for _, add := range [][]string{{"deploy", "laptop", "files"}, {"desk-db", "desktop", "db"}} {
+		resp, _ := b.post(page, "csrf", csrf, "name", add[0], "relay", add[1], "server", add[2])
+		require.Equal(t, http.StatusSeeOther, resp.code)
+	}
+	require.Eventually(t, func() bool {
+		_, body = b.get(page)
+		return strings.Contains(body, `Ready <span class="count">3</span>`)
+	}, 5*time.Second, 20*time.Millisecond, "every server is listed")
+	desktop.Detach()
+	_, body = b.get(page)
+	require.Contains(t, body, `<span class="count" id="connections-count">3</span>`)
+	ready, not, add := strings.Index(body, `colspan="4">Ready <span class="count">2</span>`), strings.Index(body, `colspan="4">Not ready <span class="count">1</span>`), strings.Index(body, `colspan="4">Available to add`)
+	require.Positive(t, ready)
+	require.Less(t, ready, not)
+	require.Less(t, not, add)
+	inReady, inNot := body[ready:not], body[not:add]
+	require.Contains(t, inReady, `<a href="/@pat/connections/deploy"><code>deploy</code></a><br><small><span><code>files</code> on the relay <code>laptop</code></span></small>`)
+	require.Contains(t, inReady, `<a href="/@pat/connections/tickets"><code>tickets</code></a><br><small><code>127.0.0.1:`)
+	require.NotContains(t, inReady, "/mcp", "a list shows the host, and the connection's page the address")
+	require.Contains(t, inNot, `<code>desk-db</code>`)
+	require.Contains(t, inNot, `<span class="state">relay offline</span>`)
+	requireNothingInline(t, page, body)
+
+	// The tabs carry what is typed, and the filter what the tabs chose.
+	_, body = b.get(page + "?q=LAP")
+	require.Contains(t, body, `<code>deploy</code>`, "what is typed is matched in any case, in the relay's name too")
+	require.NotContains(t, body, `<code>tickets</code>`)
+	require.NotContains(t, body, `<code>desk-db</code>`)
+	require.NotContains(t, body, "Available to add")
+	require.Contains(t, body, `<a href="/@pat/connections?kind=relay&amp;q=LAP">Relay</a>`)
+	require.Contains(t, body, `<a href="/@pat/connections?q=LAP" aria-current="true">All</a>`)
+	for kind, shown := range map[string][]string{
+		"address": {"tickets"}, "relay": {"deploy", "desk-db"}, "hosted": {"Test connector"}, "nonsense": {"tickets", "deploy", "desk-db", "Test connector"},
+	} {
+		_, body = b.htmx("connections-rows").get(page + "?kind=" + kind)
+		require.NotContains(t, body, "<h1>", kind)
+		for _, name := range []string{"tickets", "deploy", "desk-db", "Test connector"} {
+			if slices.Contains(shown, name) {
+				require.Contains(t, body, ">"+name+"<", "%s shows %s", kind, name)
+			} else {
+				require.NotContains(t, body, ">"+name+"<", "%s hides %s", kind, name)
+			}
+		}
+	}
+	_, body = b.get(page + "?kind=relay")
+	require.Contains(t, body, `<input type="hidden" name="kind" value="relay">`)
+	// Clear is last in the filter, after the tabs, so nothing moves when
+	// it comes and goes.
+	form := body[strings.Index(body, `class="filters"`):]
+	form = form[:strings.Index(form, "</form>")]
+	require.Less(t, strings.Index(form, `id="connections-tabs"`), strings.Index(form, `id="connections-clear"`))
+	require.Positive(t, strings.Index(form, `id="connections-tabs"`))
+	require.Contains(t, body, `aria-current="true">Relay</a>`)
+
+	// Once added, the service is a connection and is offered no more.
+	resp, _ := b.post(page, "csrf", csrf, "connector", "test", "name", "phone")
+	require.Equal(t, http.StatusSeeOther, resp.code)
+	_, body = b.get(page + "?kind=hosted")
+	require.NotContains(t, body, "Available to add")
+	require.Contains(t, body, `<small><span>the hosted service <code>test</code></span></small>`)
 }

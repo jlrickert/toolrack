@@ -74,23 +74,31 @@
 {{end}}
 
 {{/* filters: the form above a list that narrows it. Action (the list's
-     address), Label (of the text field), Query, Select (a select's
-     arguments), Filtered; optional Target, the id of the list.
+     address), Label (of the text field), Query, Filtered; optional Select
+     (a select's arguments), Tabs (the arguments of tabs, shown before
+     "Clear", which is last so that nothing moves when it comes and goes)
+     and Target, the id of the list.
 
      With a Target the list is narrowed as the filter is typed and chosen.
      What htmx then replaces is the element "<Target>-rows", with the count
-     "<Target>-count" when the list has one, and never this form: the box
+     "<Target>-count" and the tabs "<Target>-tabs" when the list has them,
+     and never this form: the box
      being typed in stays as it is. "Clear" replaces the whole list, the
      form with it. Without scripts, and without a Target, the form is sent
      with Apply. */}}
 {{define "filters"}}
 <search>
-  <form method="get" action="{{.Action}}" class="filters"{{if .Target}} hx-get="{{.Action}}" hx-trigger="submit, input changed delay:300ms from:find [type=search], change from:find select" hx-sync="this:replace" hx-target="#{{.Target}}-rows" hx-select="#{{.Target}}-rows" hx-select-oob="#{{.Target}}-count,#{{.Target}}-clear" hx-swap="outerHTML" hx-replace-url="true"{{end}}>
+  <form method="get" action="{{.Action}}" class="filters"{{if .Target}} hx-get="{{.Action}}" hx-trigger="submit, input changed delay:300ms from:find [type=search]{{if .Select.Name}}, change from:find select{{end}}" hx-sync="this:replace" hx-target="#{{.Target}}-rows" hx-select="#{{.Target}}-rows" hx-select-oob="#{{.Target}}-count,#{{.Target}}-clear,#{{.Target}}-tabs" hx-swap="outerHTML" hx-replace-url="true"{{end}}>
     {{- range .Keep}}
     <input type="hidden" name="{{.Name}}" value="{{.Value}}">
     {{- end}}
     {{- template "field" (dict "Name" "q" "Label" .Label "Type" "search" "Value" .Query "Autocomplete" "off")}}
+    {{- if .Select.Name}}
     {{- template "select" .Select}}
+    {{- end}}
+    {{- if .Tabs.Tabs}}
+    {{- template "tabs" .Tabs}}
+    {{- end}}
     {{- if .Target}}
     <noscript><button type="submit" class="button quiet">Apply</button></noscript>
     <span id="{{.Target}}-clear">{{if .Filtered}}<a href="{{or .Clear .Action}}" hx-target="#{{.Target}}" hx-select="unset" hx-select-oob="unset" hx-swap="outerHTML">Clear</a>{{end}}</span>
@@ -102,6 +110,18 @@
     {{- end}}
   </form>
 </search>
+{{end}}
+
+{{/* tabs: links that choose what a list shows, of which one is where the
+     page is. Label (for a screen reader), Target (the id of the list, which
+     htmx replaces alone), Tabs (each a Label, a URL and Current). In a
+     filter, a tab's address carries what the filter holds. */}}
+{{define "tabs"}}
+<nav class="tabs" id="{{.Target}}-tabs" aria-label="{{.Label}}" hx-target="#{{.Target}}" hx-select="unset" hx-select-oob="unset" hx-swap="outerHTML" hx-replace-url="true">
+  {{- range .Tabs}}
+  <a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>
+  {{- end}}
+</nav>
 {{end}}
 
 {{/* confirm: a button that opens a dialog, and the dialog, whose form makes

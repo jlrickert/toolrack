@@ -5,6 +5,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -279,6 +280,9 @@ type filterForm struct {
 	// Label names the text field. Query is what was typed in it.
 	Label, Query string
 	Select       selectField
+	// Tabs are links in the form that choose what the list shows, when it
+	// has them.
+	Tabs tabs
 	// Filtered is true when the list is narrowed.
 	Filtered bool
 	// Target is the id of the list. htmx replaces it alone, with the
@@ -289,6 +293,37 @@ type filterForm struct {
 	// when that is not Action.
 	Keep  []kept
 	Clear string
+}
+
+// tabs is the argument of the "tabs" component: links of which one is
+// where the page is, that choose what a list shows.
+type tabs struct {
+	// Label names the choice, for a screen reader.
+	Label string
+	// Target is the id of the list, which htmx replaces alone.
+	Target string
+	Tabs   []tab
+}
+
+// tab is one link of tabs.
+type tab struct {
+	Label, URL string
+	Current    bool
+}
+
+// tabsOf builds tabs from value and label pairs. Each tab is the list at
+// path with query, in which name is the tab's value; the one whose value is
+// current is where the page is.
+func tabsOf(label, target, path string, query url.Values, name, current string, pairs ...string) tabs {
+	out := tabs{Label: label, Target: target}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		q := url.Values{name: {pairs[i]}}
+		for k, v := range query {
+			q[k] = v
+		}
+		out.Tabs = append(out.Tabs, tab{Label: pairs[i+1], URL: pageURL(path, q, 0), Current: pairs[i] == current})
+	}
+	return out
 }
 
 // kept is a value a form sends on unchanged.

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -72,6 +73,9 @@ type connectionRow struct {
 	Relayed, Offline bool
 	// Hosted says the tools come from an account on a connector service.
 	Hosted bool
+	// Host is the host of the server's address, for a list, where the
+	// whole address is too much.
+	Host string
 	// RemoveText is what removing the connection will do.
 	RemoveText string
 }
@@ -91,6 +95,9 @@ func connectionRowOf(namespace string, state core.ConnectionState) connectionRow
 		row.RemoveText = "Its tools disappear from your agents at once. Nothing on your machine changes, and the relay will offer the server again."
 	case row.Hosted:
 		row.RemoveText = "Its tools disappear from your agents at once. The service behind it is told to sign the account out and to erase what it holds for you. This cannot be undone."
+	}
+	if at, err := url.Parse(c.Address); err == nil {
+		row.Host = at.Host
 	}
 	if c.ListedAt != nil {
 		row.Listed = c.ListedAt.UTC().Format(timeLayout)
@@ -144,8 +151,6 @@ type connectorRow struct {
 	Name, Title, Summary, Warning string
 	Features                      []string
 	Unreachable                   bool
-	// ConnectionName and ConnectionURL are set when it has been added.
-	ConnectionName, ConnectionURL string
 	// DialogID is the id of the dialog that adds it, and Field the
 	// arguments of the field that names the connection.
 	DialogID string
@@ -156,33 +161,116 @@ type connectorRow struct {
 // warning of its own.
 const noWarning = "This adds a connection to a service this server's operator runs. You set up your account on the connection's page, and its tools are offered to no agent until you include it in a rack."
 
+// connectionGroup is the connections of a list that are alike in whether
+// they can be used now.
+type connectionGroup struct {
+	Title string
+	Rows  []connectionRow
+}
+
 type connectionsData struct {
 	// URL is the page's own address, which its forms post to, and
 	// RelaysURL where the namespace's relays are listed.
 	URL, RelaysURL string
-	Connections    []connectionRow
-	Connectors     []connectorRow
-	Form           connectionForm
+	// Filter narrows the list by what is typed and, with its tabs, by
+	// where a connection's server is.
+	Filter filterForm
+	// Groups are the connections shown: those that are ready, then those
+	// that are not. Shown counts them, and Total is how many there are.
+	Groups       []connectionGroup
+	Shown, Total int
+	// Available are the hosted services the person may add and has not.
+	Available []connectorRow
+	Form      connectionForm
 	// CanStore is false when the server has no key to seal a credential.
 	CanStore bool
 }
 
+// connectionsPart is the id of the list of connections.
+const connectionsPart = "connections"
+
+// The kinds a list of connections is narrowed to: where the server is.
+const (
+	kindAddress = "address"
+	kindRelay   = "relay"
+	kindHosted  = "hosted"
+)
+
+// kindOf says which of the kinds a connection is.
+func kindOf(row connectionRow) string {
+	switch {
+	case row.Relayed:
+		return kindRelay
+	case row.Hosted:
+		return kindHosted
+	}
+	return kindAddress
+}
+
+// has reports whether any of the texts contains what was typed, in any
+// case. Nothing typed is in everything.
+func has(typed string, texts ...string) bool {
+	typed = strings.ToLower(typed)
+	for _, text := range texts {
+		if strings.Contains(strings.ToLower(text), typed) {
+			return true
+		}
+	}
+	return false
+}
+
 // renderConnections shows a namespace's connections. The namespace is the
 // one the core answers with: a name the person may not open is not found.
+//
+// The list is narrowed here, from what the namespace holds: a namespace has
+// few connections, and narrowing reads nothing more.
 func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, namespace string, form connectionForm, problem string) {
 	ns, err := h.core.Namespace(r.Context(), actor(r), namespace)
 	if !h.answer(w, r, "reading the namespace failed", err) {
 		return
 	}
 	name := ns.Namespace.Name
-	data := connectionsData{URL: connectionsURL(name), RelaysURL: relaysURL(name), Form: form, CanStore: ns.CanStoreCredentials}
+	here := connectionsURL(name)
+	query, kind := strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("kind")
+	if !slices.Contains([]string{kindAddress, kindRelay, kindHosted}, kind) {
+		kind = ""
+	}
+	data := connectionsData{
+		URL: here, RelaysURL: relaysURL(name), Form: form, CanStore: ns.CanStoreCredentials, Total: len(ns.Connections),
+		Filter: filterForm{
+			Action: here, Label: "Name or server", Query: query, Filtered: query != "" || kind != "", Target: connectionsPart,
+			Tabs: tabsOf("Where the server is", connectionsPart, here, url.Values{"q": {query}}, "kind", kind,
+				"", "All", kindAddress, "Address", kindRelay, "Relay", kindHosted, "Hosted service"),
+		},
+	}
+	if kind != "" {
+		data.Filter.Keep = []kept{{Name: "kind", Value: kind}}
+	}
+	ready, not := connectionGroup{Title: "Ready"}, connectionGroup{Title: "Not ready"}
 	for _, c := range ns.Connections {
-		data.Connections = append(data.Connections, connectionRowOf(name, c))
+		row := connectionRowOf(name, c)
+		if kind != "" && kind != kindOf(row) || !has(query, row.Name, row.Address, row.RelayName, row.RelayServer, row.Connector) {
+			continue
+		}
+		data.Shown++
+		if row.StateClass == "ok" {
+			ready.Rows = append(ready.Rows, row)
+		} else {
+			not.Rows = append(not.Rows, row)
+		}
+	}
+	for _, g := range []connectionGroup{ready, not} {
+		if len(g.Rows) > 0 {
+			data.Groups = append(data.Groups, g)
+		}
 	}
 	for _, o := range ns.Connectors {
+		if o.ConnectionID != 0 || kind != "" && kind != kindHosted || !has(query, o.Name, o.Title) {
+			continue
+		}
 		row := connectorRow{
 			Name: o.Name, Title: o.Title, Summary: o.Summary, Warning: cmp.Or(o.Warning, noWarning), Unreachable: o.Unreachable,
-			ConnectionName: o.ConnectionName, DialogID: "add-connector-" + o.Name,
+			DialogID: "add-connector-" + o.Name,
 			Field: map[string]any{
 				"ID": "name-connector-" + o.Name, "Name": "name", "Label": "Name for the connection", "Value": o.Name,
 				"Autocomplete": "off", "Capitalize": "none", "MaxLength": 32, "Required": true,
@@ -192,10 +280,7 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, name
 		for _, f := range o.Features {
 			row.Features = append(row.Features, f.Title)
 		}
-		if o.ConnectionID != 0 {
-			row.ConnectionURL = connectionURL(name, o.ConnectionName)
-		}
-		data.Connectors = append(data.Connectors, row)
+		data.Available = append(data.Available, row)
 	}
 	v := h.userView(r, "Connections", name, data.URL)
 	v.Error = problem

@@ -30,7 +30,7 @@ func TestHostedConnectionPages(t *testing.T) {
 	b.signIn("pat", authtest.Password)
 
 	_, body := b.get("/@pat/connections")
-	require.Contains(t, body, `<section class="unit" id="hosted">`)
+	require.Contains(t, body, `Available to add <span class="count">1</span>`)
 	require.Contains(t, body, "Test connector")
 	require.Contains(t, body, "This connector is for tests. It reaches no real account.", "the warning is in the dialog that adds it")
 	require.Contains(t, body, `<input type="hidden" name="connector" value="test">`)
@@ -136,13 +136,23 @@ func TestAConnectorServicesWordsAreOnlyText(t *testing.T) {
 
 	b := newBrowser(t, base)
 	b.signIn("pat", authtest.Password)
-	for _, path := range []string{"/@pat/connections", "/@pat/connections/hosted"} {
+	for _, path := range []string{"/@pat/connections/hosted"} {
 		_, body := b.get(path)
 		require.Contains(t, body, "&lt;script&gt;alert(1)&lt;/script&gt;", path)
 		require.NotContains(t, body, "<script>alert", path)
 		require.NotContains(t, body, "<img src=x", path)
 		requireNothingInline(t, path, body)
 	}
+	// And to someone who has not added it, in the list that offers it.
+	env.User(t, "sam", false)
+	other := newBrowser(t, base)
+	other.signIn("sam", authtest.Password)
+	_, body := other.get("/@sam/connections")
+	require.Contains(t, body, "Available to add")
+	require.Contains(t, body, "&lt;script&gt;alert(1)&lt;/script&gt;")
+	require.NotContains(t, body, "<script>alert")
+	require.NotContains(t, body, "<img src=x")
+	requireNothingInline(t, "/@sam/connections", body)
 }
 
 // Rule: a tool of a part of a connector that is not turned on for a person

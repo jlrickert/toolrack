@@ -92,10 +92,11 @@ func TestAPageWithoutTheRailIsLoadedWhole(t *testing.T) {
 // it is. With scripts off the form is sent with Apply.
 func TestAFilterIsSentOnlyItsList(t *testing.T) {
 	b, pages := railPages(t)
-	for target, path := range map[string]string{"tools": pages[5], "accounts": pages[9], "calls": "/@root/calls?q=echo"} {
+	for target, path := range map[string]string{"tools": pages[5], "accounts": pages[9], "calls": "/@root/calls?q=echo", "connections": "/@root/connections"} {
 		_, whole := b.get(path)
 		// The filter asks as it is typed, for the rows.
-		require.Contains(t, whole, `hx-trigger="submit, input changed delay:300ms from:find [type=search], change from:find select" hx-sync="this:replace" hx-target="#`+target+`-rows" hx-select="#`+target+`-rows"`, path)
+		require.Contains(t, whole, `hx-trigger="submit, input changed delay:300ms from:find [type=search]`, path)
+		require.Contains(t, whole, `" hx-sync="this:replace" hx-target="#`+target+`-rows" hx-select="#`+target+`-rows"`, path)
 		require.Contains(t, whole, `<noscript><button type="submit" class="button quiet">Apply</button></noscript>`, path)
 		require.Equal(t, 1, strings.Count(whole, `id="`+target+`-rows"`), path)
 		form, rows := strings.Index(whole, `class="filters"`), strings.Index(whole, `id="`+target+`-rows"`)
