@@ -71,8 +71,9 @@ The token is checked with the server and saved in place of a sign-in. Or set
 			if err != nil {
 				return c.Explain(ctx, api.CapDeviceLogin, err)
 			}
-			// Somebody is at the terminal: the root command saw to that.
-			interactive := !noBrowser
+			// With nobody at a terminal the address and the code are printed
+			// and nothing is asked: whoever started this approves it.
+			interactive := !noBrowser && a.interactive(cmd)
 			// To standard error: standard output stays free for a caller.
 			errOut := cmd.ErrOrStderr()
 			var wait *waitLine

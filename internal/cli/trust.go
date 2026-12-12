@@ -266,7 +266,8 @@ It shows what the file would run and asks. Run it yourself, at a terminal.
 What it records is kept on this machine, in toolrack's state directory. It
 is a check against a file that arrived, and it does not confine a program
 that already runs as you.`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{terminalAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := a.projectHere()
 			if err != nil {

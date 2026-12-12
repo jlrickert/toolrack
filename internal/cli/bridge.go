@@ -58,7 +58,7 @@ files where it runs can write ` + ProjectFile + `: to hold one to a rack,
 give it an access token made for that rack, which the server serves no
 other.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
+		Annotations: map[string]string{quietAnnotation: "true"},
 		RunE:        func(cmd *cobra.Command, _ []string) error { return a.runBridge(cmd) },
 	}
 	cmd.Flags().StringVar(&a.rack, "rack", "",

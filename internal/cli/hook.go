@@ -39,7 +39,7 @@ func (a *app) hookCmd() *cobra.Command {
 		Short: "Answer a harness that asks before it runs a tool",
 		Long: `Answers a harness that asks before it runs a tool. The toolrack plugin for
 a harness runs it; it is not for a person to run.`,
-		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
+		Annotations: map[string]string{quietAnnotation: "true"},
 	}
 	hook.AddCommand(&cobra.Command{
 		Use:   "pre-tool-use",
@@ -52,7 +52,7 @@ it cannot read: it never stops a harness from working.
 It keeps an agent that means well on the tools it was given. It is not a
 boundary: what an agent may do is decided by the rack it is served.`,
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"},
+		Annotations: map[string]string{quietAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			data, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxHookInput))
 			if err != nil {

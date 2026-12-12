@@ -31,10 +31,10 @@ const (
 // notice: its output is a protocol, or the notice would be noise.
 const quietAnnotation = "toolrack.quiet"
 
-// unattendedAnnotation marks a command that runs with nobody at a terminal:
-// one an agent or a service starts, or one that only reads this build. A
-// command's subcommands share it. Every other command is for a person.
-const unattendedAnnotation = "toolrack.unattended"
+// terminalAnnotation marks a command that only a person at a terminal may
+// run: one that asks them something the server cannot check. Every other
+// command runs anywhere, in a script as well as at a terminal.
+const terminalAnnotation = "toolrack.terminal"
 
 // Options are the parts of the CLI a test replaces.
 type Options struct {
@@ -94,7 +94,7 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 		Version:      version,
 		SilenceUsage: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			return a.forPeople(cmd)
+			return a.needsTerminal(cmd)
 		},
 		PersistentPostRun: func(cmd *cobra.Command, _ []string) {
 			a.notice(cmd)
@@ -108,40 +108,24 @@ func NewRootCmd(rt *toolkit.Runtime, version string, opts Options) *cobra.Comman
 		"address of the toolrack server (overrides "+EnvServer+", the config file, and the server last signed in to; default "+api.DefaultServer+")")
 
 	versionCmd := boot.VersionCmd("toolrack", version)
-	versionCmd.Annotations = map[string]string{quietAnnotation: "true", unattendedAnnotation: "true"}
+	versionCmd.Annotations = map[string]string{quietAnnotation: "true"}
 	root.AddCommand(a.mcpCmd(), a.hookCmd(), a.relayCmd(), a.serverCmd(), a.loginCmd(), a.logoutCmd(), a.whoamiCmd(), a.useCmd(), a.trustCmd(), a.racksCmd(), a.tokenCmd(), a.raiseCmd(), a.raisesCmd(), a.lowerCmd(), a.updateCmd(), versionCmd)
 	return root
 }
 
-// forPeople refuses a command that is a person's to run when nobody is at
-// a terminal. It is the one place that decides so: a command is a person's
-// unless it, or a command above it, is marked unattended.
+// needsTerminal refuses a command marked with terminalAnnotation when
+// nobody is at a terminal. It is the one place that decides so.
 //
-// What the CLI does for a person (signing in, choosing a rack, raising a tool)
-// an agent given a shell must not do for them by running the same command.
-// This keeps honest programs out. It does not confine a program that can
-// make itself a terminal.
-func (a *app) forPeople(cmd *cobra.Command) error {
-	for c := cmd; c != nil; c = c.Parent() {
-		switch {
-		case c.Annotations[unattendedAnnotation] != "":
-			return nil
-		case !c.HasParent() && c != cmd:
-			// The root is above every command, and marks none of them.
-		case !c.HasParent(), c.Name() == "help", c.Name() == "completion",
-			c.Name() == cobra.ShellCompRequestCmd, c.Name() == cobra.ShellCompNoDescRequestCmd:
-			// cobra's own: usage, and what a shell runs to complete a line.
-			return nil
-		}
-	}
-	// A token on standard input is how a setup with nobody there signs in.
-	if with, err := cmd.Flags().GetBool(withTokenFlag); cmd.Name() == "login" && err == nil && with {
+// The CLI is made to be scripted, and it does not limit who runs it: what
+// a credential may do is the server's to say, and what a program can reach
+// is for where it runs to limit, with a container and a token made for one
+// rack. The one command held to a terminal is one whose question no server
+// can answer: whether this machine should run what a file names.
+func (a *app) needsTerminal(cmd *cobra.Command) error {
+	if cmd.Annotations[terminalAnnotation] == "" || a.interactive(cmd) {
 		return nil
 	}
-	if a.interactive(cmd) {
-		return nil
-	}
-	return fmt.Errorf("`%s` is for a person at a terminal, and nobody is at one. An agent runs `toolrack mcp`; a script uses an access token with the server's API", cmd.CommandPath())
+	return fmt.Errorf("`%s` is for a person at a terminal, and nobody is at one: it asks you to read what it shows and answer", cmd.CommandPath())
 }
 
 // client returns a client for the server resolveServer names, and where

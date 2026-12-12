@@ -89,10 +89,7 @@ func TestUseWritesTheProjectFile(t *testing.T) {
 	require.True(t, session.InitializeResult().Capabilities.Tools.ListChanged, "the agent is told it will hear of changes")
 	require.Equal(t, []string{"test__echo"}, offered(t, session))
 
-	// Choosing is a person's, and of a rack that is there.
-	agent := *h
-	_, _, err = agent.unattended().run("use", "review")
-	require.ErrorContains(t, err, "a person at a terminal")
+	// Choosing is of a rack that is there.
 	_, _, err = h.run("use", "absent")
 	require.ErrorContains(t, err, "toolrack racks")
 	_, _, err = h.run("use", "Not A Rack")

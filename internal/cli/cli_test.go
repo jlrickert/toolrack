@@ -66,7 +66,11 @@ func (h *harness) installed() string {
 	return string(data)
 }
 
-func TestCommandsForPeopleNeedATerminal(t *testing.T) {
+// Rule: the CLI runs in a script as well as at a terminal, and does not
+// decide who may run it: the server says what a credential may do. The one
+// command held to a terminal is `trust`, which asks its person something
+// no server can check.
+func TestOnlyTrustNeedsATerminal(t *testing.T) {
 	const refused = "is for a person at a terminal"
 	r := chi.NewRouter()
 	api.Mount(api.ServerInfo{Name: "toolrack", Version: "0.2.0"})(r)
@@ -76,28 +80,15 @@ func TestCommandsForPeopleNeedATerminal(t *testing.T) {
 	h.opts.Releases = updatetest.New(t, "1.0.0", "linux", "amd64").Source
 	require.NoError(t, h.rt.Set(cli.EnvServer, srv.URL))
 
-	// With a person there, each command gets as far as its own work.
+	// With nobody at a terminal, every command gets as far as its own
+	// work. Most fail here for reasons of their own: this server offers
+	// them nothing, and nobody is signed in.
+	h.unattended()
 	_, _, err := h.run("server", "info")
 	require.NoError(t, err)
-
-	// What a person does is refused to a program, before anything is read
-	// or sent.
-	h.unattended()
 	for _, args := range [][]string{
-		{"login"}, {"login", "--no-browser"}, {"logout"}, {"whoami"}, {"whoami", "--json"},
-		{"server", "info"}, {"use"}, {"use", "review"}, {"use", "--none"}, {"racks"}, {"trust"},
+		{"logout"}, {"whoami"}, {"whoami", "--json"}, {"use"}, {"use", "review"}, {"use", "--none"}, {"racks"},
 		{"raise", "notes__write"}, {"raises"}, {"lower", "--all"},
-	} {
-		out, _, err := h.run(args...)
-		require.ErrorContains(t, err, refused, "toolrack %v", args)
-		require.Empty(t, out)
-	}
-
-	// What an agent or a service starts, what only reads this build, what a
-	// script that starts agents runs, and a sign-in by token, run with
-	// nobody there. Some fail here for reasons of
-	// their own: this server offers them nothing.
-	for _, args := range [][]string{
 		{"mcp"}, {"hook", "pre-tool-use"}, {"relay"}, {"relay", "check"}, {"update", "--check"}, {"version"},
 		{"token", "create", "ci"}, {"token", "list"}, {"token", "revoke", "1"},
 		{"login", "--with-token"}, {"help"}, {"help", "whoami"}, {"whoami", "--help"},
@@ -108,6 +99,13 @@ func TestCommandsForPeopleNeedATerminal(t *testing.T) {
 			require.NotContains(t, err.Error(), refused, "toolrack %v", args)
 		}
 	}
+
+	// Trusting a file is refused to a program, before anything is read.
+	out, _, err := h.run("trust")
+	require.ErrorContains(t, err, refused)
+	require.Empty(t, out)
+	_, _, err = h.run("trust", "--help")
+	require.NoError(t, err)
 }
 
 func TestMCPNeedsAServerThatOffersIt(t *testing.T) {

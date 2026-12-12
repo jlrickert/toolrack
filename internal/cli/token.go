@@ -15,11 +15,11 @@ import (
 	"github.com/jlrickert/toolrack/internal/api"
 )
 
-// The token commands make, list and end access tokens. They run with
-// nobody at a terminal, because what starts agents is often a script: it
-// makes a token for each one, held to a rack and soon expired, and ends it
-// when the agent is done. The server says who may: a person's sign-in or a
-// token they let manage, and never a token made for an agent.
+// The token commands make, list and end access tokens. What starts agents
+// is often a script: it makes a token for each one, held to a rack and
+// soon expired, and ends it when the agent is done. The server says who
+// may: a person's sign-in or a token they let manage, and never a token
+// made for an agent.
 
 func (a *app) tokenCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -35,7 +35,6 @@ needs: what a token may do is what protects you from the agent holding it.
 These commands run in a script as well as at a terminal. They act with
 your sign-in, or with the token in ` + EnvToken + ` when it may manage. A token
 made for an agent can do none of this.`,
-		Annotations: map[string]string{unattendedAnnotation: "true"},
 	}
 	cmd.AddCommand(a.tokenCreateCmd(), a.tokenListCmd(), a.tokenRevokeCmd())
 	return cmd

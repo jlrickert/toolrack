@@ -105,7 +105,8 @@ hours; for longer, set the tool's mode. It never turns on a tool that is off.
 
 "toolrack raises" lists what is raised, and "toolrack lower" ends a raise.
 
-Run it yourself, at a terminal: an agent does not raise its own tools.`,
+Raising is a managing act. The server refuses it to a token made for an
+agent, so an agent given such a token does not raise its own tools.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, rack, err := a.raiseRack(rack)
