@@ -90,6 +90,8 @@ A page that has its place and is not built yet is marked **planned**, in the nav
 
 **Calls** lists each call an agent made through the namespace: when, the tool and its connection, the rack it came through, who it was made for, which access token or command-line sign-in made it, how it ended, and how long it took. Filter it by a word in the tool's name and by how the call ended. It shows 50 calls a page; **Older** goes further back. A call's arguments and its result are not kept, so they are not shown.
 
+In a [shared namespace](#shared-namespaces) the page is its record for audit. Every call made through the namespace is there, whoever's agent made it, and each names the person it was made for: follow a name to see that person's calls alone, and **Show everybody's** to go back. It keeps naming somebody who has since left. The page is for the namespace's owners and administrators; a member is not shown it, their own calls included. Nothing a person does in their own namespace is ever listed in a shared one.
+
 [Users and sign-in](users.md) covers accounts, the first administrator, and passwords.
 
 The interface has two areas, and the navigation lists the pages of the one you are in.

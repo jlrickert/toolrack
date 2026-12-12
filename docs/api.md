@@ -95,7 +95,7 @@ Inviting, withdrawing, changing a role, removing, and every change to a group or
 | `POST /api/v1/namespaces/~/connections/NAME/tools` | Decides about several tools in one request: modes to set, and changed definitions to accept. |
 | `GET /api/v1/namespaces/~/connections/NAME/tools/ID` | One tool, by its `id`, with [everything its server says about it](connections.md#what-a-server-says-about-a-tool) and its mode in the default rack, or in the one `rack` names. |
 | `DELETE /api/v1/namespaces/~/connections/NAME` | Removes the connection, its tools and its credential. |
-| `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first, each with its rack. `outcome` and `q` narrow them. |
+| `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first, each with its rack and the `username` it was made for. `outcome` and `q` narrow them, and `by=USERNAME` to one person's, which is of use in a shared namespace. |
 | `GET /api/v1/namespaces/~/drafts` | The namespace's [drafts](drafts.md), open ones first. `state`, `q`, `limit` and `offset` choose which. |
 | `GET /api/v1/namespaces/~/drafts/ID` | One draft with its steps. |
 | `POST /api/v1/namespaces/~/drafts/ID/apply` | Starts the steps you name, of the version you read. Answers 202: the steps run afterwards. |
