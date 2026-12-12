@@ -154,7 +154,7 @@ A sign-in acts as you. Through the [REST API](api.md) it may do everything you m
 
 An access token lets a script or an agent act as you. It looks like `trk_` followed by 64 characters.
 
-You make one on your account page, give it a name, choose the [rack](connections.md#racks) it is for, when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. The racks offered are those of your own namespace and of the shared namespaces you run. An agent that uses the token is given that rack and no other, and removing the rack, or the shared namespace it is in, revokes the token. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
+You make one on your account page, give it a name, choose the [rack](connections.md#racks) it is for, when it expires (in 30 days, 90 days, a year, or never) and whether it **may manage**. The racks offered are those of your own namespace and of the shared namespaces you are in. An agent that uses the token is given that rack and no other, and removing the rack, or the shared namespace it is in, revokes the token. So does leaving that namespace or being removed from it. The page shows a new token once. Copy it then; toolrack keeps only a hash and cannot show it again.
 
 The `toolrack token` commands do the same from a terminal or a script:
 
@@ -218,7 +218,7 @@ Administrators manage accounts at `/admin/users`:
 
 Usernames are 1 to 63 lower-case letters, digits, dots, hyphens, or underscores, and start with a letter or digit. Capital letters are folded to lower case, so `Sam` and `sam` are the same user.
 
-Administrators also decide who makes [shared namespaces](web-interface.md#shared-namespaces), at `/admin/namespaces`: they make one for a user, who becomes its owner, and can let every user make their own, up to a number each. Being an administrator opens no namespace: one they made for someone else is not found for them.
+Administrators also decide who makes [shared namespaces](web-interface.md#shared-namespaces), at `/admin/namespaces`: they make one for a user, who becomes its owner, and can let every user make their own, up to a number each. Being an administrator opens no namespace: one they made for someone else is not found for them. Who is in a shared namespace is decided in it, by [invitation](web-interface.md#members), and not by an administrator of the server.
 
 toolrack always keeps one enabled administrator. It refuses to disable the last one or remove their grant; make someone else an administrator first.
 

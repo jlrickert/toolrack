@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `/` | Anyone | Not signed in: what toolrack is, and the way to sign in. Signed in: it takes you to your namespace, `/@you`. |
 | `/login` | Anyone | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured. |
-| `/namespaces` | Signed-in users | The namespaces you are in: your own and the shared ones, each with your role. **New namespace** is here when you may make one. |
+| `/namespaces` | Signed-in users | The namespaces you are in: your own and the shared ones, each with your role, and the invitations that wait for your answer. **New namespace** is here when you may make one. |
 | `/@NAME` | Its owner | The namespace's overview: what needs your attention, its connections, and how to connect an agent. For a shared namespace also your role in it and, for an owner, its removal. |
 | `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, and the [hosted services](hosted.md) this server offers. |
 | `/@NAME/connections/CONNECTION` | Its owner | One connection, by its name: its state, its tools, the racks that include it, tools that changed, and its credential, the relay it is served through, or, for a hosted connection, its account. |
@@ -43,10 +43,29 @@ A **shared namespace** is nobody's own. It has members, and what is added to it 
 - **Who makes one.** An administrator, under **Administration**, **Namespaces**: they name it and the user who becomes its **owner**. The administrator is not in a namespace they made for someone else, and cannot open it. On the same page an administrator can let every person make their own, up to a number for each person (10 unless changed). **New namespace** then appears on everyone's `/namespaces` page.
 - **Its name** follows the rule for usernames, and usernames and namespaces share their names: a namespace cannot take a user's name, nor a user a namespace's. It cannot be changed later.
 - **What it has.** Connections to servers by their address, racks, drafts and calls, as your own namespace has. It starts with one rack, `default`. Relays, projects and hosted connections stay in each person's own namespace, so a shared namespace has no **Relays** page.
-- **Tokens.** Your account page offers the racks of the shared namespaces you run when you make an access token. An agent given such a token is served that rack.
+- **Tokens.** Your account page offers the racks of the shared namespaces you are in when you make an access token. An agent given such a token is served that rack.
 - **Removing one.** Its owner removes it from its overview. Its connections and their credentials, its racks, its drafts and its record of calls go with it, and the tokens made for its racks stop working.
 
-**Members**, **Groups** and **Policies** are under **Sharing** in a shared namespace's navigation, and are [planned](#planned-pages): today a shared namespace has the one owner it was made for.
+**Groups** and **Policies** are under **Sharing** in a shared namespace's navigation, and are [planned](#planned-pages).
+
+### Members
+
+Everybody in a shared namespace has one of three roles.
+
+| Role | What they do there |
+| --- | --- |
+| Member | Uses it: opens it, sees the names of its racks and who is in it, makes an access token for one of its racks, and has an agent served that rack. Its connections, tools, drafts and record of calls are not shown to them. |
+| Administrator | Also runs it: everything a person does in their own namespace, and inviting, changing a role, and removing a member. |
+| Owner | Also removes the namespace, and makes, unmakes or removes an owner. |
+
+Until policies are built, a member may be served any rack of the namespace.
+
+- **Joining.** An owner or administrator presses **Invite** on the **Members** page and types a username, as a member or as an administrator. The answer is the same whether or not anybody has that username, and the invitation is listed until it is answered or withdrawn. It waits for the person who had the username when it was sent: somebody who takes the name later does not get it.
+- **Answering.** A count beside **All namespaces** says an invitation waits. The person accepts or declines it on `/namespaces`, and is shown nothing of the namespace until they accept. Nobody is put in a namespace by somebody else.
+- **Roles.** Those who run the namespace change a member's role on the Members page. Only an owner makes somebody an owner or changes an owner's role. A namespace keeps at least one owner: the last one can neither step down nor leave.
+- **Leaving and removing.** Anybody leaves from the Members page, and those who run the namespace remove a member there; only an owner removes an owner. Either way the access tokens that person made for the namespace's racks stop working at once, and what they added to the namespace stays.
+
+A member's navigation has **Overview**, **Racks** and **Members**. The other pages answer "refused" for them.
 
 ## Planned pages
 

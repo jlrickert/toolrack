@@ -53,7 +53,7 @@ For an agent that starts MCP servers as programs and talks to them over standard
 
 An agent is given one rack at a time. Which one is decided where the agent runs, and never by a message the agent sends: nothing in MCP can name a rack.
 
-**With an access token that cannot manage**, the rack is the one the token was made for: one of your own, or one of a [shared namespace](web-interface.md#shared-namespaces) you run. Such a token is given no other rack: a request that names a different one is refused. This is the credential to give an agent that must stay in one rack.
+**With an access token that cannot manage**, the rack is the one the token was made for: one of your own, or one of a [shared namespace](web-interface.md#shared-namespaces) you are in. Such a token is given no other rack: a request that names a different one is refused. This is the credential to give an agent that must stay in one rack.
 
 **With your sign-in, or an access token you made to manage**, `toolrack mcp` asks for the first of these that names a rack:
 

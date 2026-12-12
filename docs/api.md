@@ -40,6 +40,23 @@ What you connect belongs to a namespace, and yours carries your username. In an 
 
 These three need a sign-in or a token that may manage, like every change below. A server whose `capabilities` include `shared-namespaces` has them.
 
+### Members
+
+A shared namespace's [members](web-interface.md#members) are below its address. A server whose `capabilities` include `members` has these.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/namespaces/NAME/members` | Who is in it, as `{"members": [...], "invitations": [...]}`: each member's `username`, `name`, `role` and `since`. The invitations that wait are listed for an owner or administrator, and empty for a member. |
+| `POST /api/v1/namespaces/NAME/invitations` | Invites a username: `{"username": "sam", "role": "member"}`, the role being `member` or `administrator`. The answer is the same whether or not anybody has that username. Inviting a name again changes the role its invitation is for. |
+| `DELETE /api/v1/namespaces/NAME/invitations/ID` | Withdraws an invitation. |
+| `PATCH /api/v1/namespaces/NAME/members/USERNAME` | Gives a member a role: `{"role": "administrator"}`. Only an owner makes or unmakes an owner, and the last owner stays one: status 422 otherwise. |
+| `DELETE /api/v1/namespaces/NAME/members/USERNAME` | Removes somebody else. The tokens they made for its racks stop working. Only an owner removes an owner. |
+| `DELETE /api/v1/namespaces/NAME/membership` | Leaves the namespace. Refused with status 422 for its last owner. |
+| `GET /api/v1/account/invitations` | The invitations that wait for your answer, as `{"invitations": [...]}`: each with its `id`, the `namespace`, the `role` and who it is `invited_by`. |
+| `POST /api/v1/account/invitations/ID` | Answers one: `{"accept": true}` or `{"accept": false}`. It answers with the namespace, and with your `role` in it when you accepted. |
+
+Inviting, withdrawing, changing a role and removing need an owner's or administrator's sign-in or token that may manage. Answering an invitation and leaving are yours alone: they need a sign-in, and no token does them. A member's requests for what the namespace holds, its connections, drafts and calls, answer 403.
+
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/namespaces/~` | The namespace at a glance: its connections, each with its state and tool counts, and the hosted services you may add a hosted connection to, listed as `connectors`. |
@@ -147,7 +164,7 @@ Reading drafts needs a credential that reads. Applying, sending back and discard
 | --- | --- |
 | `GET /api/v1/account` | Who you are, where you are signed in, and your tokens. |
 | `GET /api/v1/account/tokens` | Your tokens that still work, the newest first, as `{"tokens": [...]}`. Never a token itself. |
-| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it: a rack of your own namespace by its name, or one of a shared namespace you run by its address, `"@team/review"`. A token that manages is held to no rack, so one with a `"rack"` other than your own `default` is refused with status 422. |
+| `POST /api/v1/account/tokens` | Makes an access token. `expires_in` is in seconds; leave it out for one that does not expire. `"manage": true` lets it manage. `"rack"` names the rack it is for, `default` without it: a rack of your own namespace by its name, or one of a shared namespace you are in by its address, `"@team/review"`. A token that manages is held to no rack, so one with a `"rack"` other than your own `default` is refused with status 422. |
 | `DELETE /api/v1/account/tokens/ID` | Revokes a token. The `id` is in the list and in the answer to making one. |
 | `POST /api/v1/account/sign-ins` | Approves or denies a `toolrack login` that shows a code: `{"user_code": "ABCD-EFGH", "approve": true}`. |
 | `DELETE /api/v1/account/sign-ins/ID` | Signs a machine out. |
