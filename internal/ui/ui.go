@@ -172,6 +172,7 @@ type templates struct {
 	drafts, draft                                     *template.Template
 	login, signedOut, device, password, account       *template.Template
 	username, namespaces, sharing, members, groups    *template.Template
+	policies                                          *template.Template
 	status, users, user, extension, gallery           *template.Template
 }
 
@@ -209,6 +210,7 @@ func parseTemplates() templates {
 		sharing:        parse("sharing.html"),
 		members:        parse("members.html"),
 		groups:         parse("groups.html"),
+		policies:       parse("policies.html"),
 		// The status page holds the fragment that refreshes it.
 		status:    parse("status.html", "admin.html"),
 		users:     parse("users.html"),

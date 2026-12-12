@@ -28,8 +28,13 @@
     </dl>
     {{- if .Data.Runs}}
     <p class="hint">What is added here belongs to the namespace and not to the person who added it. It takes connections to servers by their address: relays, projects and connectors stay in each person's own namespace.</p>
+    {{- if .Data.HasTools}}
+    <p class="hint">Its members are given the racks its <a href="{{.Data.PoliciesURL}}">policies</a> say. A new namespace gives <code>default</code> to all of them.</p>
+    {{- end}}
+    {{- else if .Data.Rack}}
+    <p class="hint">As a member you use the <a href="{{.Data.RacksURL}}">racks</a> you are given here: give one to an agent, as below. What the namespace holds, and who is given which rack, is for its owners and administrators.</p>
     {{- else}}
-    <p class="hint">As a member you use this namespace's <a href="{{.Data.RacksURL}}">racks</a>: give one to an agent, as below. What the namespace holds, and who may use it, is for its owners and administrators.</p>
+    <p class="hint">You are given no rack of this namespace yet, so an agent of yours is served nothing here. Its owners and administrators decide who is given which.</p>
     {{- end}}
     {{- with .Data.RemoveURL}}
     <div class="actions">
@@ -62,6 +67,7 @@
 </section>
 {{- end}}
 
+{{- if .Data.Rack}}
 <section class="unit" id="agents">
   <div class="unit-label"><h2>Connect an agent</h2>
     <div class="help">
@@ -84,13 +90,14 @@
     <dl class="facts">
       <dt>Over HTTP</dt><dd>Give the agent this MCP address, and an <a href="/account">access token</a> as its bearer token: <code>{{.Data.AgentAddress}}</code></dd>
       {{- if .Data.Shared}}
-      <dt>As a program</dt><dd>Run <code>toolrack login</code> once, then have the agent start <code>toolrack mcp --rack @{{.Data.Name}}/default</code>. Without the rack it is given your own.</dd>
+      <dt>As a program</dt><dd>Run <code>toolrack login</code> once, then have the agent start <code>toolrack mcp --rack @{{.Data.Name}}/{{.Data.Rack}}</code>. Without the rack it is given your own.</dd>
       {{- else}}
       <dt>As a program</dt><dd>Run <code>toolrack login</code> once, then have the agent start <code>toolrack mcp</code>.</dd>
       {{- end}}
     </dl>
   </div>
 </section>
+{{- end}}
 {{- else}}
 <section class="unit">
   <div class="unit-label"><h2>You</h2></div>

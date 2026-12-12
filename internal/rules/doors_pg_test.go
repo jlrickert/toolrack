@@ -732,6 +732,31 @@ var workflows = []workflow{
 		page: &request{method: "POST", path: "/@{me}/groups/absent/members/absent/remove", form: none},
 	},
 	{
+		name: "list who is given a namespace's racks", kind: read, method: "Policies",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Policies(ctx, a, ns)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/policies"},
+		page: &request{method: "GET", path: "/@{me}/policies"},
+	},
+	{
+		name: "give a rack to members", kind: manage, method: "GiveRack",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.GiveRack(ctx, a, ns, "absent", core.Grantee{Everyone: true})
+		},
+		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/policies/absent/everyone"},
+		page: &request{method: "POST", path: "/@{me}/policies/absent/give", form: form("to", "everyone")},
+	},
+	{
+		name: "take a rack back from members", kind: manage, method: "TakeRack",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.TakeRack(ctx, a, ns, "absent", core.Grantee{Everyone: true})
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/policies/absent/everyone"},
+		page: &request{method: "POST", path: "/@{me}/policies/absent/take", form: form("to", "everyone")},
+	},
+	{
 		// once: asked of a shared namespace by one of several in it, they
 		// would be out of it.
 		name: "leave a namespace", kind: account, method: "LeaveNamespace", once: true,

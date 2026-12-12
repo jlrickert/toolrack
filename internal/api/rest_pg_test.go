@@ -103,8 +103,8 @@ func TestAProgramWorksWithSharedNamespacesOverREST(t *testing.T) {
 	require.True(t, api.IsProblem(err, api.ProblemNotFound))
 }
 
-// Rule: a program runs a shared namespace's members and groups as the
-// pages do. The
+// Rule: a program runs a shared namespace's members, groups and policies
+// as the pages do. The
 // CLI's sign-in invites, and the person invited lists what waits for them
 // and answers; a member reads who is in the namespace and changes nobody;
 // and a person leaves at the namespace's membership.
@@ -166,6 +166,29 @@ func TestAProgramRunsMembersOverREST(t *testing.T) {
 	_, err = invited.Groups(ctx, "team")
 	require.True(t, api.IsProblem(err, api.ProblemRefused))
 	require.True(t, api.IsProblem(invited.RemoveGroupMember(ctx, "team", "reviewers", "sam"), api.ProblemRefused))
+	// Policies: who is given which rack. A member is given default with
+	// everybody, and the new rack once its group is.
+	_, err = owner.AddRack(ctx, "team", "review")
+	require.NoError(t, err)
+	_, err = invited.CreateToken(ctx, api.NewToken{Name: "reviewer", Rack: "@team/review"})
+	require.True(t, api.IsProblem(err, api.ProblemNotFound), "a rack a member is not given is not there for them")
+	require.NoError(t, owner.GiveRack(ctx, "team", "review", api.Grantee{Group: "reviewers"}))
+	require.True(t, api.IsProblem(owner.GiveRack(ctx, "team", "review", api.Grantee{Member: "nobody"}), api.ProblemInvalid))
+	require.True(t, api.IsProblem(owner.GiveRack(ctx, "team", "nothing", api.Grantee{Everyone: true}), api.ProblemNotFound))
+	policies, err := owner.Policies(ctx, "team")
+	require.NoError(t, err)
+	require.Equal(t, api.Policies{Policies: []api.Policy{
+		{Rack: "default", Everyone: true, Groups: []string{}, Members: []string{}},
+		{Rack: "review", Groups: []string{"reviewers"}, Members: []string{}},
+	}}, policies)
+	_, err = invited.CreateToken(ctx, api.NewToken{Name: "reviewer", Rack: "@team/review"})
+	require.NoError(t, err)
+	_, err = invited.Policies(ctx, "team")
+	require.True(t, api.IsProblem(err, api.ProblemRefused))
+	require.True(t, api.IsProblem(invited.GiveRack(ctx, "team", "review", api.Grantee{Member: "sam"}), api.ProblemRefused))
+	require.NoError(t, owner.TakeRack(ctx, "team", "review", api.Grantee{Group: "reviewers"}))
+	require.True(t, api.IsProblem(owner.TakeRack(ctx, "team", "review", api.Grantee{Group: "reviewers"}), api.ProblemNotFound))
+
 	require.NoError(t, owner.RemoveGroupMember(ctx, "team", "reviewers", "sam"))
 	require.NoError(t, owner.RemoveGroup(ctx, "team", "reviewers"))
 	require.True(t, api.IsProblem(owner.RemoveGroup(ctx, "team", "reviewers"), api.ProblemNotFound))

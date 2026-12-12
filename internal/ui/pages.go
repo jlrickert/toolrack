@@ -80,10 +80,7 @@ func namespacePages() []page {
 		{Title: "Calls", Path: callsPath, tools: true, runs: true, mount: (*handler).mountCalls},
 		{Title: "Members", Path: membersPath, Group: "Sharing", shared: true, mount: (*handler).mountMembers},
 		{Title: "Groups", Path: groupsPath, Group: "Sharing", shared: true, runs: true, mount: (*handler).mountGroups},
-		{
-			Title: "Policies", Path: "/policies", Group: "Sharing", shared: true, runs: true,
-			Will: "Which racks each member or group is given. A policy names racks and never a tool: what a rack offers is set on the rack.",
-		},
+		{Title: "Policies", Path: policiesPath, Group: "Sharing", tools: true, shared: true, runs: true, mount: (*handler).mountPolicies},
 	}
 }
 

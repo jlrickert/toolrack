@@ -71,7 +71,7 @@ func TestMembersAreRunOnPages(t *testing.T) {
 	_, body = sam.get("/@team?notice=invitation-accepted")
 	require.Contains(t, body, "You are in the namespace now.")
 	require.Contains(t, body, `<dt>Your role</dt><dd>member</dd>`)
-	require.Contains(t, body, "As a member you use this namespace")
+	require.Contains(t, body, "As a member you use the")
 	require.NotContains(t, body, "New connection")
 	require.NotContains(t, body, `href="/@team/connections"`)
 	require.NotContains(t, body, `<span class="count">`, "no invitation waits any more")

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jlrickert/toolrack/internal/api"
+	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // The page at /, which says what toolrack is to someone who is not signed
@@ -47,6 +48,13 @@ type overviewData struct {
 	// Runs is false for a plain member of a shared namespace, who is
 	// shown none of what it holds.
 	Runs bool
+	// Rack is the rack the page tells a person to start an agent with in
+	// a shared namespace: default, or for a member the first they are
+	// given. It is empty for a member who is given none.
+	Rack string
+	// PoliciesURL is where those who run a shared namespace say who is
+	// given which rack.
+	PoliciesURL string
 }
 
 // serveOverview shows a namespace: what waits for its owner, its
@@ -92,6 +100,13 @@ func (h *handler) renderOverview(w http.ResponseWriter, r *http.Request, problem
 	}
 	data.ConnectionsURL, data.RacksURL = connectionsURL(name), racksURL(name)
 	data.Shared, data.Name, data.Role = in.Shared(), name, in.Role
+	data.Rack, data.PoliciesURL = core.DefaultRack, policiesURL(name)
+	if !in.Uses(core.DefaultRack) {
+		data.Rack = ""
+		if len(in.Given) > 0 {
+			data.Rack = in.Given[0]
+		}
+	}
 	if in.Owner() {
 		data.RemoveURL = namespaceURL(name) + removePath
 	}

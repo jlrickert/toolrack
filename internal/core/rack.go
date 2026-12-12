@@ -91,6 +91,10 @@ func (s *Service) ServeProject(ctx context.Context, a Actor, address, project st
 	if err != nil {
 		return Actor{}, err
 	}
+	if !ns.Uses(name) {
+		// A rack a member is not given is, to them, not there.
+		return Actor{}, ErrNotFound
+	}
 	served := Served{Namespace: ns, Name: DefaultRack}
 	if name != "" && name != DefaultRack {
 		r, err := s.gateway.Rack(ctx, ns.ID, name)
@@ -125,6 +129,10 @@ func (s *Service) serveToken(a Actor, namespace, name string) (Actor, error) {
 	}
 	if ns.Name != t.RackNamespace || (name != "" && name != t.Rack) {
 		return Actor{}, ErrRefused
+	}
+	if !ns.Uses(t.Rack) {
+		// The rack it was made for is no longer given to its person.
+		return Actor{}, ErrNotFound
 	}
 	a.rack = &Served{Namespace: ns, Name: t.Rack, id: t.RackID}
 	return a, nil
@@ -166,8 +174,9 @@ func (s *Service) Racks(ctx context.Context, a Actor, namespace string) (RacksVi
 		return RacksView{}, err
 	}
 	if !ns.Runs() {
-		// A member sees the racks' names. How many tokens were made for
-		// one is for those who run the namespace.
+		// A member sees the names of the racks they are given. How many
+		// tokens were made for one is for those who run the namespace.
+		v.Racks = slices.DeleteFunc(v.Racks, func(r Rack) bool { return !ns.Uses(r.Name) })
 		for i := range v.Racks {
 			v.Racks[i].Tokens = 0
 		}

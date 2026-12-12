@@ -45,13 +45,24 @@ type Membership struct {
 	NamespaceID int64  `json:"id"`
 	Name        string `json:"name"`
 	Role        string `json:"role"`
+	// Racks are the names of the namespace's racks a plain member is
+	// given by its policies: by name, as one of a group, or with
+	// everybody. It is empty for those who run the namespace, who use
+	// every rack of it.
+	Racks []string `json:"racks"`
 }
 
 // memberships reads the shared namespaces of the user a query is about, by
 // name, as JSON, and how many invitations wait for them. of is that user's
 // id in the query.
 func memberships(of string) string {
-	return `COALESCE((SELECT json_agg(json_build_object('id', sn.id, 'name', sn.name, 'role', nm.role) ORDER BY sn.name)
+	return `COALESCE((SELECT json_agg(json_build_object('id', sn.id, 'name', sn.name, 'role', nm.role,
+			'racks', CASE WHEN nm.role = '` + RoleMember + `' THEN (SELECT COALESCE(json_agg(DISTINCT gr.name), '[]'::json)
+				FROM toolrack.rack_grants g JOIN toolrack.racks gr ON gr.id = g.rack_id
+				WHERE g.namespace_id = nm.namespace_id AND (g.everyone OR g.user_id = nm.user_id
+					OR g.group_id IN (SELECT gm.group_id FROM toolrack.namespace_group_members gm
+						WHERE gm.namespace_id = nm.namespace_id AND gm.user_id = nm.user_id)))
+				ELSE '[]'::json END) ORDER BY sn.name)
 		FROM toolrack.namespace_members nm JOIN toolrack.namespaces sn ON sn.id = nm.namespace_id
 		WHERE nm.user_id = ` + of + `), '[]'::json),
 		(SELECT count(*) FROM toolrack.namespace_invitations ni WHERE ni.user_id = ` + of + `)`
@@ -125,7 +136,9 @@ func (s *Service) MakeNamespace(ctx context.Context, name string, ownerID int64,
 		case err != nil:
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO toolrack.racks (namespace_id, name) VALUES ($1, '`+DefaultRack+`')`, m.NamespaceID); err != nil {
+		// It starts with one rack, given to all of its members.
+		if _, err := tx.Exec(ctx, `WITH r AS (INSERT INTO toolrack.racks (namespace_id, name) VALUES ($1, '`+DefaultRack+`') RETURNING id)
+			INSERT INTO toolrack.rack_grants (namespace_id, rack_id, everyone) SELECT $1, r.id, true FROM r`, m.NamespaceID); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO toolrack.namespace_members (namespace_id, user_id, role) VALUES ($1, $2, '`+RoleOwner+`')`, m.NamespaceID, ownerID)

@@ -454,6 +454,31 @@ type NewGroup struct {
 	Name string `json:"name"`
 }
 
+// Policy is who one rack of a shared namespace is given to. Its owners and
+// administrators use every rack and are not listed.
+type Policy struct {
+	Rack string `json:"rack"`
+	// Everyone is true when every member of the namespace is given it.
+	Everyone bool `json:"everyone"`
+	// Groups and Members are the groups and the members given it by name.
+	Groups  []string `json:"groups"`
+	Members []string `json:"members"`
+}
+
+// Policies has one policy for each rack of a shared namespace, the default
+// rack first.
+type Policies struct {
+	Policies []Policy `json:"policies"`
+}
+
+// Grantee is who a rack is given to or taken back from: everybody, one
+// group, or one member. Exactly one is set.
+type Grantee struct {
+	Everyone bool
+	Group    string
+	Member   string
+}
+
 // Invitations are the invitations that wait for the caller's answer.
 type Invitations struct {
 	Invitations []Invitation `json:"invitations"`

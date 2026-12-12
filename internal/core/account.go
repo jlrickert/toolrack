@@ -208,7 +208,11 @@ func (s *Service) Account(ctx context.Context, a Actor) (AccountView, error) {
 	}
 	in := []Namespace{{ID: a.Person.NamespaceID, Name: a.Person.Username, Personal: true}}
 	for _, m := range a.Person.Shared {
-		in = append(in, Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role})
+		ns := Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role}
+		if !ns.Runs() {
+			ns.Given = m.Racks
+		}
+		in = append(in, ns)
 	}
 	ids := make([]int64, len(in))
 	for i, ns := range in {
@@ -220,6 +224,9 @@ func (s *Service) Account(ctx context.Context, a Actor) (AccountView, error) {
 	}
 	for _, ns := range in {
 		for _, r := range racks[ns.ID] {
+			if !ns.Uses(r.Name) {
+				continue
+			}
 			v.Racks = append(v.Racks, TokenRack{Namespace: ns.Name, Own: ns.Personal, Name: r.Name})
 		}
 	}
@@ -281,6 +288,10 @@ func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string,
 	ns, err := s.authorize(a, Use, in)
 	if err != nil {
 		return "", Token{}, err
+	}
+	if !ns.Uses(name) {
+		// A rack a member is not given is, to them, not there.
+		return "", Token{}, ErrNotFound
 	}
 	named := name != "" && name != DefaultRack
 	if n.Manage && (named || ns.Shared()) {

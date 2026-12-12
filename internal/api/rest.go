@@ -75,6 +75,9 @@ const (
 	// CapGroups: a shared namespace has groups of its members below its
 	// address.
 	CapGroups = "groups"
+	// CapPolicies: a shared namespace says who is given each of its racks
+	// below its address.
+	CapPolicies = "policies"
 )
 
 // maxBodyBytes bounds a request's JSON body.
@@ -129,6 +132,11 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Delete("/groups/{group}", h.removeGroup)
 			r.Put("/groups/{group}/members/{member}", h.addGroupMember)
 			r.Delete("/groups/{group}/members/{member}", h.removeGroupMember)
+			r.Get("/policies", h.policies)
+			for _, to := range []string{"/everyone", "/groups/{group}", "/members/{member}"} {
+				r.Put("/policies/{rack}"+to, h.giveRack)
+				r.Delete("/policies/{rack}"+to, h.takeRack)
+			}
 			r.Get("/calls", h.calls)
 			r.Get("/racks", h.racks)
 			r.Post("/racks", h.addRack)
@@ -516,6 +524,42 @@ func (h *rest) addGroupMember(w http.ResponseWriter, r *http.Request) {
 
 func (h *rest) removeGroupMember(w http.ResponseWriter, r *http.Request) {
 	if h.fail(w, r, h.core.RemoveGroupMember(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "group"), chi.URLParam(r, "member"))) {
+		return
+	}
+	h.done(w)
+}
+
+// A shared namespace's policies.
+
+func (h *rest) policies(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Policies(r.Context(), actor(r), namespaceIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := Policies{Policies: make([]Policy, 0, len(v.Policies))}
+	for _, p := range v.Policies {
+		out.Policies = append(out.Policies, Policy{Rack: p.Rack, Everyone: p.Everyone, Groups: p.Groups, Members: p.Members})
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+// grantee reads who a rack is given to from a policy's address: a group
+// or a member when it names one, and everybody otherwise.
+func grantee(r *http.Request) core.Grantee {
+	g := core.Grantee{Group: chi.URLParam(r, "group"), Member: chi.URLParam(r, "member")}
+	g.Everyone = g.Group == "" && g.Member == ""
+	return g
+}
+
+func (h *rest) giveRack(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.GiveRack(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"), grantee(r))) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) takeRack(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.TakeRack(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "rack"), grantee(r))) {
 		return
 	}
 	h.done(w)

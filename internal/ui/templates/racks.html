@@ -16,6 +16,9 @@
 {{- end}}
 <section class="unit">
   <div class="unit-body">
+    {{- if not .Data.Racks}}
+    <p class="empty">You are given no rack of this namespace yet. Its owners and administrators decide who is given which.</p>
+    {{- else}}
     <div class="scroll" role="region" aria-label="Racks" tabindex="0">
       <table class="data collapse">
         <thead>
@@ -35,6 +38,7 @@
         </tbody>
       </table>
     </div>
+    {{- end}}
   </div>
 </section>
 

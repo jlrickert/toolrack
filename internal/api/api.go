@@ -40,7 +40,7 @@ const ServerInfoPath = "/api/v1/server"
 
 // Core lists the capabilities every toolrackd offers. A feature adds its name
 // here in the change that ships it. See the package comment for the rules.
-var Core = []string{CapDeviceLogin, CapTokens, CapGateway, CapRelay, CapAccounts, CapNamespaces, CapRacks, CapConnectors, CapDrafts, CapRaises, CapProjects, CapShared, CapMembers, CapGroups}
+var Core = []string{CapDeviceLogin, CapTokens, CapGateway, CapRelay, CapAccounts, CapNamespaces, CapRacks, CapConnectors, CapDrafts, CapRaises, CapProjects, CapShared, CapMembers, CapGroups, CapPolicies}
 
 // CoreRetired lists capabilities toolrackd offered once and no longer does.
 var CoreRetired = []string{}

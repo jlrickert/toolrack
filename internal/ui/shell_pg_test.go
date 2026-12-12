@@ -89,7 +89,9 @@ func TestAnotherNamespacesPagesAreNotFound(t *testing.T) {
 }
 
 // Rule: a planned page says that it is not built and what it will hold. It
-// shows nothing made up: no table and no form.
+// shows nothing made up: no table and no form. Every page of a namespace
+// is built today, so this holds whichever is added to the list as planned
+// next.
 func TestAPlannedPageSaysSoAndShowsNothingMadeUp(t *testing.T) {
 	env := authtest.New(t)
 	pat := env.User(t, "pat", false)
@@ -98,12 +100,10 @@ func TestAPlannedPageSaysSoAndShowsNothingMadeUp(t *testing.T) {
 	b := newBrowser(t, site(t, env))
 	b.signIn("pat", authtest.Password)
 
-	planned := 0
 	for _, p := range ui.SharedNamespacePages(true) {
 		if !p.Planned {
 			continue
 		}
-		planned++
 		path := "/@team" + p.Path
 		_, page := b.get(path)
 		body := mainOf(t, path, page)
@@ -113,7 +113,6 @@ func TestAPlannedPageSaysSoAndShowsNothingMadeUp(t *testing.T) {
 			require.NotContains(t, body, made, path)
 		}
 	}
-	require.Positive(t, planned)
 }
 
 // Rule: a shared namespace has the pages of sharing, and not the pages of

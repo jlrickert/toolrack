@@ -565,6 +565,34 @@ func (c *Client) RemoveGroupMember(ctx context.Context, namespace, group, userna
 	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "groups", group, "members", username), nil, nil)
 }
 
+// Policies lists who each rack of a shared namespace is given to.
+func (c *Client) Policies(ctx context.Context, namespace string) (Policies, error) {
+	var out Policies
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "policies"), nil, &out)
+}
+
+// policyPath is the address of what a rack is given to.
+func policyPath(namespace, rack string, to Grantee) string {
+	switch {
+	case to.Group != "":
+		return namespacePath(namespace, "policies", rack, "groups", to.Group)
+	case to.Member != "":
+		return namespacePath(namespace, "policies", rack, "members", to.Member)
+	}
+	return namespacePath(namespace, "policies", rack, "everyone")
+}
+
+// GiveRack gives a rack of a shared namespace to all its members, to one
+// of its groups, or to one of its members.
+func (c *Client) GiveRack(ctx context.Context, namespace, rack string, to Grantee) error {
+	return c.rest(ctx, http.MethodPut, policyPath(namespace, rack, to), nil, nil)
+}
+
+// TakeRack takes back what GiveRack gave.
+func (c *Client) TakeRack(ctx context.Context, namespace, rack string, from Grantee) error {
+	return c.rest(ctx, http.MethodDelete, policyPath(namespace, rack, from), nil, nil)
+}
+
 // Invitations lists the invitations that wait for the caller's answer.
 func (c *Client) Invitations(ctx context.Context) (Invitations, error) {
 	var out Invitations

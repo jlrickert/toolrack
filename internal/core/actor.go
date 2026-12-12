@@ -154,6 +154,10 @@ type Namespace struct {
 	// Role is the actor's role in a shared namespace: owner, administrator
 	// or member. It is empty in a personal one.
 	Role string
+	// Given are the names of the racks a plain member of a shared
+	// namespace is given by its policies. It is empty for anybody else,
+	// who uses every rack of the namespace.
+	Given []string
 }
 
 // Shared reports whether the namespace has members: it is nobody's own.
@@ -197,6 +201,9 @@ func (s *Service) authorize(a Actor, act Action, namespace string) (Namespace, e
 			return Namespace{}, ErrNotFound
 		}
 		ns = Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role}
+		if !ns.Runs() {
+			ns.Given = m.Racks
+		}
 	}
 	if !a.May(act) {
 		return Namespace{}, ErrRefused

@@ -552,6 +552,8 @@ var (
 	noticeGroupRemoved       = newNotice("group-removed", "The group was removed. Its members are still in the namespace.")
 	noticeGroupMember        = newNotice("group-member", "They are in the group now.")
 	noticeGroupMemberRemoved = newNotice("group-member-removed", "They were taken out of the group, and are still in the namespace.")
+	noticeRackGiven          = newNotice("rack-given", "The rack was given.")
+	noticeRackTaken          = newNotice("rack-taken", "The rack was taken back. Somebody given it another way still has it.")
 	noticeLeft               = newNotice("left", "You left the namespace. The access tokens you made for its racks stopped working.")
 
 	noticeConnectionAdded   = newNotice("connection-added", "The connection was added. Include it in a rack to offer its tools to agents.")
