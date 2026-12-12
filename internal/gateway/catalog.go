@@ -112,7 +112,7 @@ var (
 	sqlPresent = `t.missing_at IS NULL`
 	sqlChanged = `t.hash <> t.accepted_hash AND ` + sqlPresent
 	// sqlMode is the mode a call to a tool meets in the rack.
-	sqlMode = modeSQL("rt", "rc")
+	sqlMode = orProject(modeSQL("rt", "rc"))
 	// sqlLate holds for a tool its server added after its connection's
 	// starting mode was set, and that has no setting of its own.
 	sqlLate = `(rc.rack_id IS NOT NULL AND rt.mode IS NULL AND t.first_seen_at > rc.set_at)`
@@ -135,6 +135,14 @@ func modeSQL(rt, rc string) string {
 		WHEN ` + rt + `.mode IS NOT NULL THEN ` + rt + `.mode
 		WHEN t.first_seen_at <= ` + rc + `.set_at THEN ` + rc + `.mode
 		ELSE '` + ModeOff + `' END)`
+}
+
+// orProject is the mode of a tool, aliased t, of a connection aliased c:
+// the mode its project's file gave it when the connection is a project's,
+// and mode, the SQL for the mode it has in a rack, when it is not. A
+// project's tool is in no rack, and no rack's row changes it.
+func orProject(mode string) string {
+	return `(CASE WHEN c.project_id IS NOT NULL THEN COALESCE(t.project_mode, '` + ModeOff + `') ELSE ` + mode + ` END)`
 }
 
 // objectSchema reports whether schema is a JSON object whose type is
@@ -453,8 +461,8 @@ func (s *Service) store(ctx context.Context, connectionID int64, entries []liste
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	// One listing at a time for a connection. No row means it was removed.
-	var one int
-	if err := tx.QueryRow(ctx, `SELECT 1 FROM toolrack.connections WHERE id = $1 FOR UPDATE`, connectionID).Scan(&one); err != nil {
+	var project bool
+	if err := tx.QueryRow(ctx, `SELECT project_id IS NOT NULL FROM toolrack.connections WHERE id = $1 FOR UPDATE`, connectionID).Scan(&project); err != nil {
 		return fail(err)
 	}
 	// Every tool goes in one trip to the database, however many a server
@@ -490,6 +498,13 @@ func (s *Service) store(ctx context.Context, connectionID int64, entries []liste
 		return fail(err)
 	}
 	r.Missing = int(tag.RowsAffected())
+	// A project's tools take the modes its file gives, with the listing
+	// they came in.
+	if project {
+		if err := s.applyDeclared(ctx, tx, connectionID); err != nil {
+			return fail(err)
+		}
+	}
 	if _, err := tx.Exec(ctx, `UPDATE toolrack.connections SET listed_at = $2, list_failed = false WHERE id = $1`, connectionID, now); err != nil {
 		return fail(err)
 	}
@@ -514,7 +529,7 @@ func rackSQL(n int) string {
 func selectTools(rack int) string {
 	return `SELECT t.id, t.connection_id, t.name, t.title, t.description, t.input_schema, t.read_only,
 		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
-		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `, COALESCE(rt.rule, ''),
+		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `, COALESCE(rt.rule, t.project_rule, ''),
 		t.missing_at, c.name, c.connector, t.feature, ra.until, COALESCE(rt.rule_n, 0),
 		EXISTS (SELECT 1 FROM toolrack.rule_versions rv WHERE rv.tool_id = t.id AND rv.rack_id = ` + rackSQL(rack) + `)` + fromTools(rack) + raiseIn(rackSQL(rack))
 }
@@ -649,7 +664,14 @@ func (s *Service) Tools(ctx context.Context, nsID, connectionID, rackID int64, f
 // for the person userID. rackID zero is the namespace's default rack. A
 // connector's tool is among them only while that person is allowed it.
 func (s *Service) OfferedTools(ctx context.Context, nsID, rackID, userID int64) ([]Tool, error) {
-	rows, err := s.pool.Query(ctx, selectTools(2)+`WHERE `+canUse+` AND `+sqlOffered+` ORDER BY c.name, t.name`, nsID, rackID)
+	return s.OfferedIn(ctx, nsID, rackID, 0, userID)
+}
+
+// OfferedIn is OfferedTools for an agent that works in the project
+// projectID: the tools of that project's servers are among them too, with
+// the modes its file gives. Zero is no project.
+func (s *Service) OfferedIn(ctx context.Context, nsID, rackID, projectID, userID int64) ([]Tool, error) {
+	rows, err := s.pool.Query(ctx, selectTools(2)+`WHERE `+canServe(3)+` AND `+sqlOffered+` ORDER BY c.name, t.name`, nsID, rackID, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: list offered tools: %w", err)
 	}

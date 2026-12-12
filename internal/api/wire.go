@@ -609,6 +609,47 @@ type Rack struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// Projects is a namespace's projects, the one forwarded last first.
+type Projects struct {
+	Projects []Project `json:"projects"`
+}
+
+// Project is a directory on a person's machine whose own MCP servers
+// `toolrack mcp` forwards while an agent works there.
+type Project struct {
+	// Key tells the project from the namespace's others. Label is what the
+	// machine that forwards it calls it, and is that machine's own text.
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	// Connected is whether its servers are being forwarded now, and SeenAt
+	// when they last were.
+	Connected bool      `json:"connected"`
+	SeenAt    time.Time `json:"seen_at"`
+	// Servers counts its servers, and Tools the tools of them an agent
+	// that works in the project is offered.
+	Servers int `json:"servers"`
+	Tools   int `json:"tools"`
+}
+
+func projectOf(p core.Project) Project {
+	return Project{Key: p.Key, Label: p.Label, Connected: p.Connected, SeenAt: p.SeenAt, Servers: p.Servers, Tools: p.Tools}
+}
+
+// ProjectDetail is one project with its servers.
+type ProjectDetail struct {
+	Project Project         `json:"project"`
+	Servers []ProjectServer `json:"servers"`
+}
+
+// ProjectServer is one server of a project. The mode of each of its tools
+// is the one the project's file gives, and nothing here changes it.
+type ProjectServer struct {
+	Name     string     `json:"name"`
+	Online   bool       `json:"online"`
+	ListedAt *time.Time `json:"listed_at,omitempty"`
+	Tools    []Tool     `json:"tools"`
+}
+
 func rackOf(ns core.Namespace, r core.Rack) Rack {
 	return Rack{Name: r.Name, Address: "@" + ns.Name + "/" + r.Name, Tools: r.Tools, Tokens: r.Tokens, CreatedAt: r.CreatedAt}
 }

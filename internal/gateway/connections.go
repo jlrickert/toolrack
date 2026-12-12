@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,7 +70,21 @@ type NewConnection struct {
 // namespace. It is a condition on toolrack.connections aliased c, with the
 // namespace as parameter $1. Whether a person may act for that namespace
 // is the caller's to have settled.
-const canUse = `c.namespace_id = $1`
+//
+// A project's connection is not among them: it is the project's file's to
+// set, and no person's workflow reads or changes one. canServe is what an
+// agent's requests use.
+const canUse = `c.namespace_id = $1 AND c.project_id IS NULL`
+
+// canServe is canUse for what an agent is served: the namespace's own
+// connections, and those of the project whose id is parameter n, or of
+// none when that is zero. A connection of the namespace's own hides a
+// project's of the same name, so a name an agent uses is one tool.
+func canServe(n int) string {
+	p := "$" + strconv.Itoa(n) + "::bigint"
+	return `c.namespace_id = $1 AND (c.project_id IS NULL OR (c.project_id = ` + p + ` AND NOT EXISTS (
+		SELECT 1 FROM toolrack.connections own WHERE own.namespace_id = c.namespace_id AND own.project_id IS NULL AND own.name = c.name)))`
+}
 
 // selectConnections reads connections, aliased c, with their tools counted
 // for the rack whose id is parameter $2, or for the default rack when that
@@ -239,7 +254,7 @@ func (s *Service) insertConnection(ctx context.Context, nsID int64, n newRow) (i
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM toolrack.namespaces WHERE id = $1 FOR UPDATE`, nsID); err != nil {
 		return 0, fmt.Errorf("gateway: add a connection: %w", err)
 	}
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM toolrack.connections WHERE namespace_id = $1`, nsID).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM toolrack.connections WHERE namespace_id = $1 AND project_id IS NULL`, nsID).Scan(&count); err != nil {
 		return 0, fmt.Errorf("gateway: add a connection: %w", err)
 	}
 	if count >= MaxConnections {

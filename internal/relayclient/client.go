@@ -33,6 +33,27 @@ type Options struct {
 	Home    string
 	Logger  *slog.Logger
 	Times   Times
+
+	// Project, when set, makes this the relay of one project: it
+	// registers as that project's and declares Modes, the mode its file
+	// gives each server's tools, in place of an offer. A server Modes does
+	// not name is declared draft.
+	Project *relay.Project
+	Modes   map[string]Modes
+	// StartOnConnect leaves the local servers unstarted until the toolrack
+	// server has taken this relay, so that one it will not have runs
+	// nothing.
+	StartOnConnect bool
+	// OnListed, when set, is told each time the toolrack server was given
+	// a server's tools.
+	OnListed func(server string)
+}
+
+// Modes is the mode of one project server's tools: Mode for each tool that
+// Tools does not name.
+type Modes struct {
+	Mode  string
+	Tools []relay.DeclaredTool
 }
 
 // ErrStopped is what Run returns when the toolrack server told the relay to
@@ -54,6 +75,8 @@ type Relay struct {
 	// changed carries what the local servers report, for whichever
 	// connection is open.
 	changed chan change
+	// begin starts the local servers, once. Run sets it.
+	begin func()
 }
 
 type change struct {
@@ -97,6 +120,29 @@ func (r *Relay) start(ctx context.Context) func() {
 		wg.Go(func() { l.run(ctx) })
 	}
 	return wg.Wait
+}
+
+// declare is every server of the project, with whether it is running now
+// and the modes its file gives.
+func (r *Relay) declare() relay.Declare {
+	var d relay.Declare
+	for _, name := range r.opts.Config.Names() {
+		m, ok := r.opts.Modes[name]
+		if !ok || m.Mode == "" {
+			m.Mode = relay.ModeDraft
+		}
+		d.Servers = append(d.Servers, relay.Declared{Name: name, Up: r.locals[name].up(), Mode: m.Mode, Tools: m.Tools})
+	}
+	return d
+}
+
+// tell sends what the relay offers now: a project's declaration, or the
+// list of the servers that are up.
+func (s *session) tell() error {
+	if s.relay.opts.Project != nil {
+		return s.send(relay.TypeDeclare, 0, s.relay.declare())
+	}
+	return s.send(relay.TypeOffer, 0, s.relay.offer())
 }
 
 // offer is the servers that are running now.
@@ -171,9 +217,20 @@ func (r *Relay) Check(ctx context.Context) []Checked {
 // owner, and a *Refused when the server will not have it.
 func (r *Relay) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
-	wait := r.start(ctx)
-	defer wait()
-	defer cancel()
+	var (
+		once sync.Once
+		wait = func() {}
+	)
+	r.begin = func() { once.Do(func() { wait = r.start(ctx) }) }
+	if !r.opts.StartOnConnect {
+		r.begin()
+	}
+	defer func() {
+		cancel()
+		// Nothing starts them after this.
+		once.Do(func() {})
+		wait()
+	}()
 
 	delay := r.times.RedialMin
 	quiet := false
@@ -259,7 +316,7 @@ func (r *Relay) connect(ctx context.Context) (served bool, err error) {
 	defer cancel()
 	s := &session{relay: r, conn: conn, ctx: ctx, running: map[uint64]context.CancelFunc{}}
 
-	if err := s.send(relay.TypeRegister, 0, relay.Register{Name: r.opts.Name, Versions: relay.Versions}); err != nil {
+	if err := s.send(relay.TypeRegister, 0, relay.Register{Name: r.opts.Name, Versions: relay.Versions, Project: r.opts.Project}); err != nil {
 		return false, err
 	}
 	env, err := s.receive(relay.RegisterWithin)
@@ -273,13 +330,16 @@ func (r *Relay) connect(ctx context.Context) (served bool, err error) {
 		return false, &Refused{"the server speaks a version of the relay protocol this toolrack does not. Run `toolrack update`"}
 	}
 	r.log.Info("connected to the toolrack server", "server", r.opts.Server, "relay", r.opts.Name)
+	if r.begin != nil {
+		r.begin()
+	}
 
 	// Whatever the servers reported while nothing was connected is stale:
 	// the offer sent now is what is true.
 	for len(r.changed) > 0 {
 		<-r.changed
 	}
-	if err := s.send(relay.TypeOffer, 0, r.offer()); err != nil {
+	if err := s.tell(); err != nil {
 		return true, err
 	}
 	go s.forward()
@@ -338,6 +398,9 @@ func (s *session) ended(env relay.Envelope) error {
 	case relay.CodeNameTaken:
 		// It may be this relay's own last connection, which the server has
 		// not yet noticed is gone. So this is tried again.
+		if s.relay.opts.Project != nil {
+			return errors.New("another toolrack is forwarding this project's servers; this one takes over when that one stops")
+		}
 		return fmt.Errorf("a relay named %q is already connected for you; give this one another name with --name if that is a different machine", s.relay.opts.Name)
 	case relay.CodeTooMany:
 		return errors.New("you have as many relays connected as one person can have")
@@ -354,7 +417,7 @@ func (s *session) forward() {
 		case c := <-s.relay.changed:
 			var err error
 			if c.offer {
-				err = s.send(relay.TypeOffer, 0, s.relay.offer())
+				err = s.tell()
 			} else {
 				err = s.send(relay.TypeChanged, 0, relay.Changed{Server: c.server})
 			}
@@ -397,6 +460,9 @@ func (s *session) read() error {
 					return "", nil, relay.Fail(relay.CodeUnknownServer, "")
 				case !l.up():
 					return "", nil, relay.Fail(relay.CodeUnavailable, "")
+				}
+				if told := s.relay.opts.OnListed; told != nil {
+					defer told(req.Server)
 				}
 				return relay.TypeListed, relay.Listed{Tools: l.listing()}, nil
 			})

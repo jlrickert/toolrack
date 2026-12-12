@@ -52,6 +52,12 @@ const (
 	// CapRaises: a draft or custom tool can be raised in a rack, so that
 	// calls to it run at once until a time, below a rack's path.
 	CapRaises = "raises"
+	// CapProjects: a relay may register as a project's (relay protocol
+	// version 2) and declare the modes of its servers' tools; MCPPath
+	// serves the project ProjectHeader names beside the rack; and a
+	// namespace's projects are read and forgotten below NamespacesPath.
+	// `toolrack mcp` needs it to forward a project's servers.
+	CapProjects = "projects"
 )
 
 // maxBodyBytes bounds a request's JSON body.
@@ -101,6 +107,9 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Get("/racks/{rack}/connections/{connection}/tools/{tool}/rule", h.rule)
 			r.Put("/racks/{rack}/connections/{connection}/tools/{tool}/rule/edit", h.editRule)
 			r.Post("/racks/{rack}/connections/{connection}/tools/{tool}/rule/versions", h.submitRule)
+			r.Get("/projects", h.projects)
+			r.Get("/projects/{project}", h.project)
+			r.Delete("/projects/{project}", h.forgetProject)
 			r.Get("/racks/{rack}/raises", h.raises)
 			r.Post("/racks/{rack}/raises", h.raise)
 			r.Delete("/racks/{rack}/raises", h.endRaises)
@@ -364,6 +373,42 @@ func (h *rest) racks(w http.ResponseWriter, r *http.Request) {
 		out.Racks = append(out.Racks, rackOf(v.Namespace, rack))
 	}
 	h.write(w, http.StatusOK, out)
+}
+
+// A namespace's projects.
+
+func (h *rest) projects(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Projects(r.Context(), actor(r), namespaceIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := Projects{Projects: make([]Project, 0, len(v.Projects))}
+	for _, p := range v.Projects {
+		out.Projects = append(out.Projects, projectOf(p))
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) project(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Project(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "project"))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := ProjectDetail{Project: projectOf(v.Project), Servers: make([]ProjectServer, 0, len(v.Servers))}
+	for _, server := range v.Servers {
+		out.Servers = append(out.Servers, ProjectServer{
+			Name: server.Name, Online: server.Online, ListedAt: server.ListedAt,
+			Tools: toolsOf(server.Tools, core.Access{}),
+		})
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) forgetProject(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.ForgetProject(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "project"))) {
+		return
+	}
+	h.done(w)
 }
 
 func (h *rest) rack(w http.ResponseWriter, r *http.Request) {

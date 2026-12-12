@@ -11,6 +11,11 @@
 // is (a command, an address, its environment) stays on the relay's machine
 // and has no place in any message here.
 //
+// A relay that `toolrack mcp` runs for a project registers with that
+// project and sends a Declare in place of an Offer: the project's servers
+// and the mode its file gives each of their tools. That is protocol
+// version 2.
+//
 // Both ends treat the other as hostile: a message is decoded strictly, held
 // to the limits below, and checked before it is used.
 package relay
@@ -23,6 +28,7 @@ import (
 	"regexp"
 	"slices"
 	"time"
+	"unicode/utf8"
 )
 
 // Path is where a relay connects.
@@ -40,6 +46,15 @@ const (
 	MaxNameLen = 32
 	// MaxMessageLen bounds the text of an Error. It is for a log.
 	MaxMessageLen = 1024
+	// MaxProjectServers is how many servers one project may declare, and
+	// MaxDeclaredTools how many tools of one server it may give a mode.
+	MaxProjectServers = 16
+	MaxDeclaredTools  = 256
+	// MaxLabelLen bounds a project's label, MaxToolLen the name of a tool
+	// in a declaration, and MaxRuleLen a rule, in characters.
+	MaxLabelLen = 64
+	MaxToolLen  = 256
+	MaxRuleLen  = 1000
 )
 
 // Times.
@@ -55,7 +70,10 @@ const (
 )
 
 // Versions are the protocol versions this build speaks, oldest first.
-var Versions = []int{1}
+var Versions = []int{1, 2}
+
+// ProjectVersion is the first version a project's relay can speak.
+const ProjectVersion = 2
 
 // Choose returns the newest version both ends speak, or false.
 func Choose(offered []int) (int, bool) {
@@ -87,6 +105,10 @@ const (
 	TypeError = "error"
 	// TypeCancel tells the relay that nobody waits for a request any more.
 	TypeCancel = "cancel"
+	// TypeDeclare is a project's whole list of servers with the modes of
+	// their tools, sent by a project's relay whenever it changes. Such a
+	// relay sends no TypeOffer.
+	TypeDeclare = "declare"
 	// TypeChanged is the relay saying one server's tools changed.
 	TypeChanged = "changed"
 	TypePing    = "ping"
@@ -132,6 +154,48 @@ type Register struct {
 	// Name tells one person's relays apart, such as "laptop".
 	Name     string `json:"name"`
 	Versions []int  `json:"versions"`
+	// Project, when set, makes this the relay of one project: what it
+	// offers is the project's, and is served only where the project is.
+	Project *Project `json:"project,omitempty"`
+}
+
+// Project names a directory on the relay's machine. Key tells it from the
+// person's other projects and is made on that machine; Label is what the
+// person is shown, and is text like any other the relay sends.
+type Project struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// The modes a declaration may give. They are toolrack's modes by name.
+const (
+	ModeOff    = "off"
+	ModeDirect = "direct"
+	ModeDraft  = "draft"
+	ModeCustom = "custom"
+)
+
+// Declare is every server of a project, with the modes its file gives.
+type Declare struct {
+	Servers []Declared `json:"servers"`
+}
+
+// Declared is one server of a project. Up says it is running now. Mode is
+// the mode of each of its tools that Tools does not name: off, direct or
+// draft.
+type Declared struct {
+	Name  string         `json:"name"`
+	Up    bool           `json:"up"`
+	Mode  string         `json:"mode"`
+	Tools []DeclaredTool `json:"tools,omitempty"`
+}
+
+// DeclaredTool is the mode of one tool, by its exact name. Rule is the
+// rule of a tool whose mode is custom, and is empty otherwise.
+type DeclaredTool struct {
+	Name string `json:"name"`
+	Mode string `json:"mode"`
+	Rule string `json:"rule,omitempty"`
 }
 
 // Registered tells the relay it may begin.
@@ -216,6 +280,67 @@ func (r Register) Validate() error {
 	}
 	if len(r.Versions) == 0 || len(r.Versions) > 16 {
 		return invalid("the versions")
+	}
+	if p := r.Project; p != nil {
+		if !ValidName(p.Key) || !slices.Contains(r.Versions, ProjectVersion) {
+			return invalid("the project")
+		}
+		if utf8.RuneCountInString(p.Label) > MaxLabelLen || !printable(p.Label) {
+			return invalid("the project's label")
+		}
+	}
+	return nil
+}
+
+// printable reports whether s is text with no control characters.
+func printable(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate reports whether the payload is one the contract allows.
+func (d Declare) Validate() error {
+	if len(d.Servers) > MaxProjectServers {
+		return invalid("more than %d servers", MaxProjectServers)
+	}
+	seen := make(map[string]bool, len(d.Servers))
+	for _, s := range d.Servers {
+		if !ValidName(s.Name) || seen[s.Name] {
+			return invalid("a server's name")
+		}
+		seen[s.Name] = true
+		if s.Mode != ModeOff && s.Mode != ModeDirect && s.Mode != ModeDraft {
+			return invalid("the mode of the server %s", s.Name)
+		}
+		if len(s.Tools) > MaxDeclaredTools {
+			return invalid("more than %d tools", MaxDeclaredTools)
+		}
+		tools := make(map[string]bool, len(s.Tools))
+		for _, t := range s.Tools {
+			if t.Name == "" || len(t.Name) > MaxToolLen || !printable(t.Name) || tools[t.Name] {
+				return invalid("a tool's name")
+			}
+			tools[t.Name] = true
+			switch t.Mode {
+			case ModeOff, ModeDirect, ModeDraft:
+				if t.Rule != "" {
+					return invalid("a rule goes with custom")
+				}
+			case ModeCustom:
+				if t.Rule == "" || utf8.RuneCountInString(t.Rule) > MaxRuleLen || !utf8.ValidString(t.Rule) {
+					return invalid("a tool's rule")
+				}
+			default:
+				return invalid("a tool's mode")
+			}
+		}
 	}
 	return nil
 }

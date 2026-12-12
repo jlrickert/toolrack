@@ -57,6 +57,21 @@ func rackAddress(address string) (namespace, rack string, ok bool) {
 // that carries the agent's messages and never from one of them, so nothing
 // an agent says changes its rack.
 func (s *Service) Serve(ctx context.Context, a Actor, address string) (Actor, error) {
+	return s.ServeProject(ctx, a, address, "")
+}
+
+// ServeProject is Serve for an agent that works in a project: the key
+// names it, as the CLI that serves the agent made it. The tools of that
+// project's servers are then served beside the rack's, with the modes the
+// project's file gives.
+//
+// A project is a person's own. It is served to that person in a rack of
+// their own namespace, and to nobody else: an access token that cannot
+// manage is served its rack alone, and a rack of a shared namespace comes
+// without it. A key that names no project of theirs serves none, which is
+// no error: a project nobody forwards offers nothing. Like the rack, the
+// key comes from the request and never from one of an agent's messages.
+func (s *Service) ServeProject(ctx context.Context, a Actor, address, project string) (Actor, error) {
 	if s.gateway == nil {
 		return Actor{}, ErrNoGateway
 	}
@@ -82,6 +97,11 @@ func (s *Service) Serve(ctx context.Context, a Actor, address string) (Actor, er
 			return Actor{}, found(err)
 		}
 		served.Name, served.id = r.Name, r.ID
+	}
+	if project != "" && ns.Personal {
+		if served.project, err = s.gateway.ProjectID(ctx, ns.ID, project); err != nil {
+			return Actor{}, err
+		}
 	}
 	a.rack = &served
 	return a, nil

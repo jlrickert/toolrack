@@ -127,18 +127,24 @@ func Parse(data []byte) (Config, error) {
 	if len(c.Servers) == 0 {
 		return c, errors.New("no servers: list at least one under servers")
 	}
+	return c, c.Check()
+}
+
+// Check reports whether the servers are ones a relay can run: what Parse
+// checks of them, for a list that came from another file.
+func (c Config) Check() error {
 	if len(c.Servers) > relay.MaxServers {
-		return c, fmt.Errorf("%d servers: a relay offers at most %d", len(c.Servers), relay.MaxServers)
+		return fmt.Errorf("%d servers: a relay offers at most %d", len(c.Servers), relay.MaxServers)
 	}
 	for _, name := range c.Names() {
 		if err := c.Servers[name].check(); err != nil {
-			return c, fmt.Errorf("server %q: %w", name, err)
+			return fmt.Errorf("server %q: %w", name, err)
 		}
 		if !relay.ValidName(name) {
-			return c, fmt.Errorf("server %q: %s", name, nameRule)
+			return fmt.Errorf("server %q: %s", name, nameRule)
 		}
 	}
-	return c, nil
+	return nil
 }
 
 const nameRule = "a name is lower-case letters and digits, in groups joined by single hyphens, at most 32 characters"

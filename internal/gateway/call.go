@@ -17,9 +17,13 @@ import (
 // Caller is who made a call and the credential they made it with: an access
 // token or a CLI sign-in. At most one of the two is set, and neither for a
 // call that came another way.
+//
+// ProjectID is the project the agent works in, or zero: the tools of that
+// project's servers are the caller's to name beside the rack's.
 type Caller struct {
 	UserID                int64
 	TokenID, CLISessionID int64
+	ProjectID             int64
 }
 
 // Call runs the tool an agent served a rack knows as fullName, of the
@@ -39,7 +43,7 @@ func (s *Service) Call(ctx context.Context, nsID, rackID int64, by Caller, fullN
 	if err != nil {
 		return nil, err
 	}
-	t, err := s.offeredTool(ctx, nsID, rackID, by.UserID, fullName)
+	t, err := s.offeredTool(ctx, nsID, rackID, by, fullName)
 	if err != nil {
 		return nil, err
 	}
@@ -112,12 +116,12 @@ func cleanArguments(args json.RawMessage) (json.RawMessage, error) {
 
 // offeredTool finds the tool an agent served a rack knows as fullName, or
 // ErrNoSuchTool when the agent is not offered it, whatever the reason.
-func (s *Service) offeredTool(ctx context.Context, nsID, rackID, userID int64, fullName string) (Tool, error) {
+func (s *Service) offeredTool(ctx context.Context, nsID, rackID int64, by Caller, fullName string) (Tool, error) {
 	connection, name, ok := strings.Cut(fullName, separator)
 	if !ok {
 		return Tool{}, ErrNoSuchTool
 	}
-	t, err := s.oneTool(ctx, selectTools(4)+`WHERE `+canUse+` AND c.name = $2 AND t.name = $3`, nsID, connection, name, rackID)
+	t, err := s.oneTool(ctx, selectTools(4)+`WHERE `+canServe(5)+` AND c.name = $2 AND t.name = $3`, nsID, connection, name, rackID, by.ProjectID)
 	if errors.Is(err, ErrNotFound) || (err == nil && !t.Offered()) {
 		return Tool{}, ErrNoSuchTool
 	}
@@ -126,7 +130,7 @@ func (s *Service) offeredTool(ctx context.Context, nsID, rackID, userID int64, f
 	}
 	// A connector's tool the caller is not allowed is no tool at all, as
 	// in the list.
-	if allowed, err := s.permitted(ctx, userID, []Tool{t}); err != nil {
+	if allowed, err := s.permitted(ctx, by.UserID, []Tool{t}); err != nil {
 		return Tool{}, err
 	} else if len(allowed) == 0 {
 		return Tool{}, ErrNoSuchTool

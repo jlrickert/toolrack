@@ -2,6 +2,7 @@ package relay_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -98,4 +99,38 @@ func TestMessagesAreReadStrictly(t *testing.T) {
 
 	// An error's text is for a log, and is cut to fit one.
 	require.Len(t, relay.Fail(relay.CodeRefused, strings.Repeat("a", 5000)).Message, relay.MaxMessageLen)
+}
+
+// Rule: what a project's relay declares is held to bounds before anything
+// is stored of it: names a server can have, modes there are, and a rule
+// only with custom.
+func TestADeclarationIsChecked(t *testing.T) {
+	good := relay.Declare{Servers: []relay.Declared{{Name: "db", Up: true, Mode: relay.ModeDraft, Tools: []relay.DeclaredTool{
+		{Name: "query", Mode: relay.ModeDirect},
+		{Name: "deploy", Mode: relay.ModeCustom, Rule: `args.env == "devel"`},
+	}}}}
+	require.NoError(t, good.Validate())
+	require.NoError(t, relay.Declare{}.Validate())
+
+	bad := map[string]relay.Declared{
+		"a name":                {Name: "Not A Name", Mode: relay.ModeOff},
+		"a server made custom":  {Name: "db", Mode: relay.ModeCustom},
+		"no mode":               {Name: "db"},
+		"a tool with no name":   {Name: "db", Mode: relay.ModeOff, Tools: []relay.DeclaredTool{{Mode: relay.ModeOff}}},
+		"a tool named twice":    {Name: "db", Mode: relay.ModeOff, Tools: []relay.DeclaredTool{{Name: "a", Mode: relay.ModeOff}, {Name: "a", Mode: relay.ModeDirect}}},
+		"a rule without custom": {Name: "db", Mode: relay.ModeOff, Tools: []relay.DeclaredTool{{Name: "a", Mode: relay.ModeDirect, Rule: "true"}}},
+		"custom without a rule": {Name: "db", Mode: relay.ModeOff, Tools: []relay.DeclaredTool{{Name: "a", Mode: relay.ModeCustom}}},
+		"a rule too long":       {Name: "db", Mode: relay.ModeOff, Tools: []relay.DeclaredTool{{Name: "a", Mode: relay.ModeCustom, Rule: strings.Repeat("x", relay.MaxRuleLen+1)}}},
+		"a mode there is not":   {Name: "db", Mode: relay.ModeOff, Tools: []relay.DeclaredTool{{Name: "a", Mode: "inherit"}}},
+	}
+	for name, server := range bad {
+		require.ErrorIs(t, relay.Declare{Servers: []relay.Declared{server}}.Validate(), relay.ErrInvalid, name)
+	}
+	twice := relay.Declare{Servers: []relay.Declared{{Name: "db", Mode: relay.ModeOff}, {Name: "db", Mode: relay.ModeOff}}}
+	require.ErrorIs(t, twice.Validate(), relay.ErrInvalid)
+	var many relay.Declare
+	for i := range relay.MaxProjectServers + 1 {
+		many.Servers = append(many.Servers, relay.Declared{Name: fmt.Sprintf("s%d", i), Mode: relay.ModeOff})
+	}
+	require.ErrorIs(t, many.Validate(), relay.ErrInvalid)
 }

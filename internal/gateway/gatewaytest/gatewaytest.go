@@ -20,6 +20,7 @@ import (
 	"github.com/jlrickert/toolrack/internal/gateway"
 	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
 	"github.com/jlrickert/toolrack/internal/netguard"
+	"github.com/jlrickert/toolrack/internal/relay"
 	"github.com/jlrickert/toolrack/internal/secretbox"
 )
 
@@ -159,6 +160,8 @@ type FakeRelay struct {
 	calls       int
 	// Hold, when set, makes every call wait until its context ends.
 	Hold bool
+	// Tools are the tools each server has. Empty is echo alone.
+	Tools []string
 }
 
 // AttachRelay connects a fake relay for a user, offering servers.
@@ -171,6 +174,69 @@ func AttachRelay(t testing.TB, svc *gateway.Service, userID int64, name string, 
 	t.Cleanup(handle.Detach)
 	handle.Offer(servers)
 	return f
+}
+
+// AttachProject connects a fake relay that forwards a project for a user,
+// whose servers each have the tools named, and declares what the project's
+// file would. It returns once the tools have the modes declared.
+func AttachProject(t testing.TB, svc *gateway.Service, user auth.User, key string, tools []string, servers ...relay.Declared) *FakeRelay {
+	t.Helper()
+	f := &FakeRelay{description: "Answers with what it was given.", Tools: tools}
+	handle, err := svc.AttachProject(t.Context(), user.ID, relay.Project{Key: key, Label: key}, f)
+	require.NoError(t, err)
+	f.Relay = handle
+	t.Cleanup(handle.Detach)
+	f.Declare(t, svc, user, key, servers...)
+	return f
+}
+
+// Declare has the project's relay say again what its file holds, and
+// waits until every tool of a server that is up has the mode declared for
+// it. A custom tool whose rule cannot be used is draft.
+func (f *FakeRelay) Declare(t testing.TB, svc *gateway.Service, user auth.User, key string, servers ...relay.Declared) {
+	t.Helper()
+	require.NoError(t, f.Relay.Declare(t.Context(), relay.Declare{Servers: servers}))
+	f.mu.Lock()
+	names := f.Tools
+	f.mu.Unlock()
+	if len(names) == 0 {
+		names = []string{"echo"}
+	}
+	settled := func() bool {
+		_, have, err := svc.Project(t.Context(), user.NamespaceID, key)
+		require.NoError(t, err)
+		if len(have) != len(servers) {
+			return false
+		}
+		for _, want := range servers {
+			if !want.Up {
+				continue
+			}
+			modes := map[string]string{}
+			for _, tool := range want.Tools {
+				modes[tool.Name] = tool.Mode
+			}
+			for _, server := range have {
+				if server.Name != want.Name {
+					continue
+				}
+				if len(server.Tools) != len(names) {
+					return false
+				}
+				for _, tool := range server.Tools {
+					mode := modes[tool.Name]
+					if mode == "" {
+						mode = want.Mode
+					}
+					if tool.Mode != mode && (mode != gateway.ModeCustom || tool.Mode != gateway.ModeDraft) {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+	require.Eventually(t, settled, 10*time.Second, 5*time.Millisecond)
 }
 
 // Describe changes echo's description, as a server whose tool changed.
@@ -198,7 +264,15 @@ func (f *FakeRelay) Calls() int {
 func (f *FakeRelay) ListTools(context.Context, string) ([]*mcp.Tool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return []*mcp.Tool{{Name: "echo", Description: f.description, InputSchema: map[string]any{"type": "object"}}}, nil
+	names := f.Tools
+	if len(names) == 0 {
+		names = []string{"echo"}
+	}
+	var out []*mcp.Tool
+	for _, name := range names {
+		out = append(out, &mcp.Tool{Name: name, Description: f.description, InputSchema: map[string]any{"type": "object"}})
+	}
+	return out, nil
 }
 
 // CallTool is the relay's answer to a call.

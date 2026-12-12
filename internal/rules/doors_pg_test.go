@@ -171,6 +171,32 @@ var workflows = []workflow{
 		page: &request{method: "GET", path: "/@{me}/racks"},
 	},
 	{
+		name: "list the projects", kind: read, method: "Projects",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Projects(ctx, a, core.Own)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/projects"},
+		page: &request{method: "GET", path: "/@{me}/projects"},
+	},
+	{
+		name: "see a project", kind: read, method: "Project",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			_, err := c.Project(ctx, a, core.Own, "absent")
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/projects/absent"},
+		page: &request{method: "GET", path: "/@{me}/projects/absent"},
+	},
+	{
+		name: "forget a project", kind: manage, method: "ForgetProject",
+		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
+			return c.ForgetProject(ctx, a, core.Own, "absent")
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/projects/absent"},
+		page: &request{method: "POST", path: "/@{me}/projects/absent/forget", form: none},
+	},
+	{
 		name: "see a rack", kind: read, method: "Rack",
 		core: func(ctx context.Context, c *core.Service, a core.Actor) error {
 			_, err := c.Rack(ctx, a, core.Own, "absent")
@@ -645,6 +671,8 @@ func TestEveryWorkflowIsInTheTable(t *testing.T) {
 		"FinishProviderSignIn": "takes the session being replaced, and anyone may sign in",
 		"EndCredential":        "a credential may always end itself: TestLoginWhoamiLogout",
 		"AttachRelay":          "a CLI sign-in or a managing token runs a relay: TestRelayEndpointRefuses",
+		"AttachProject":        "a CLI sign-in or a managing token forwards a project: TestAProjectIsForwardedWithWhatARelayNeeds",
+		"ServeProject":         "chooses the rack and the project a request is served: TestAProjectsToolsAreOfferedOnlyWithItsName",
 		"Serve":                "chooses the rack a request is served, and holds a token that cannot manage to its own: TestAnAgentIsServedOneRack",
 	}
 	covered := map[string]bool{}

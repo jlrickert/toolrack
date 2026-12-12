@@ -61,6 +61,13 @@ type attached struct {
 	// done is closed when the relay is detached.
 	done chan struct{}
 	once sync.Once
+
+	// projectID is the project this relay forwards the servers of, or zero
+	// for a person's own relay. name is then the project's key, and
+	// declared what its file says of each server. Service.mu guards
+	// declared.
+	projectID int64
+	declared  map[string]relay.Declared
 }
 
 // Relay is the gateway's side of a connected relay. Whoever attached it
@@ -107,8 +114,12 @@ func (s *Service) AttachRelay(userID int64, name string, link RelayLink) (*Relay
 
 // Offer replaces the list of servers the relay offers. The tools of a
 // server that was not offered a moment ago are listed again, for the
-// connections that use it.
+// connections that use it. A project's relay declares instead, and its
+// offer is not read.
 func (r *Relay) Offer(servers []string) {
+	if r.a.projectID != 0 {
+		return
+	}
 	next := make(map[string]bool, len(servers))
 	for _, name := range servers {
 		if relay.ValidName(name) && len(next) < relay.MaxServers {
@@ -153,10 +164,14 @@ func (a *attached) signal() {
 
 func (s *Service) detach(a *attached) {
 	s.mu.Lock()
-	if mine := s.relays[a.userID]; mine[a.name] == a {
+	all := s.relays
+	if a.projectID != 0 {
+		all = s.projects
+	}
+	if mine := all[a.userID]; mine[a.name] == a {
 		delete(mine, a.name)
 		if len(mine) == 0 {
-			delete(s.relays, a.userID)
+			delete(all, a.userID)
 		}
 	}
 	s.mu.Unlock()
@@ -184,7 +199,8 @@ func (s *Service) follow(a *attached) {
 		ctx, cancel := context.WithTimeout(s.ctx, owedTimeout)
 		rows, err := s.pool.Query(ctx, `SELECT c.id, c.relay_server FROM toolrack.connections c
 			JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
-			WHERE ns.user_id = $1 AND c.kind = $2 AND c.relay_name = $3`, a.userID, KindRelay, a.name)
+			WHERE ns.user_id = $1 AND c.kind = $2 AND c.relay_name = $3
+				AND c.project_id IS NOT DISTINCT FROM NULLIF($4::bigint, 0)`, a.userID, KindRelay, a.name, a.projectID)
 		if err == nil {
 			var id int64
 			var server string
@@ -211,11 +227,15 @@ func (s *Service) follow(a *attached) {
 }
 
 // relayLink returns the link to a person's relay, if it is connected and
-// offers server.
-func (s *Service) relayLink(userID int64, name, server string) (RelayLink, bool) {
+// offers server. With project, name is the key of a project of theirs,
+// and the relay is the one that forwards it.
+func (s *Service) relayLink(userID int64, name, server string, project bool) (RelayLink, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a := s.relays[userID][name]
+	if project {
+		a = s.projects[userID][name]
+	}
 	if a == nil || !a.servers[server] {
 		return nil, false
 	}
@@ -229,7 +249,7 @@ func (s *Service) Online(c Connection) bool {
 	if c.Kind != KindRelay {
 		return true
 	}
-	_, ok := s.relayLink(c.Owner, c.RelayName, c.RelayServer)
+	_, ok := s.relayLink(c.Owner, c.RelayName, c.RelayServer, false)
 	return ok
 }
 
@@ -272,7 +292,7 @@ func (s *Service) Relays(ctx context.Context, userID int64) ([]RelayInfo, error)
 	added := map[key]RelayOffer{}
 	rows, err := s.pool.Query(ctx, `SELECT c.id, c.name, c.relay_name, c.relay_server FROM toolrack.connections c
 		JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
-		WHERE ns.user_id = $1 AND c.kind = $2`, userID, KindRelay)
+		WHERE ns.user_id = $1 AND c.kind = $2 AND c.project_id IS NULL`, userID, KindRelay)
 	if err == nil {
 		var o RelayOffer
 		var k key
@@ -314,7 +334,7 @@ func (s *Service) AddRelayConnection(ctx context.Context, userID int64, name, re
 	if err := checkName(name); err != nil {
 		return Connection{}, err
 	}
-	if _, ok := s.relayLink(userID, relayName, server); !ok {
+	if _, ok := s.relayLink(userID, relayName, server, false); !ok {
 		return Connection{}, UserError("That relay is not connected, or no longer offers that server.")
 	}
 	// A relay is a person's, so its servers go only to that person's own
@@ -337,10 +357,12 @@ type relayed struct {
 	s             *Service
 	userID        int64
 	relay, server string
+	// project says relay is a project's key and not a relay's name.
+	project bool
 }
 
 func (r *relayed) ListTools(ctx context.Context) ([]*mcp.Tool, error) {
-	link, ok := r.s.relayLink(r.userID, r.relay, r.server)
+	link, ok := r.s.relayLink(r.userID, r.relay, r.server, r.project)
 	if !ok {
 		return nil, ErrRelayOffline
 	}
@@ -355,7 +377,7 @@ func (r *relayed) ListTools(ctx context.Context) ([]*mcp.Tool, error) {
 }
 
 func (r *relayed) CallTool(ctx context.Context, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
-	link, ok := r.s.relayLink(r.userID, r.relay, r.server)
+	link, ok := r.s.relayLink(r.userID, r.relay, r.server, r.project)
 	if !ok {
 		return nil, ErrRelayOffline
 	}
@@ -366,11 +388,13 @@ func (r *relayed) CallTool(ctx context.Context, name string, args json.RawMessag
 func (*relayed) Close() error { return nil }
 
 // closeRelays ends every relay's connection.
-func closeRelays(all map[int64]map[string]*attached) {
-	for _, mine := range all {
-		for _, a := range mine {
-			a.link.Close(relay.CodeGoingAway)
-			a.once.Do(func() { close(a.done) })
+func closeRelays(sets ...map[int64]map[string]*attached) {
+	for _, all := range sets {
+		for _, mine := range all {
+			for _, a := range mine {
+				a.link.Close(relay.CodeGoingAway)
+				a.once.Do(func() { close(a.done) })
+			}
 		}
 	}
 }

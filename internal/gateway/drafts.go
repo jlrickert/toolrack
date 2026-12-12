@@ -131,6 +131,10 @@ type DraftStep struct {
 	// Mode is the tool's mode in the draft's rack now, and Problem says why
 	// the step would not run if the draft were applied now, or is empty.
 	Mode, Problem string
+	// connectionID is the connection the step was written for, or zero
+	// when it is gone, and project whether that is a project's.
+	connectionID int64
+	project      bool
 }
 
 const selectDrafts = `SELECT d.id, d.namespace_id, d.rack_id, r.name, d.title, d.summary, d.state, d.version, d.note,
@@ -245,7 +249,8 @@ func (s *Service) draft(ctx context.Context, q querier, where string, args ...an
 	}
 	// Each step is read with what its tool is now, in the draft's rack.
 	rows, err = q.Query(ctx, `SELECT p.id, p.position, p.connection, p.tool, p.tool_hash, p.arguments, p.state, p.result, p.detail, p.ran_at,
-			t.id IS NOT NULL, COALESCE(t.hash, ''), COALESCE(t.accepted_hash, ''), COALESCE(t.missing_at IS NOT NULL, false), `+modeSQL("rt", "rc")+`
+			t.id IS NOT NULL, COALESCE(t.hash, ''), COALESCE(t.accepted_hash, ''), COALESCE(t.missing_at IS NOT NULL, false), `+orProject(modeSQL("rt", "rc"))+`,
+			COALESCE(p.connection_id, 0), COALESCE(c.project_id IS NOT NULL, false)
 		FROM toolrack.draft_steps p
 		LEFT JOIN toolrack.connections c ON c.id = p.connection_id
 		LEFT JOIN toolrack.tools t ON t.connection_id = c.id AND t.name = p.tool
@@ -260,7 +265,7 @@ func (s *Service) draft(ctx context.Context, q querier, where string, args ...an
 		var found, missing bool
 		var hash, accepted string
 		err := row.Scan(&p.ID, &p.Position, &p.Connection, &p.Tool, &p.Hash, &p.Arguments, &p.State, &p.Result, &p.Detail, &p.RanAt,
-			&found, &hash, &accepted, &missing, &p.Mode)
+			&found, &hash, &accepted, &missing, &p.Mode, &p.connectionID, &p.project)
 		p.FullName = p.Connection + separator + p.Tool
 		if p.State == StepPending && d.State == DraftOpen {
 			p.Problem = stepProblem(found, missing, hash, accepted, p.Hash, p.Mode)
@@ -418,7 +423,7 @@ func (s *Service) stepTool(ctx context.Context, nsID, rackID int64, by Caller, f
 	if err != nil {
 		return Tool{}, nil, err
 	}
-	t, err := s.offeredTool(ctx, nsID, rackID, by.UserID, fullName)
+	t, err := s.offeredTool(ctx, nsID, rackID, by, fullName)
 	if errors.Is(err, ErrNoSuchTool) {
 		return Tool{}, nil, ErrDraftTool
 	}
@@ -652,7 +657,14 @@ func (s *Service) runStep(ctx context.Context, d Draft, p DraftStep, by Caller) 
 	// written or read: the tool is there, is the definition its owner
 	// accepted and the one the step was written against, is not off in the
 	// draft's rack, and is the person's to use.
-	t, err := s.oneTool(ctx, selectTools(4)+`WHERE `+canUse+` AND c.name = $2 AND t.name = $3`, d.NamespaceID, p.Connection, p.Tool, d.RackID)
+	//
+	// A step for a project's tool names the connection it was written for:
+	// a project's connection has a name only within its project.
+	where, args := canUse+` AND c.name = $2 AND t.name = $3`, []any{d.NamespaceID, p.Connection, p.Tool, d.RackID}
+	if p.project {
+		where, args = `c.namespace_id = $1 AND c.id = $5 AND c.name = $2 AND t.name = $3`, append(args, p.connectionID)
+	}
+	t, err := s.oneTool(ctx, selectTools(4)+`WHERE `+where, args...)
 	problem := ""
 	switch {
 	case errors.Is(err, ErrNotFound):

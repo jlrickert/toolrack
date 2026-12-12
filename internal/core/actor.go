@@ -55,6 +55,9 @@ type Served struct {
 	Name string
 	// id is the rack's id, or zero for the namespace's default rack.
 	id int64
+	// project is the project the agent works in, or zero: its servers'
+	// tools are served beside the rack's.
+	project int64
 }
 
 // Address is the rack as a person writes it: @namespace/rack.
@@ -233,6 +236,9 @@ func (a Actor) caller() gateway.Caller {
 	}
 	if a.CLI != nil {
 		c.CLISessionID = a.CLI.ID
+	}
+	if a.rack != nil {
+		c.ProjectID = a.rack.project
 	}
 	return c
 }

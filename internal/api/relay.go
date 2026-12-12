@@ -99,15 +99,27 @@ func (e *relayEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log = s.log.With("relay", reg.Name)
-	handle, by, err := e.core.AttachRelay(who, reg.Name, s)
+	var (
+		handle *core.Relay
+		by     core.RelayCredential
+	)
+	if reg.Project != nil {
+		s.log = s.log.With("project", reg.Project.Key)
+		attach, cancel := context.WithTimeout(s.ctx, relay.RegisterWithin)
+		handle, by, err = e.core.AttachProject(attach, who, *reg.Project, s)
+		cancel()
+	} else {
+		handle, by, err = e.core.AttachRelay(who, reg.Name, s)
+	}
 	switch {
 	case errors.Is(err, core.ErrRelayNameTaken):
 		s.Close(relay.CodeNameTaken)
 		return
-	case errors.Is(err, core.ErrTooManyRelays):
+	case errors.Is(err, core.ErrTooManyRelays), errors.Is(err, core.ErrTooManyProjects):
 		s.Close(relay.CodeTooMany)
 		return
 	case err != nil:
+		s.log.Warn("a relay could not be attached", "error", err)
 		return
 	}
 	// The relay is attached before it hears so: a request that follows its
@@ -269,6 +281,20 @@ func (s *relaySession) read(handle *core.Relay) {
 				return
 			}
 			handle.Offer(offer.Servers)
+		case relay.TypeDeclare:
+			declared, err := relay.Decode[relay.Declare](env)
+			if err != nil {
+				s.Close(relay.CodeBadMessage)
+				return
+			}
+			ctx, cancel := context.WithTimeout(s.ctx, relay.WriteWithin)
+			err = handle.Declare(ctx, declared)
+			cancel()
+			if err != nil {
+				s.log.Warn("a project's declaration could not be kept", "error", err)
+				s.Close(relay.CodeGoingAway)
+				return
+			}
 		case relay.TypeChanged:
 			changed, err := relay.Decode[relay.Changed](env)
 			if err != nil {

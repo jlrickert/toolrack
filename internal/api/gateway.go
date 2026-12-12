@@ -38,6 +38,15 @@ const RackHeader = "Toolrack-Rack"
 // serve any rack but the default.
 const CapRacks = "racks"
 
+// ProjectHeader names the project the agent works in, by the key the CLI
+// that serves it made. The tools of that project's servers are then served
+// beside the rack's. Like RackHeader it is the request's, and nothing an
+// agent says sets it.
+const ProjectHeader = "Toolrack-Project"
+
+// maxProjectKey bounds what is read as a project's key.
+const maxProjectKey = 64
+
 // MaxMCPRequest bounds one MCP message from an agent. The CLI holds an
 // agent to the same limit, so a message it accepts is one the server takes.
 const MaxMCPRequest = 2 << 20
@@ -114,7 +123,16 @@ func (e *agentEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	who, err := e.core.Serve(r.Context(), actor(r), address)
+	projects := r.Header.Values(ProjectHeader)
+	if len(projects) > 1 || (len(projects) == 1 && len(projects[0]) > maxProjectKey) {
+		e.problem(w, http.StatusBadRequest, ProblemInvalid, "A request names one project: "+ProjectHeader+" was sent more than once, or is too long.")
+		return
+	}
+	project := ""
+	if len(projects) == 1 {
+		project = strings.TrimSpace(projects[0])
+	}
+	who, err := e.core.ServeProject(r.Context(), actor(r), address, project)
 	switch {
 	case errors.Is(err, core.ErrRefused):
 		e.problem(w, http.StatusForbidden, ProblemRefused, "This access token was made for another rack, and is served no other.")

@@ -466,6 +466,7 @@ var (
 	noticeCredentialSaved   = newNotice("credential-saved", "The credential was replaced.")
 	noticeRackAdded         = newNotice("rack-added", "The rack was made. It offers nothing until you include a connection.")
 	noticeRackRemoved       = newNotice("rack-removed", "The rack was removed, and the access tokens made for it were revoked.")
+	noticeProjectForgotten  = newNotice("project-forgotten", "The project was forgotten. Its servers and their tools are no longer offered.")
 	noticeIncluded          = newNotice("included", "The connection is in the rack. Set the tools that should differ from its starting mode.")
 	noticeStartSet          = newNotice("start-set", "The starting mode was set. Every tool without a mode of its own follows it, the ones added since included.")
 	noticeDraftApplying     = newNotice("draft-applying", "The draft is being applied. Its steps run in order, and this page shows how each one went.")

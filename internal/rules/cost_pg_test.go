@@ -13,10 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/api"
+	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/core"
 	"github.com/jlrickert/toolrack/internal/gateway"
 	"github.com/jlrickert/toolrack/internal/gateway/gatewaytest"
 	"github.com/jlrickert/toolrack/internal/gateway/mcptest"
+	"github.com/jlrickert/toolrack/internal/relay"
 	"github.com/jlrickert/toolrack/internal/testutil"
 )
 
@@ -53,6 +55,7 @@ func listing(list []testutil.Statement) string {
 // lists tools, one of them offered, and calls made through it.
 type busy struct {
 	*world
+	pat           auth.User
 	person, agent asker
 	secret, token string
 	upstream      *mcptest.Server
@@ -64,6 +67,7 @@ func newBusy(t *testing.T, calls int) *busy {
 	b := &busy{world: newWorld(t)}
 	ctx := t.Context()
 	pat := b.env.User(t, "pat", false)
+	b.pat = pat
 	b.secret, _ = b.env.CLISignIn(t, pat.ID, "laptop")
 	b.person = b.program(t, "a person's CLI sign-in", b.secret)
 	b.upstream = mcptest.New(t)
@@ -109,6 +113,10 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 			return err
 		}
 	}
+
+	gatewaytest.AttachProject(t, b.gw, b.pat, "site-1a2b3c4d", nil, relay.Declared{Name: "db", Up: true, Mode: relay.ModeDirect})
+	inProject, err := b.core.ServeProject(ctx, b.person.actor, "", "site-1a2b3c4d")
+	require.NoError(t, err)
 
 	costs := []struct {
 		name string
@@ -156,6 +164,23 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 			return err
 		}},
 		{"list the racks", 1, func() error { _, err := b.core.Racks(ctx, b.person.actor, core.Own); return err }},
+		// A project is read with its servers and their tools. The agent that
+		// works in one is served it for one statement more, which finds it,
+		// and is then offered its tools in the statement that lists the rack's.
+		{"list the projects", 1, func() error { _, err := b.core.Projects(ctx, b.person.actor, core.Own); return err }},
+		{"see a project", 3, func() error { _, err := b.core.Project(ctx, b.person.actor, core.Own, "site-1a2b3c4d"); return err }},
+		{"serve a person a rack and a project", 2, func() error {
+			_, err := b.core.ServeProject(ctx, b.person.actor, "spare", "site-1a2b3c4d")
+			return err
+		}},
+		{"list the tools an agent is offered in a project", 1, func() error {
+			_, err := b.core.OfferedTools(ctx, inProject)
+			return err
+		}},
+		{"call a project's tool", 2, func() error {
+			_, err := b.core.CallTool(ctx, inProject, "db__echo", json.RawMessage(`{"text":"hi"}`))
+			return err
+		}},
 		// The rack, the connections with what each offers in it, and what is
 		// raised there now.
 		{"see a rack", 3, func() error { _, err := b.core.Rack(ctx, b.person.actor, core.Own, "spare"); return err }},

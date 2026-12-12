@@ -246,6 +246,8 @@ type dialTarget struct {
 	address       string
 	credential    Credential
 	relay, server string
+	// project says the connection is a project's, and relay its key.
+	project bool
 	// connector and account are a hosted connection's.
 	connector, account string
 }
@@ -256,9 +258,9 @@ func (s *Service) target(ctx context.Context, connectionID int64) (dialTarget, e
 	t := dialTarget{id: connectionID}
 	var sealed []byte
 	var keyID string
-	err := s.pool.QueryRow(ctx, `SELECT c.namespace_id, COALESCE(ns.user_id, 0), c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header, c.credential, c.key_id, c.connector, c.account_key
+	err := s.pool.QueryRow(ctx, `SELECT c.namespace_id, COALESCE(ns.user_id, 0), c.kind, c.address, c.relay_name, c.relay_server, c.auth_kind, c.auth_header, c.credential, c.key_id, c.connector, c.account_key, c.project_id IS NOT NULL
 		FROM toolrack.connections c JOIN toolrack.namespaces ns ON ns.id = c.namespace_id WHERE c.id = $1`, connectionID).
-		Scan(&t.nsID, &t.owner, &t.kind, &t.address, &t.relay, &t.server, &t.credential.Kind, &t.credential.Header, &sealed, &keyID, &t.connector, &t.account)
+		Scan(&t.nsID, &t.owner, &t.kind, &t.address, &t.relay, &t.server, &t.credential.Kind, &t.credential.Header, &sealed, &keyID, &t.connector, &t.account, &t.project)
 	if err != nil {
 		return t, fmt.Errorf("gateway: read connection %d: %w", connectionID, err)
 	}
@@ -279,7 +281,7 @@ func (s *Service) dialConnection(ctx context.Context, connectionID int64) (conne
 	if t.kind == KindRelay {
 		// Nothing is opened: the relay's connection is already there, or it
 		// is not, which each use finds out.
-		return &relayed{s: s, userID: t.owner, relay: t.relay, server: t.server}, nil
+		return &relayed{s: s, userID: t.owner, relay: t.relay, server: t.server, project: t.project}, nil
 	}
 	if t.kind == KindHosted {
 		return s.dialHosted(ctx, t)

@@ -47,6 +47,9 @@ type Client struct {
 	// carries it. Empty asks for none: the server then serves the rack the
 	// credential was made for, or the person's default.
 	ServeRack string
+	// ServeProject is the key of the project the agent works in, sent as
+	// ProjectHeader, or empty for none.
+	ServeProject string
 	// Unreachable, when set, is added to the error for a server that
 	// cannot be reached: what the person can do about it.
 	Unreachable string
@@ -289,6 +292,9 @@ func (c *Client) MCP(ctx context.Context, message []byte, version string) (int, 
 	}
 	if c.ServeRack != "" {
 		rq.header.Set(RackHeader, c.ServeRack)
+	}
+	if c.ServeProject != "" {
+		rq.header.Set(ProjectHeader, c.ServeProject)
 	}
 	resp, err := c.send(ctx, rq)
 	if errors.Is(err, ErrNotSignedIn) {

@@ -396,7 +396,7 @@ func (s *Service) OfferedTools(ctx context.Context, a Actor) ([]Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	offered, err := s.gateway.OfferedTools(ctx, r.Namespace.ID, r.id, a.Person.ID)
+	offered, err := s.gateway.OfferedIn(ctx, r.Namespace.ID, r.id, r.project, a.Person.ID)
 	if err != nil || len(offered) == 0 {
 		return offered, err
 	}
