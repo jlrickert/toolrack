@@ -68,6 +68,9 @@ func (s *Service) Invite(ctx context.Context, a Actor, namespace, username, role
 	if err != nil {
 		return err
 	}
+	if err := s.gateInvitation(ctx, a, ns); err != nil {
+		return err
+	}
 	if err := s.accounts.Invite(ctx, ns.ID, username, role, a.Person.ID); err != nil {
 		return err
 	}
@@ -157,7 +160,7 @@ func (s *Service) AnswerInvitation(ctx context.Context, a Actor, id int64, accep
 		return Namespace{}, found(err)
 	}
 	s.log.Info("invitation answered", "by", a.Person.Username, "namespace", m.Name, "accepted", accept)
-	ns := Namespace{ID: m.NamespaceID, Name: m.Name}
+	ns := Namespace{ID: m.NamespaceID, Name: m.Name, Frozen: m.Frozen}
 	if accept {
 		ns.Role = m.Role
 	}

@@ -82,6 +82,8 @@ type Namespace struct {
 	Name string
 	// Personal is true for a person's own namespace.
 	Personal bool
+	// Frozen is true while a shared namespace is frozen.
+	Frozen bool
 }
 
 // NamespaceFrom returns the namespace for the context of a request to a
@@ -91,5 +93,5 @@ func NamespaceFrom(ctx context.Context) (Namespace, bool) {
 	if !ok {
 		return Namespace{}, false
 	}
-	return Namespace{ID: ns.ID, Name: ns.Name, Personal: ns.Personal}, true
+	return Namespace{ID: ns.ID, Name: ns.Name, Personal: ns.Personal, Frozen: ns.Frozen}, true
 }

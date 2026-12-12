@@ -1,7 +1,8 @@
 {{/* Shared components. Each takes the arguments its comment lists; build
      them with dict. The gallery shows every one. */}}
 
-{{/* flashes: the view. Shows its Notice, Warning, and Error. */}}
+{{/* flashes: the view. Shows its Notice, Warning, and Error, and says
+     that the namespace is frozen when it is. */}}
 {{define "flashes"}}
 {{- if or .Notice .Warning}}
 <div class="toasts">
@@ -12,6 +13,9 @@
   <div class="toast warn" role="status"><p>{{.Warning}}</p><button type="button" class="link" data-close>Close</button></div>
   {{- end}}
 </div>
+{{- end}}
+{{- if .Frozen}}
+<p class="flash warn" id="frozen">This namespace is frozen. Everything in it can still be read. Nothing in it can be changed, no access token can be made for it, and no agent is served from it until it is thawed. You can leave it, and an owner can remove it.</p>
 {{- end}}
 {{- if .Error}}
 <p class="flash err" role="alert">{{.Error}}</p>

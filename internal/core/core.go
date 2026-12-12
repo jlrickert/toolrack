@@ -170,6 +170,9 @@ type Options struct {
 	Gateway *gateway.Service
 	// Logger receives what a workflow did and for whom. Nil discards it.
 	Logger *slog.Logger
+	// Gate is asked before a shared namespace is made and before somebody
+	// is invited to one. The zero Gate says yes.
+	Gate Gate
 }
 
 // Service is the core. Its methods are the workflows.
@@ -178,11 +181,12 @@ type Service struct {
 	provider *auth.OIDC
 	gateway  *gateway.Service
 	log      *slog.Logger
+	gate     Gate
 }
 
 // New returns a Service over its engines.
 func New(opts Options) *Service {
-	s := &Service{accounts: opts.Accounts, provider: opts.Provider, gateway: opts.Gateway, log: opts.Logger}
+	s := &Service{accounts: opts.Accounts, provider: opts.Provider, gateway: opts.Gateway, log: opts.Logger, gate: opts.Gate}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}

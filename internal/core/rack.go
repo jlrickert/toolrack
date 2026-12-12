@@ -91,6 +91,9 @@ func (s *Service) ServeProject(ctx context.Context, a Actor, address, project st
 	if err != nil {
 		return Actor{}, err
 	}
+	if ns.Frozen {
+		return Actor{}, ErrFrozen
+	}
 	if !ns.Uses(name) {
 		// A rack a member is not given is, to them, not there.
 		return Actor{}, ErrNotFound
@@ -122,6 +125,9 @@ func (s *Service) serveToken(a Actor, namespace, name string) (Actor, error) {
 	ns, err := s.authorize(a, Use, namespace)
 	if err != nil {
 		return Actor{}, err
+	}
+	if ns.Frozen {
+		return Actor{}, ErrFrozen
 	}
 	if t.RackID == 0 {
 		// Its rack is gone, and it is served no other.

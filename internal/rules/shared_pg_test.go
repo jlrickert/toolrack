@@ -22,7 +22,13 @@ type team struct {
 
 func newTeam(t *testing.T) *team {
 	t.Helper()
-	w := &team{world: newWorld(t)}
+	return newTeamIn(t, newWorld(t))
+}
+
+// newTeamIn is newTeam in a world that is already built.
+func newTeamIn(t *testing.T, in *world) *team {
+	t.Helper()
+	w := &team{world: in}
 	w.env.User(t, "pat", false)
 	w.env.User(t, "sam", false)
 	w.env.User(t, "ada", true)

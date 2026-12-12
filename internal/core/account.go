@@ -289,6 +289,9 @@ func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string,
 	if err != nil {
 		return "", Token{}, err
 	}
+	if ns.Frozen {
+		return "", Token{}, ErrFrozen
+	}
 	if !ns.Uses(name) {
 		// A rack a member is not given is, to them, not there.
 		return "", Token{}, ErrNotFound

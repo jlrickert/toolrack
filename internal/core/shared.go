@@ -36,6 +36,7 @@ var (
 	ErrInvalidNamespace  = auth.ErrInvalidNamespace
 	ErrTooManyNamespaces = auth.ErrTooManyNamespaces
 	ErrNamespacesClosed  = auth.ErrNamespacesClosed
+	ErrNamespaceFrozen   = auth.ErrNamespaceFrozen
 )
 
 // NamespacesView is the namespaces an actor is in.
@@ -65,7 +66,7 @@ func (s *Service) Namespaces(ctx context.Context, a Actor) (NamespacesView, erro
 	}
 	v := NamespacesView{Own: own}
 	for _, m := range a.Person.Shared {
-		v.Shared = append(v.Shared, Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role})
+		v.Shared = append(v.Shared, Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role, Frozen: m.Frozen})
 	}
 	sh, err := s.accounts.Sharing(ctx)
 	if err != nil {
@@ -127,6 +128,9 @@ func (s *Service) AddNamespace(ctx context.Context, a Actor, n NewNamespace) (Na
 		}
 		owner = p
 	}
+	if err := s.gateNamespace(ctx, GateNamespace{Name: n.Name, OwnerID: owner.ID, MakerID: a.Person.ID}); err != nil {
+		return Namespace{}, err
+	}
 	m, err := s.accounts.MakeNamespace(ctx, n.Name, owner.ID, !a.May(Administer))
 	if err != nil {
 		return Namespace{}, err
@@ -145,9 +149,9 @@ const errPersonalStays = refusal("Your own namespace cannot be removed: it goes 
 // RemoveNamespace removes a shared namespace with everything it holds: its
 // connections and their credentials, its racks, its drafts and its record
 // of calls. The access tokens made for its racks stop working. Only an
-// owner removes it.
+// owner removes it, and removes it frozen or not.
 func (s *Service) RemoveNamespace(ctx context.Context, a Actor, namespace string) error {
-	ns, err := s.authorize(a, Widen, namespace)
+	ns, err := s.enter(a, Widen, namespace)
 	if err != nil {
 		return err
 	}

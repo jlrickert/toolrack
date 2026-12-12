@@ -85,6 +85,10 @@ type Env struct {
 	// Connectors lists the connector services behind hosted connections,
 	// and lets the extension say who may use each.
 	Connectors *Connectors
+	// Namespaces is asked before a shared namespace is made or somebody
+	// is invited to one, when an extension registers a gate, and freezes
+	// and thaws shared namespaces.
+	Namespaces *Namespaces
 }
 
 // Main runs toolrackd with the given extensions and returns the process exit code.
@@ -261,6 +265,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 			names := make([]string, 0, len(exts))
 			admin := &adminRegistry{}
 			caps := newCapabilityRegistry()
+			shared := &namespaceRegistry{}
 			for _, ext := range exts {
 				env := Env{
 					DB:           pool,
@@ -271,6 +276,7 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 					Auth:         &Auth{},
 					People:       &People{accounts: accounts},
 					Connectors:   &Connectors{reg: hosted},
+					Namespaces:   &Namespaces{reg: shared, accounts: accounts},
 				}
 				if err := ext.Init(ctx, env); err != nil {
 					return fmt.Errorf("extension %s: init: %w", ext.Name(), err)
@@ -295,11 +301,11 @@ func serveCmd(rt *toolkit.Runtime, version string, exts []Extension) *cobra.Comm
 				caps.offered = append(caps.offered, api.CapOIDCLogin)
 				log.Info("sign-in through a provider is on", "issuer", cfg.OIDC.Issuer)
 			}
-			admin.sealed, caps.sealed, hosted.sealed = true, true, true
+			admin.sealed, caps.sealed, hosted.sealed, shared.sealed = true, true, true, true
 
 			// The engines are built above; from here on everything a
 			// request can do goes through the core.
-			lib := core.New(core.Options{Accounts: accounts, Provider: provider, Gateway: tools, Logger: log})
+			lib := core.New(core.Options{Accounts: accounts, Provider: provider, Gateway: tools, Logger: log, Gate: shared.gate()})
 			guard, err := httpauth.New(lib, httpauth.Options{BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies, Logger: log})
 			if err != nil {
 				return err

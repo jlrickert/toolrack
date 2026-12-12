@@ -90,7 +90,7 @@ func (h *handler) renderNamespaces(w http.ResponseWriter, r *http.Request, name,
 	data := namespacesData{MayMake: list.MayMake, Most: list.Most, Name: name, Refused: problem != "" && list.MayMake}
 	data.Rows = append(data.Rows, namespaceRow{Name: list.Own.Name, URL: namespaceURL(list.Own.Name), Kind: "yours"})
 	for _, ns := range list.Shared {
-		data.Rows = append(data.Rows, namespaceRow{Name: ns.Name, URL: namespaceURL(ns.Name), Kind: "shared", Role: ns.Role})
+		data.Rows = append(data.Rows, namespaceRow{Name: ns.Name, URL: namespaceURL(ns.Name), Kind: namespaceKind(ns), Role: ns.Role})
 	}
 	data.Invitations = invitationRows(list.Invitations, func(i core.Invitation) string {
 		return namespacesPath + "/invitations/" + strconv.FormatInt(i.ID, 10)
@@ -215,4 +215,12 @@ func (h *handler) postSharedNamespace(w http.ResponseWriter, r *http.Request) {
 		again: func(problem string) { h.renderSharing(w, r, form, problem) },
 		to:    sharingPath, notice: noticeNamespaceMade,
 	})
+}
+
+// namespaceKind is what the list of namespaces calls a shared one.
+func namespaceKind(ns core.Namespace) string {
+	if ns.Frozen {
+		return "shared, frozen"
+	}
+	return "shared"
 }

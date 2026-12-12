@@ -50,6 +50,63 @@ type Membership struct {
 	// everybody. It is empty for those who run the namespace, who use
 	// every rack of it.
 	Racks []string `json:"racks"`
+	// Frozen is true while the namespace is frozen.
+	Frozen bool `json:"frozen"`
+}
+
+// ErrNamespaceFrozen refuses joining a namespace that is frozen.
+const ErrNamespaceFrozen = UserError("This namespace is frozen. Nobody can join it until it is thawed.")
+
+// SharedNamespace is a shared namespace as something outside it may know
+// it: what it is called, how many are in it and are invited to it, and
+// whether it is frozen. It says nothing of who they are or what it holds.
+type SharedNamespace struct {
+	ID          int64
+	Name        string
+	Members     int
+	Invitations int
+	Frozen      bool
+}
+
+const selectShared = `SELECT n.id, n.name,
+		(SELECT count(*) FROM toolrack.namespace_members m WHERE m.namespace_id = n.id),
+		(SELECT count(*) FROM toolrack.namespace_invitations i WHERE i.namespace_id = n.id),
+		n.frozen_at IS NOT NULL
+	FROM toolrack.namespaces n WHERE n.kind = 'shared' AND `
+
+func (s *Service) shared(ctx context.Context, where string, arg any) (SharedNamespace, error) {
+	var n SharedNamespace
+	err := s.pool.QueryRow(ctx, selectShared+where, arg).Scan(&n.ID, &n.Name, &n.Members, &n.Invitations, &n.Frozen)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SharedNamespace{}, ErrNotFound
+	}
+	return n, err
+}
+
+// SharedByID returns a shared namespace by its id, or ErrNotFound.
+func (s *Service) SharedByID(ctx context.Context, id int64) (SharedNamespace, error) {
+	return s.shared(ctx, `n.id = $1`, id)
+}
+
+// SharedByName returns a shared namespace by its name, or ErrNotFound.
+func (s *Service) SharedByName(ctx context.Context, name string) (SharedNamespace, error) {
+	return s.shared(ctx, `n.name = $1`, name)
+}
+
+// SetFrozen freezes a shared namespace or thaws it. A person's own
+// namespace is never frozen: asked for one, it is ErrNotFound.
+func (s *Service) SetFrozen(ctx context.Context, nsID int64, frozen bool) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE toolrack.namespaces
+		SET frozen_at = CASE WHEN $2 THEN COALESCE(frozen_at, $3) END
+		WHERE id = $1 AND kind = 'shared'`, nsID, frozen, s.clock.Now())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	s.log.Info("shared namespace frozen or thawed", "namespace_id", nsID, "frozen", frozen)
+	return nil
 }
 
 // memberships reads the shared namespaces of the user a query is about, by
@@ -57,6 +114,7 @@ type Membership struct {
 // id in the query.
 func memberships(of string) string {
 	return `COALESCE((SELECT json_agg(json_build_object('id', sn.id, 'name', sn.name, 'role', nm.role,
+			'frozen', sn.frozen_at IS NOT NULL,
 			'racks', CASE WHEN nm.role = '` + RoleMember + `' THEN (SELECT COALESCE(json_agg(DISTINCT gr.name), '[]'::json)
 				FROM toolrack.rack_grants g JOIN toolrack.racks gr ON gr.id = g.rack_id
 				WHERE g.namespace_id = nm.namespace_id AND (g.everyone OR g.user_id = nm.user_id

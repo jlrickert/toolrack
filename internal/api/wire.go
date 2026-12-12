@@ -354,10 +354,13 @@ type NamespaceRef struct {
 	// namespace an administrator of the server made for somebody else,
 	// which they are not in.
 	Role string `json:"role,omitempty"`
+	// Frozen is true while a shared namespace is frozen: it is read, and
+	// nothing in it is changed or served to an agent.
+	Frozen bool `json:"frozen,omitempty"`
 }
 
 func namespaceRef(ns core.Namespace) NamespaceRef {
-	return NamespaceRef{Name: ns.Name, Personal: ns.Personal, Role: ns.Role}
+	return NamespaceRef{Name: ns.Name, Personal: ns.Personal, Role: ns.Role, Frozen: ns.Frozen}
 }
 
 // Namespaces are the namespaces the caller is in: their own first, then

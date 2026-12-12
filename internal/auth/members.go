@@ -173,12 +173,17 @@ func (s *Service) AnswerInvitation(ctx context.Context, userID, id int64, accept
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `DELETE FROM toolrack.namespace_invitations i USING toolrack.namespaces n
 			WHERE i.id = $1 AND i.user_id = $2 AND n.id = i.namespace_id
-			RETURNING n.id, n.name, i.role`, id, userID).Scan(&m.NamespaceID, &m.Name, &m.Role)
+			RETURNING n.id, n.name, i.role, n.frozen_at IS NOT NULL`, id, userID).Scan(&m.NamespaceID, &m.Name, &m.Role, &m.Frozen)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil || !accept {
 			return err
+		}
+		if m.Frozen {
+			// Nobody joins a frozen namespace. The invitation stays, for
+			// when it is thawed.
+			return ErrNamespaceFrozen
 		}
 		// The namespace's row is locked so that its members are counted
 		// once at a time.

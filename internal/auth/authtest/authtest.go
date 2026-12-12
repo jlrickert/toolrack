@@ -35,6 +35,9 @@ type Env struct {
 	Pool  *pgxpool.Pool
 	Auth  *auth.Service
 	Clock *clock.TestClock
+	// Gate is the gate a core built from this Env is given. The zero Gate
+	// says yes. Set it before building a core.
+	Gate core.Gate
 }
 
 // New returns an Env, or skips the test when no test database is configured.
@@ -102,7 +105,7 @@ func (e *Env) CLISignIn(t *testing.T, userID int64, machine string) (string, aut
 // Core returns a core over this Env's accounts and, when one is given, a
 // gateway and a provider.
 func (e *Env) Core(gw *gateway.Service, provider *auth.OIDC) *core.Service {
-	return core.New(core.Options{Accounts: e.Auth, Gateway: gw, Provider: provider})
+	return core.New(core.Options{Accounts: e.Auth, Gateway: gw, Provider: provider, Gate: e.Gate})
 }
 
 // Guard returns the HTTP sign-in handling for a core: what turns a request

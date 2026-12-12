@@ -158,6 +158,9 @@ type Namespace struct {
 	// namespace is given by its policies. It is empty for anybody else,
 	// who uses every rack of the namespace.
 	Given []string
+	// Frozen is true while a shared namespace is frozen: it is read, and
+	// nothing in it is changed or served to an agent.
+	Frozen bool
 }
 
 // Shared reports whether the namespace has members: it is nobody's own.
@@ -190,7 +193,24 @@ func (n Namespace) Runs() bool {
 // namespace. A member uses it: they open it, see its racks' names and its
 // members, are served a rack and call its tools, and leave. What it holds
 // is not theirs to read, and they change nothing in it.
+//
+// A frozen namespace is read as before, and left. Nothing in it is
+// changed and no credential is made for it: Manage and Widen answer
+// ErrFrozen, to somebody who could otherwise have done them.
 func (s *Service) authorize(a Actor, act Action, namespace string) (Namespace, error) {
+	ns, err := s.enter(a, act, namespace)
+	if err != nil {
+		return Namespace{}, err
+	}
+	if ns.Frozen && (act == Manage || act == Widen) {
+		return Namespace{}, ErrFrozen
+	}
+	return ns, nil
+}
+
+// enter is authorize without what a frozen namespace refuses. Only the
+// removal of a namespace asks it: an owner removes a frozen one.
+func (s *Service) enter(a Actor, act Action, namespace string) (Namespace, error) {
 	if !a.SignedIn() {
 		return Namespace{}, ErrNotSignedIn
 	}
@@ -200,7 +220,7 @@ func (s *Service) authorize(a Actor, act Action, namespace string) (Namespace, e
 		if !ok {
 			return Namespace{}, ErrNotFound
 		}
-		ns = Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role}
+		ns = Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role, Frozen: m.Frozen}
 		if !ns.Runs() {
 			ns.Given = m.Racks
 		}

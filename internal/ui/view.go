@@ -82,6 +82,9 @@ type view struct {
 	CanSignIn bool
 	// Notice, Warning, and Error are messages for the top of the page.
 	Notice, Warning, Error string
+	// Frozen is true on a page of a shared namespace that is frozen. The
+	// page says so above whatever else it shows.
+	Frozen bool
 	// part is what the request wants in place of a whole page.
 	part part
 	// address is where the page shown is, when that is not where the
@@ -204,6 +207,7 @@ func (h *handler) userView(r *http.Request, title, namespace, active string) vie
 		if ns, err := h.core.Open(r.Context(), actor(r), namespace); err == nil {
 			in = ns
 		}
+		v.Frozen = in.Frozen
 		v.Switch.Items = append(v.Switch.Items, navItem{Title: "@" + v.User.Username, URL: namespaceURL(v.User.Username)})
 		v.Switch.Waiting = v.User.Invited
 		for _, m := range v.User.Shared {

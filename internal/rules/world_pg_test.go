@@ -44,7 +44,14 @@ func newWorld(t *testing.T) *world {
 // newWorldWith is newWorld with a gateway built as opts say.
 func newWorldWith(t *testing.T, opts gateway.Options) *world {
 	t.Helper()
+	return newGatedWorld(t, opts, core.Gate{})
+}
+
+// newGatedWorld is newWorldWith with a core that asks a gate.
+func newGatedWorld(t *testing.T, opts gateway.Options, gate core.Gate) *world {
+	t.Helper()
 	w := &world{env: authtest.New(t)}
+	w.env.Gate = gate
 	opts.Guard = gatewaytest.Loopback
 	w.gw = gatewaytest.New(t, w.env, opts)
 	w.core, w.guard = w.env.Doors(t, w.gw)

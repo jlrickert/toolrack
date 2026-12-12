@@ -134,6 +134,9 @@ func (e *agentEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	who, err := e.core.ServeProject(r.Context(), actor(r), address, project)
 	switch {
+	case errors.Is(err, core.ErrFrozen):
+		e.problem(w, http.StatusForbidden, ProblemRefused, "This rack's namespace is frozen. No agent is served from it until it is thawed.")
+		return
 	case errors.Is(err, core.ErrRefused):
 		e.problem(w, http.StatusForbidden, ProblemRefused, "This access token was made for another rack, and is served no other.")
 		return
