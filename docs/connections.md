@@ -2,6 +2,8 @@
 
 A **connection** is an MCP server that toolrack reaches for you. You add it once, in the web interface, and then choose which of its tools your agents may call. Your agents connect to toolrack, not to the server: see [Connecting an agent](agents.md).
 
+There are three kinds, by where the server is. A **custom** connection is to a server at an address you give, and is what most of this page describes.
+
 A server that exists only on your own machine, such as a program an agent would start, is reached through [a relay](relay.md). You add it from the relay's page, under **Relays**, and it is then a connection like the ones described here, without an address or a credential of its own.
 
 A server's operator can also offer [hosted connections](hosted.md): you sign in to an account of yours on the connection's page, and its tools are then chosen like any others.
@@ -18,11 +20,11 @@ A connection belongs to the person who added it. Nobody else sees it, uses its t
 
 A group with nothing in it is not shown. Under each connection's name is where its server is: the host of its address, its name on its relay, or the hosted service.
 
-Type in **Name or server** to narrow the list as you type; it matches a connection's name, its address, its relay and its server's name there. The tabs beside it show only connections at an **Address**, through a **Relay**, or to a **Hosted service**.
+Type in **Name or server** to narrow the list as you type; it matches a connection's name, its address, its relay and its server's name there. The tabs beside it show only the **Custom** connections, the ones through a **Relay**, or the **Hosted** ones. Custom is also the name of one of a tool's [modes](#racks), which has nothing to do with the kind of its connection.
 
-## Adding a connection
+## Adding a custom connection
 
-Open **Connections** in the web interface and press **New connection**. A dialog opens with the form; **Cancel** or Escape closes it and adds nothing. If what you entered is refused, the dialog stays open and says why, with what you typed still in it.
+Open **Connections** in the web interface and press **New connection**. A dialog opens with the form for a custom connection; **Cancel** or Escape closes it and adds nothing. If what you entered is refused, the dialog stays open and says why, with what you typed still in it.
 
 | Field         | What to enter                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------- |
@@ -80,7 +82,7 @@ Every namespace starts with one rack, `default`. An agent that names no rack is 
 
 - **Make one** with **New rack** on the **Racks** page, which opens a dialog for its name. Its name is lower-case letters and digits, in groups joined by single hyphens. A namespace can have 32. A new rack offers nothing.
 - **Include a connection** on the rack's page, with a **starting mode**: the mode every tool of the connection has in the rack until you give a tool its own. Start with off to turn tools on one by one, with direct to offer them all and turn off the ones you do not want, or with draft to let an agent propose anything and run nothing unread.
-- **Set its tools** by opening the connection from the rack's page. Each tool has a row of five buttons, each a picture whose name shows when the pointer rests on it: **Auto**, which follows the starting mode, **Direct**, **Draft**, **Custom** and **Off**. The page names them under the list. Pressing one sets the mode at once; there is nothing to save. Custom needs a [rule](#rules), and cannot be pressed for a tool that has none yet: **Rule**, beside the buttons, opens the rule editor. The starting mode has the same buttons at the top of the page. An agent sees a change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
+- **Set its tools** by opening the connection from the rack's page. Each tool has a row of five buttons, each a picture whose name shows when the pointer rests on it: **Auto**, which follows the starting mode, **Direct**, **Draft**, **Custom** and **Off**. The **?** beside **Tools** says what each does. Pressing one sets the mode at once; there is nothing to save. Custom needs a [rule](#rules), and cannot be pressed for a tool that has none yet: **Rule**, beside the buttons, opens the rule editor. The starting mode has the same buttons at the top of the page. An agent sees a change on its next request. The same tool can be direct in one rack, draft in another and off in a third.
 - **Take a connection out** with **Remove from rack** on that page. The rack stops offering its tools, and the modes you set for them there are forgotten. The connection itself is kept.
 - **Give it to an agent** with an access token made for the rack, or by naming it where the agent is started. See [Connecting an agent](agents.md#choosing-the-rack).
 - **Remove it** on the rack's own page. Removing a rack revokes the access tokens made for it, at once. `default` cannot be removed.

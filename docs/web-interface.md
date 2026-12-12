@@ -56,6 +56,8 @@ A list with a filter is narrowed as you type in it, a moment after you stop, and
 
 After the first page has loaded, following a link or sending a form replaces only the part of the page that changes, and the address in the browser still names the page you are on. With scripts turned off every link and form still works, and loads a whole page.
 
+A section of a page that has more to say about itself has a **?** beside its heading. Rest the pointer on it to read what the section is; press it, or press Enter on it, to keep that open until you press Escape or anywhere else. With scripts turned off, pressing it still opens and closes it.
+
 A change that ends someone's access, such as disabling a user or revoking a token, asks you to confirm it first.
 
 Every page starts with a **Skip to the content** link for keyboard and screen-reader users. It appears when it has the focus.
@@ -82,7 +84,14 @@ An extension's page supplies its content, and toolrack puts it under the page's 
 
 ```html
 <section class="unit">
-  <div class="unit-label"><h2>Invoices</h2><span class="count">3</span></div>
+  <div class="unit-label"><h2>Invoices</h2><span class="count">3</span>
+    <div class="help">
+      <button type="button" popovertarget="about-invoices" aria-label="About invoices">?</button>
+      <div id="about-invoices" popover>
+        <p>Invoices are issued on the first of the month.</p>
+      </div>
+    </div>
+  </div>
   <div class="unit-body">
     <dl class="facts">
       <dt>Plan</dt><dd>team</dd>
@@ -93,7 +102,6 @@ An extension's page supplies its content, and toolrack puts it under the page's 
         <tbody><tr><th scope="row">2026-001</th><td class="num">40.00</td></tr></tbody>
       </table>
     </div>
-    <p class="hint">Invoices are issued on the first of the month.</p>
   </div>
 </section>
 ```
