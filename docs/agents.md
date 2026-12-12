@@ -131,6 +131,21 @@ Where that matters, do one of these:
 
   This is a rule the harness keeps and not a wall: the harness's documentation says a command rule is not a security boundary, since another program can read the same file.
 
+### Plugins for Claude Code
+
+This repository is a plugin marketplace with two plugins:
+
+- **`toolrack`** adds the MCP server, so the harness starts `toolrack mcp` by itself.
+- **`toolrack-guard`** asks toolrack before the agent runs a shell command. A command that would run `toolrack`, other than `toolrack mcp` and `toolrack version`, is refused, and the agent is told to use its tools and to ask you for anything that manages.
+
+```
+/plugin marketplace add jlrickert/toolrack
+/plugin install toolrack@toolrack
+/plugin install toolrack-guard@toolrack
+```
+
+The guard runs `toolrack hook pre-tool-use`, which reads what the harness sends about the command and answers it. It lets through anything it cannot read, so it never stops the harness from working. toolrack also tells every agent the same thing in words when it connects, whichever harness it runs in. Both are a nudge for an agent that means well, not a wall: what an agent may do is decided by the rack it is served.
+
 ## Commands for people
 
 `toolrack mcp`, `toolrack relay`, `toolrack update`, `toolrack version` and `toolrack login --with-token` run anywhere. Every other command (`login`, `logout`, `whoami`, `racks`, `use`, `raise`, `raises`, `lower`, `server info`) is for a person, and refuses to start when nobody is at a terminal, so an agent with a shell does not sign in, choose a rack or raise a tool for you by running the command. This keeps out a program that runs commands plainly; it does not confine one that makes itself a terminal. A script uses an access token with the [REST API](api.md).

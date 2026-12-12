@@ -68,7 +68,7 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 | `cmd/toolrackd`         | Daemon entrypoint. A few lines that call `pkg/daemon`.                                        |
 | `cmd/toolrack`          | CLI entrypoint, which is also what an agent runs to reach its tools over stdio. A few lines that call `internal/cli`. |
 | `pkg/daemon`            | Assembles toolrackd: root command, `serve`, `migrate`, `user`, `secrets`, the `Extension` interface. Public API. |
-| `internal/cli`          | Assembles the CLI: root command, `mcp`, `relay`, `server`, `login`, `logout`, `whoami`, `trust`, `use`, `raise`, `raises`, `lower`, `update`, `version`, and the update notice. |
+| `internal/cli`          | Assembles the CLI: root command, `mcp`, `relay`, `hook`, `server`, `login`, `logout`, `whoami`, `trust`, `use`, `raise`, `raises`, `lower`, `update`, `version`, and the update notice. |
 | `internal/core`         | toolrack as a library: every workflow, and the one place that decides who may run it. No HTTP, no globals, no environment.                    |
 | `internal/httpauth`     | Turns a request into the actor the core is asked as: cookies, bearer credentials, CSRF, and the gates a page sits behind.                     |
 | `internal/api`          | The HTTP API: server description, whoami, CLI sign-in, the REST API (`rest.go`, with its JSON in `wire.go`), the agent's MCP endpoint, the relay endpoint; its client; capability rules. |
