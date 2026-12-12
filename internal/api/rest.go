@@ -603,7 +603,7 @@ func (h *rest) calls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := h.core.Calls(r.Context(), actor(r), namespaceIn(r), core.CallFilter{
-		Outcome: q.Get("outcome"), Query: q.Get("q"), After: after, Limit: limit,
+		Outcome: q.Get("outcome"), Query: q.Get("q"), By: q.Get("by"), After: after, Limit: limit,
 	})
 	if h.fail(w, r, err) {
 		return

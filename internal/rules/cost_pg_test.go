@@ -183,6 +183,12 @@ func TestAWorkflowCostsAFixedNumberOfStatements(t *testing.T) {
 			return err
 		}},
 		{"list their namespaces", 1, func() error { _, err := b.core.Namespaces(ctx, owner.actor); return err }},
+		// One person's calls there are found by the person, in the same
+		// one statement.
+		{"list one person's calls in a shared namespace", 1, func() error {
+			_, err := b.core.Calls(ctx, owner.actor, "team", core.CallFilter{By: "pat"})
+			return err
+		}},
 		// Its members, and for somebody who runs it the invitations that
 		// wait. A person with no invitation waiting pays nothing to be
 		// told so: how many wait comes with them.
@@ -433,6 +439,7 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 		{"/namespaces", 2},
 		{"/@team", 2},
 		{"/@team/racks", 2},
+		{"/@team/calls?by=pat", 2},
 		{"/@team/members", 3},
 		{"/@team/groups", 3},
 		{"/@team/policies", 4},

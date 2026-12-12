@@ -1063,6 +1063,8 @@ type CallFilter struct {
 	Outcome string
 	// Query matches part of a tool's name.
 	Query string
+	// By is the username of who made the calls, or empty for anybody.
+	By string
 	// After is the Next of the page before.
 	After string
 	Limit int

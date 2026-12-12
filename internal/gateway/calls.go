@@ -65,6 +65,9 @@ type CallFilter struct {
 	Outcome string
 	// Query matches part of the tool's name.
 	Query string
+	// By is the username of who made the calls, or empty for anybody.
+	// A name nobody has matches nothing.
+	By string
 	// After continues a list from where a page ended. Nil starts at the
 	// newest call.
 	After *CallCursor
@@ -107,6 +110,11 @@ func (s *Service) Calls(ctx context.Context, nsID int64, f CallFilter) ([]CallRe
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		where += ` AND k.tool ILIKE ` + arg("%"+likeEscape(q)+"%")
+	}
+	if by := strings.ToLower(strings.TrimSpace(f.By)); by != "" {
+		// The person is found first, so that the calls are read from the
+		// index calls_by, which is in this order for one person.
+		where += ` AND k.user_id = (SELECT id FROM toolrack.users WHERE username = ` + arg(by) + `)`
 	}
 	if f.After != nil {
 		where += ` AND (k.called_at, k.id) < (` + arg(f.After.At) + `, ` + arg(f.After.ID) + `)`

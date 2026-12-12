@@ -39,6 +39,9 @@ type callRow struct {
 	// Both are empty once the connection has been removed.
 	Connection, ConnectionURL string
 	Username                  string
+	// ByURL is the list narrowed to this person's calls, in a shared
+	// namespace, where calls are several people's.
+	ByURL string
 	// Credential says what the agent presented: an access token or a
 	// machine's CLI sign-in, by name. Empty once that is gone.
 	Credential string
@@ -99,6 +102,11 @@ func durationText(d time.Duration) string {
 type callsData struct {
 	Calls  []callRow
 	Filter filterForm
+	// Shared is true in a shared namespace, where the calls are those of
+	// everybody in it. By is whose calls the list is narrowed to there,
+	// and AllURL the list of everybody's with what else narrows it kept.
+	Shared     bool
+	By, AllURL string
 	// Older is the address of the next page, further back, and Newest the
 	// address of the first when this is not it. Either may be empty.
 	Older, Newest string
@@ -113,7 +121,7 @@ var callOutcomes = []string{core.OutcomeOK, core.OutcomeToolError, core.OutcomeF
 // costs what the first does.
 func (h *handler) serveCalls(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	query, outcome := strings.TrimSpace(q.Get("q")), ""
+	query, outcome, by := strings.TrimSpace(q.Get("q")), "", strings.ToLower(strings.TrimSpace(q.Get("by")))
 	for _, o := range callOutcomes {
 		if q.Get("outcome") == o {
 			outcome = o
@@ -122,24 +130,33 @@ func (h *handler) serveCalls(w http.ResponseWriter, r *http.Request) {
 	// A place that is not one, from a mangled address, is the newest page.
 	after, _ := core.ParseCursor(q.Get("after"))
 	v, err := h.core.Calls(r.Context(), actor(r), namespaceIn(r), core.CallFilter{
-		Outcome: outcome, Query: query, After: after, Limit: callsPerPage,
+		Outcome: outcome, Query: query, By: by, After: after, Limit: callsPerPage,
 	})
 	if !h.answer(w, r, "listing calls failed", err) {
 		return
 	}
 	name := v.Namespace.Name
 	here := callsURL(name)
-	filter := url.Values{"q": {query}, "outcome": {outcome}}
+	filter := url.Values{"q": {query}, "outcome": {outcome}, "by": {by}}
 	data := callsData{
-		Target: callsPart,
+		Target: callsPart, Shared: v.Namespace.Shared(), By: by,
+		AllURL: pageURL(here, url.Values{"q": {query}, "outcome": {outcome}}, 1),
 		Filter: filterForm{
-			Action: here, Label: "Tool", Query: query, Filtered: query != "" || outcome != "", Target: callsPart,
+			Action: here, Label: "Tool", Query: query, Filtered: query != "" || outcome != "" || by != "", Target: callsPart,
 			Select: selectField{Name: "outcome", Label: "Ended", Options: options(outcome,
 				"", "Any way", core.OutcomeOK, "Ok", core.OutcomeToolError, "The tool said it failed", core.OutcomeFailed, "Did not reach the tool", core.OutcomeDrafted, "Not run: it needs a draft")},
 		},
 	}
+	if by != "" {
+		// Narrowing by tool or by ending keeps whose calls are shown.
+		data.Filter.Keep = []kept{{Name: "by", Value: by}}
+	}
 	for _, c := range v.Calls {
-		data.Calls = append(data.Calls, callRowOf(name, c))
+		row := callRowOf(name, c)
+		if data.Shared && by == "" {
+			row.ByURL = pageURL(here, url.Values{"q": {query}, "outcome": {outcome}, "by": {c.Username}}, 1)
+		}
+		data.Calls = append(data.Calls, row)
 	}
 	if after != nil {
 		data.Newest = pageURL(here, filter, 1)

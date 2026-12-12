@@ -621,7 +621,7 @@ func (c *Client) SetSharing(ctx context.Context, n NewSharing) error {
 // first.
 func (c *Client) Calls(ctx context.Context, namespace string, f CallFilter) (Calls, error) {
 	var out Calls
-	q := url.Values{"outcome": {f.Outcome}, "q": {f.Query}, "after": {f.After}, "limit": {strconv.Itoa(f.Limit)}}
+	q := url.Values{"outcome": {f.Outcome}, "q": {f.Query}, "by": {f.By}, "after": {f.After}, "limit": {strconv.Itoa(f.Limit)}}
 	return out, c.rest(ctx, http.MethodGet, withQuery(namespacePath(namespace, "calls"), q), nil, &out)
 }
 
