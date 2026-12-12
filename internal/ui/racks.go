@@ -195,6 +195,9 @@ type rackData struct {
 	AgentAddress string
 	// Raises are the tools raised in the rack now.
 	Raises []raiseRow
+	// Refused says the form that includes a connection was refused: the
+	// page then shows it again, open, with why.
+	Refused bool
 }
 
 // raiseRow is a live raise on a rack's page.
@@ -204,7 +207,10 @@ type raiseRow struct {
 
 // renderRack shows one rack. A rack that is not the namespace's, or is in a
 // namespace the person may not open, does not exist for them.
-func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, name, problem string) {
+//
+// including says problem is why the form that includes a connection was
+// refused, which the form's dialog then says.
+func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, name, problem string, including bool) {
 	view, err := h.core.Rack(r.Context(), actor(r), namespace, name)
 	if !h.answer(w, r, "reading a rack failed", err) {
 		return
@@ -219,6 +225,7 @@ func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, 
 		AccountURL:     accountPath,
 		Command:        "toolrack mcp --rack " + rackAddress(ns, view.Rack.Name),
 		AgentAddress:   agentAddress(h.opts.BaseURL, r),
+		Refused:        including && problem != "",
 	}
 	for _, c := range view.Connections {
 		if !c.Included() {
@@ -243,7 +250,7 @@ func (h *handler) renderRack(w http.ResponseWriter, r *http.Request, namespace, 
 }
 
 func (h *handler) serveRack(w http.ResponseWriter, r *http.Request) {
-	h.renderRack(w, r, namespaceIn(r), rackIn(r), "")
+	h.renderRack(w, r, namespaceIn(r), rackIn(r), "", false)
 }
 
 // postRackRemove removes a rack, which ends the tokens made for it.
@@ -253,7 +260,7 @@ func (h *handler) postRackRemove(w http.ResponseWriter, r *http.Request) {
 	h.settle(w, r, h.core.RemoveRack(r.Context(), actor(r), namespace, name), change{
 		what:  "rack removed",
 		attrs: []any{"namespace", namespace, "rack", name},
-		again: func(problem string) { h.renderRack(w, r, namespace, name, problem) },
+		again: func(problem string) { h.renderRack(w, r, namespace, name, problem, false) },
 		to:    racksURL(namespace), notice: noticeRackRemoved,
 	})
 }
@@ -268,7 +275,7 @@ func (h *handler) postRackInclude(w http.ResponseWriter, r *http.Request) {
 	h.settle(w, r, err, change{
 		what:  "connection included in a rack",
 		attrs: []any{"namespace", namespace, "rack", rack, "connection", connection, "mode", mode},
-		again: func(problem string) { h.renderRack(w, r, namespace, rack, problem) },
+		again: func(problem string) { h.renderRack(w, r, namespace, rack, problem, true) },
 		to:    connectionInRackURL(namespace, connection, rack), notice: noticeIncluded,
 	})
 }

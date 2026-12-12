@@ -4,8 +4,13 @@
     {{- template "crumbs" .}}
     <h1>{{.Data.R.Name}}</h1>
   </div>
+  {{- if .Data.Others.Options}}
+  <button type="button" class="button" command="show-modal" commandfor="include">Include a connection</button>
+  {{- end}}
 </header>
+{{- if not .Data.Refused}}
 {{- template "flashes" .}}
+{{- end}}
 {{- with .Data.R}}
 <section class="unit">
   <div class="unit-label"><h2>Rack</h2></div>
@@ -60,6 +65,13 @@
     {{- else}}
     <p class="empty">This rack includes no connection yet, so it offers nothing.</p>
     {{- end}}
+    {{- if not .Data.Others.Options}}
+    {{- if .Data.Connections}}
+    <p class="empty">Every connection you have is in this rack. <a href="{{.Data.ConnectionsURL}}#new-connection">Add another connection</a>.</p>
+    {{- else}}
+    <p class="empty">No connections yet. <a href="{{.Data.ConnectionsURL}}#new-connection">Add an MCP server</a>, then include it here.</p>
+    {{- end}}
+    {{- end}}
   </div>
 </section>
 
@@ -94,33 +106,6 @@
 </section>
 {{- end}}
 
-<section class="unit" id="include">
-  <div class="unit-label"><h2>Include a connection</h2>
-    {{- if .Data.Others.Options}}
-    <div class="help">
-      <button type="button" popovertarget="about-include" aria-label="About including a connection">?</button>
-      <div id="about-include" popover>
-        <p>Including brings every tool the connection offers. Start with off to turn tools on one by one, or with direct to offer them all and turn off the ones you do not want. A tool the server adds later is never direct until you have looked at it.</p>
-      </div>
-    </div>
-    {{- end}}
-  </div>
-  <div class="unit-body">
-    {{- if .Data.Others.Options}}
-    <form method="post" action="{{.Data.IncludeURL}}" class="stack">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{- template "select" .Data.Others}}
-      {{- template "select" .Data.Start}}
-      <button type="submit" class="button">Include</button>
-    </form>
-    {{- else if .Data.Connections}}
-    <p class="empty">Every connection you have is in this rack. <a href="{{.Data.ConnectionsURL}}#new-connection">Add another connection</a>.</p>
-    {{- else}}
-    <p class="empty">No connections yet. <a href="{{.Data.ConnectionsURL}}#new-connection">Add an MCP server</a>, then include it here.</p>
-    {{- end}}
-  </div>
-</section>
-
 <section class="unit" id="agents">
   <div class="unit-label"><h2>Give it to an agent</h2>
     <div class="help">
@@ -137,4 +122,25 @@
     </dl>
   </div>
 </section>
+{{- if .Data.Others.Options}}
+
+{{/* The form that includes a connection, in a dialog the button above
+     opens. It is sent open when the form was refused, with why. */}}
+<dialog class="confirm" id="include" aria-labelledby="include-title" aria-describedby="include-text"{{if .Data.Refused}} open{{end}}>
+  <h2 id="include-title">Include a connection</h2>
+  <form method="post" action="{{.Data.IncludeURL}}" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{- if .Data.Refused}}
+    <p class="flash err" role="alert">{{.Error}}</p>
+    {{- end}}
+    {{- template "select" .Data.Others}}
+    {{- template "select" .Data.Start}}
+    <p class="hint" id="include-text">Including brings every tool the connection offers. Start with off to turn tools on one by one, or with direct to offer them all and turn off the ones you do not want. A tool the server adds later is never direct until you have looked at it.</p>
+    <p class="actions">
+      <button type="button" class="button quiet" command="close" commandfor="include">Cancel</button>
+      <button type="submit" class="button">Include</button>
+    </p>
+  </form>
+</dialog>
+{{- end}}
 {{end}}

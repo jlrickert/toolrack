@@ -72,6 +72,11 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Contains(t, body, `<code>@pat/review</code>`)
 	require.Contains(t, body, `<code>toolrack mcp --rack @pat/review</code>`)
 	require.Contains(t, body, "This rack includes no connection yet, so it offers nothing.")
+	// Rule: a connection is included from a dialog that the button in the
+	// page's head opens, and that a link to the page with #include opens.
+	require.Contains(t, body, `<button type="button" class="button" command="show-modal" commandfor="include">Include a connection</button>`)
+	require.Contains(t, body, `<dialog class="confirm" id="include" aria-labelledby="include-title" aria-describedby="include-text">`, "it is closed until asked for")
+	require.NotContains(t, body, `<section class="unit" id="include">`)
 	require.Contains(t, body, `<form method="post" action="/@pat/racks/review/connections" class="stack">`)
 	require.Contains(t, body, `<option value="notes">notes</option>`)
 	require.Contains(t, body, `action="/@pat/racks/review/remove"`)
@@ -95,6 +100,8 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	resp, body = b.post("/@pat/racks/review/connections", "csrf", csrf, "connection", "notes", "mode", "everything")
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "Choose a starting mode for the connection.")
+	require.Contains(t, body, `<dialog class="confirm" id="include" aria-labelledby="include-title" aria-describedby="include-text" open>`, "refused, the dialog comes back open")
+	require.Greater(t, strings.Index(body, `role="alert"`), strings.Index(body, `id="include"`), "and says why inside")
 	resp, _ = b.post("/@pat/racks/review/connections", "csrf", csrf, "connection", "absent", "mode", gateway.ModeOff)
 	require.Equal(t, http.StatusNotFound, resp.code)
 	resp, _ = b.post("/@pat/racks/absent/connections", "csrf", csrf, "connection", "notes", "mode", gateway.ModeOff)
@@ -121,6 +128,7 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Contains(t, body, `<a href="/@pat/racks/review/connections/notes"><code>notes</code></a>`)
 	require.Contains(t, body, `<td data-label="Starting mode">off</td>`)
 	require.Contains(t, body, "Every connection you have is in this rack.")
+	require.NotContains(t, body, `commandfor="include"`, "with nothing to include there is no button")
 
 	// Put fail in review. The default rack is as it was.
 	fail := gatewaytest.Tool(t, svc, c, "fail")
