@@ -61,8 +61,9 @@ Menu names differ a little between Keycloak versions. What matters is that the I
 
 The first time a person signs in through the provider, toolrack creates an account for them. No one has to invite them. To limit who can sign in, set `TOOLRACK_OIDC_REQUIRED_ROLE` and give that role, at the provider, to the people who should have access.
 
-- The username comes from the provider's `preferred_username`, lower-cased, with characters toolrack does not allow replaced by hyphens. If someone already has that username, the new account gets a number: `sam`, then `sam-2`.
-- The display name and email follow the provider at every sign-in. The username does not change after the first.
+- They choose their username. After signing in at the provider they land on one page, **Choose your username**, which starts from the provider's `preferred_username`, lower-cased, with characters toolrack does not allow replaced by hyphens. A name that breaks [the rule for usernames](users.md#managing-users), or that someone already has, is refused there and they choose again. The username also names their namespace, so it starts the address of every rack they give an agent.
+- Nothing exists for them until they have chosen: no account and no sign-in. They have ten minutes; after that they start again at the provider.
+- The display name and email follow the provider at every sign-in. The username does not change after it is chosen.
 - toolrack recognizes a returning person by the provider's own identifier for them (the issuer and the `sub` claim), never by username or email. A person who signs in through the provider is **never** attached to an existing toolrack account, even one with the same username or email. Someone who has both a password account and a provider account has two toolrack accounts.
 - An account created this way has no password. Its owner can set one on their account page and then sign in either way.
 
