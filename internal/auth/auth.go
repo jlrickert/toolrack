@@ -115,6 +115,10 @@ type User struct {
 	// Shared is the shared namespaces the user is in, by name. It is read
 	// with the user, so asking who someone is also says where they may go.
 	Shared []Membership
+	// Invited is how many invitations to shared namespaces wait for the
+	// user's answer. It is read with the user too, so every page can say
+	// that one is waiting.
+	Invited int
 }
 
 // Admin reports whether the user is an administrator, by either grant.
@@ -285,7 +289,7 @@ func userDest(u *User) []any {
 	return []any{
 		&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.IsAdmin, &u.OIDCAdmin,
 		&u.HasPassword, &u.MustChangePassword, &u.DisabledAt, &u.CreatedAt, &u.NamespaceID,
-		&u.Theme, &u.Shared,
+		&u.Theme, &u.Shared, &u.Invited,
 	}
 }
 

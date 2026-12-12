@@ -1,7 +1,7 @@
 {{define "content"}}
 <header class="page-head">
   <h1>Overview</h1>
-  {{- if .Data.HasTools}}
+  {{- if and .Data.HasTools .Data.Runs}}
   <a class="button" href="{{.Data.ConnectionsURL}}#new-connection">New connection</a>
   {{- end}}
 </header>
@@ -26,7 +26,11 @@
       <dt>Name</dt><dd><code>@{{.Data.Name}}</code></dd>
       <dt>Your role</dt><dd>{{.Data.Role}}</dd>
     </dl>
+    {{- if .Data.Runs}}
     <p class="hint">What is added here belongs to the namespace and not to the person who added it. It takes connections to servers by their address: relays, projects and connectors stay in each person's own namespace.</p>
+    {{- else}}
+    <p class="hint">As a member you use this namespace's <a href="{{.Data.RacksURL}}">racks</a>: give one to an agent, as below. What the namespace holds, and who may use it, is for its owners and administrators.</p>
+    {{- end}}
     {{- with .Data.RemoveURL}}
     <div class="actions">
       {{- template "confirm" (dict "ID" "remove-namespace" "Class" "button quiet danger" "Open" "Remove namespace" "Title" (print "Remove the namespace @" $.Data.Name "?") "Text" "Its connections and their credentials, its racks, its drafts and its record of calls are removed with it, and the access tokens made for its racks stop working. This cannot be undone." "Action" . "CSRF" $.CSRF "Submit" "Remove namespace" "Danger" true)}}
@@ -36,6 +40,7 @@
 </section>
 {{- end}}
 {{- if .Data.HasTools}}
+{{- if .Data.Runs}}
 <section class="unit">
   <div class="unit-label"><h2>Connections</h2><span class="count">{{len .Data.Connections}}</span>
     {{- if .Data.Connections}}
@@ -55,6 +60,7 @@
     {{- end}}
   </div>
 </section>
+{{- end}}
 
 <section class="unit" id="agents">
   <div class="unit-label"><h2>Connect an agent</h2>
@@ -70,7 +76,11 @@
     </div>
   </div>
   <div class="unit-body">
+    {{- if .Data.Runs}}
     <p>An agent reaches the tools you turned on in one of two ways.</p>
+    {{- else}}
+    <p>An agent reaches the tools of a rack in one of two ways.</p>
+    {{- end}}
     <dl class="facts">
       <dt>Over HTTP</dt><dd>Give the agent this MCP address, and an <a href="/account">access token</a> as its bearer token: <code>{{.Data.AgentAddress}}</code></dd>
       {{- if .Data.Shared}}

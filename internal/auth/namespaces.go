@@ -48,11 +48,13 @@ type Membership struct {
 }
 
 // memberships reads the shared namespaces of the user a query is about, by
-// name, as JSON. of is that user's id in the query.
+// name, as JSON, and how many invitations wait for them. of is that user's
+// id in the query.
 func memberships(of string) string {
 	return `COALESCE((SELECT json_agg(json_build_object('id', sn.id, 'name', sn.name, 'role', nm.role) ORDER BY sn.name)
 		FROM toolrack.namespace_members nm JOIN toolrack.namespaces sn ON sn.id = nm.namespace_id
-		WHERE nm.user_id = ` + of + `), '[]'::json)`
+		WHERE nm.user_id = ` + of + `), '[]'::json),
+		(SELECT count(*) FROM toolrack.namespace_invitations ni WHERE ni.user_id = ` + of + `)`
 }
 
 // Sharing is what an administrator of the server has decided about shared

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/jlrickert/toolrack/internal/api"
-	"github.com/jlrickert/toolrack/internal/core"
 )
 
 // The page at /, which says what toolrack is to someone who is not signed
@@ -45,6 +44,9 @@ type overviewData struct {
 	Shared     bool
 	Name, Role string
 	RemoveURL  string
+	// Runs is false for a plain member of a shared namespace, who is
+	// shown none of what it holds.
+	Runs bool
 }
 
 // serveOverview shows a namespace: what waits for its owner, its
@@ -57,14 +59,23 @@ func (h *handler) serveOverview(w http.ResponseWriter, r *http.Request) {
 // was refused.
 func (h *handler) renderOverview(w http.ResponseWriter, r *http.Request, problem string) {
 	data := overviewData{HasTools: h.hasTools()}
-	var name string
-	var in core.Namespace
+	// Opening the namespace costs no statement, and says whether its
+	// reader runs it: a plain member of a shared namespace is in it and
+	// reads nothing of what it holds.
+	in, err := h.core.Open(r.Context(), actor(r), namespaceIn(r))
+	if !h.answer(w, r, "opening a namespace failed", err) {
+		return
+	}
+	name := in.Name
+	data.Runs = in.Runs()
 	if data.HasTools {
+		data.AgentAddress = agentAddress(h.opts.BaseURL, r)
+	}
+	if data.Runs && data.HasTools {
 		ns, err := h.core.Namespace(r.Context(), actor(r), namespaceIn(r))
 		if !h.answer(w, r, "reading the namespace failed", err) {
 			return
 		}
-		name, in = ns.Namespace.Name, ns.Namespace
 		for _, c := range ns.Connections {
 			row := connectionRowOf(name, c)
 			data.Connections = append(data.Connections, row)
@@ -78,13 +89,6 @@ func (h *handler) renderOverview(w http.ResponseWriter, r *http.Request, problem
 				data.Needs = append(data.Needs, attention{row.URL, c.Name, "The server could not be reached when its tools were last listed."})
 			}
 		}
-		data.AgentAddress = agentAddress(h.opts.BaseURL, r)
-	} else {
-		ns, err := h.core.Open(r.Context(), actor(r), namespaceIn(r))
-		if !h.answer(w, r, "opening a namespace failed", err) {
-			return
-		}
-		name, in = ns.Name, ns
 	}
 	data.ConnectionsURL, data.RacksURL = connectionsURL(name), racksURL(name)
 	data.Shared, data.Name, data.Role = in.Shared(), name, in.Role

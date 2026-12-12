@@ -7,7 +7,9 @@
       <p>A rack is a named set of your tools. An agent is given one rack and sees the tools that are direct in it: a tool that is not in its rack does not exist for it. Every agent gets <code>default</code> unless you give it another.</p>
     </div>
   </div>
+  {{- if .Data.Runs}}
   <button type="button" class="button" command="show-modal" commandfor="new-rack">New rack</button>
+  {{- end}}
 </header>
 {{- if not .Data.Refused}}
 {{- template "flashes" .}}
@@ -17,15 +19,17 @@
     <div class="scroll" role="region" aria-label="Racks" tabindex="0">
       <table class="data collapse">
         <thead>
-          <tr><th scope="col">Rack</th><th scope="col">Address</th><th scope="col" class="num">Tools offered</th><th scope="col" class="num">Access tokens</th></tr>
+          <tr><th scope="col">Rack</th><th scope="col">Address</th><th scope="col" class="num">Tools offered</th>{{if .Data.Runs}}<th scope="col" class="num">Access tokens</th>{{end}}</tr>
         </thead>
         <tbody>
           {{- range .Data.Racks}}
           <tr>
-            <th scope="row" data-label="Rack"><a href="{{.URL}}"><code>{{.Name}}</code></a></th>
+            <th scope="row" data-label="Rack">{{if $.Data.Runs}}<a href="{{.URL}}"><code>{{.Name}}</code></a>{{else}}<code>{{.Name}}</code>{{end}}</th>
             <td data-label="Address"><code>{{.Address}}</code></td>
             <td data-label="Tools offered" class="num">{{.Tools}}</td>
+            {{- if $.Data.Runs}}
             <td data-label="Access tokens" class="num">{{.Tokens}}</td>
+            {{- end}}
           </tr>
           {{- end}}
         </tbody>
@@ -34,6 +38,7 @@
   </div>
 </section>
 
+{{- if .Data.Runs}}
 {{/* The form that makes a rack, in a dialog the button above opens. It is
      sent open when the form was refused, with why. */}}
 <dialog class="confirm" id="new-rack" aria-labelledby="new-rack-title" aria-describedby="new-rack-text"{{if .Data.Refused}} open{{end}}>
@@ -51,4 +56,5 @@
     </p>
   </form>
 </dialog>
+{{- end}}
 {{end}}

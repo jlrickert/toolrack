@@ -83,7 +83,7 @@
       <li><a href="{{.URL}}"{{with .Current}} aria-current="{{.}}"{{end}}><code>{{.Title}}</code></a></li>
       {{- end}}
       {{- with .All}}
-      <li><a href="{{.}}">All namespaces</a></li>
+      <li><a href="{{.}}">All namespaces{{if $.Switch.Waiting}} <span class="count">{{$.Switch.Waiting}}</span>{{end}}</a></li>
       {{- end}}
     </ul>
   </details>

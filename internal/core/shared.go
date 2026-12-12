@@ -51,12 +51,15 @@ type NamespacesView struct {
 	MayMake bool
 	// Most is how many one person may own, when people make their own.
 	Most int
+	// Invitations are the invitations to shared namespaces that wait for
+	// the actor's answer, for an actor who may answer one.
+	Invitations []Invitation
 }
 
 // Namespaces lists the namespaces the actor is in: their own, and the
 // shared ones they are a member of.
 func (s *Service) Namespaces(ctx context.Context, a Actor) (NamespacesView, error) {
-	own, err := s.authorize(a, Read, Own)
+	own, err := s.authorize(a, Use, Own)
 	if err != nil {
 		return NamespacesView{}, err
 	}
@@ -70,6 +73,13 @@ func (s *Service) Namespaces(ctx context.Context, a Actor) (NamespacesView, erro
 	}
 	v.Most = sh.MostPerPerson
 	v.MayMake = a.May(Widen) && (sh.PeopleMayMake || a.May(Administer))
+	// How many wait came with the person, so nothing is read when none
+	// does.
+	if a.Person.Invited > 0 && a.May(Account) {
+		if v.Invitations, err = s.accounts.InvitationsFor(ctx, a.Person.ID); err != nil {
+			return NamespacesView{}, err
+		}
+	}
 	return v, nil
 }
 

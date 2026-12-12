@@ -89,8 +89,13 @@ func (a Actor) managing() bool {
 type Action int
 
 const (
-	// Read sees what a namespace holds.
-	Read Action = iota + 1
+	// Use is being in a namespace: opening it, seeing the names of its
+	// racks and of its members, and being served a rack. Every member of
+	// a shared namespace may.
+	Use Action = iota + 1
+	// Read sees what a namespace holds: its connections, their tools, its
+	// drafts and its record of calls.
+	Read
 	// Call runs a tool.
 	Call
 	// Manage changes what a namespace holds: its connections, their
@@ -109,7 +114,7 @@ const (
 // and what they are. It is the only place that says so.
 //
 //	              session   CLI    token       through a rack
-//	Read, Call      yes     yes    yes             yes
+//	Use, Read, Call yes     yes    yes             yes
 //	Manage          yes     yes    if granted      never
 //	Widen           yes     yes    if granted      never
 //	Account         yes     yes    never           never
@@ -124,7 +129,7 @@ func (a Actor) May(act Action) bool {
 		return false
 	}
 	switch act {
-	case Read, Call:
+	case Use, Read, Call:
 		return true
 	case Manage, Widen:
 		return a.asPerson() || a.managing()
@@ -177,8 +182,10 @@ func (n Namespace) Runs() bool {
 // can tell it is there.
 //
 // In a shared namespace the role narrows what May allows and never widens
-// it: an owner or an administrator does what a person does in their own
-// namespace, and a member reads and calls.
+// it. An owner or an administrator does what a person does in their own
+// namespace. A member uses it: they open it, see its racks' names and its
+// members, are served a rack and call its tools, and leave. What it holds
+// is not theirs to read, and they change nothing in it.
 func (s *Service) authorize(a Actor, act Action, namespace string) (Namespace, error) {
 	if !a.SignedIn() {
 		return Namespace{}, ErrNotSignedIn
@@ -194,7 +201,7 @@ func (s *Service) authorize(a Actor, act Action, namespace string) (Namespace, e
 	if !a.May(act) {
 		return Namespace{}, ErrRefused
 	}
-	if (act == Manage || act == Widen) && !ns.Runs() {
+	if (act == Read || act == Manage || act == Widen) && !ns.Runs() {
 		return Namespace{}, ErrRefused
 	}
 	return ns, nil
@@ -210,11 +217,11 @@ func membership(p Person, name string) (auth.Membership, bool) {
 	return auth.Membership{}, false
 }
 
-// Open returns a namespace by its name, for an actor who may read it. It is
+// Open returns a namespace by its name, for an actor who is in it. It is
 // what a door asks when it needs to know only that the namespace is there
 // for whoever is asking, and what it is called.
 func (s *Service) Open(_ context.Context, a Actor, namespace string) (Namespace, error) {
-	return s.authorize(a, Read, namespace)
+	return s.authorize(a, Use, namespace)
 }
 
 // allow is authorize for a workflow that is about the actor and no

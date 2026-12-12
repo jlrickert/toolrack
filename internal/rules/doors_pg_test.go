@@ -85,7 +85,7 @@ const missing = "999999"
 
 func form(pairs ...string) url.Values {
 	v := url.Values{}
-	for i := 0; i < len(pairs); i += 2 {
+	for i := 0; i+1 < len(pairs); i += 2 {
 		v.Set(pairs[i], pairs[i+1])
 	}
 	return v
@@ -643,6 +643,78 @@ var workflows = []workflow{
 		},
 		rest: &request{method: "PUT", path: "/api/v1/admin/sharing", json: `{}`},
 		page: &request{method: "POST", path: "/admin/namespaces/sharing", form: none},
+	},
+	{
+		// A person's own namespace has no members: asked there, every
+		// workflow below finds nothing once the asker is past "may they?".
+		name: "list a namespace's members", kind: read, method: "Members",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Members(ctx, a, ns)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/namespaces/~/members"},
+		page: &request{method: "GET", path: "/@{me}/members"},
+	},
+	{
+		// With no username, nobody is invited.
+		name: "invite a person to a namespace", kind: manage, method: "Invite",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.Invite(ctx, a, ns, "", "")
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/invitations", json: `{}`},
+		page: &request{method: "POST", path: "/@{me}/members/invite", form: none},
+	},
+	{
+		name: "withdraw an invitation", kind: manage, method: "WithdrawInvitation",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.WithdrawInvitation(ctx, a, ns, 999999)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/invitations/" + missing},
+		page: &request{method: "POST", path: "/@{me}/members/invitations/" + missing + "/withdraw", form: none},
+	},
+	{
+		name: "give a member a role", kind: manage, method: "SetMemberRole",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.SetMemberRole(ctx, a, ns, "absent", core.RoleMember)
+		},
+		rest: &request{method: "PATCH", path: "/api/v1/namespaces/~/members/absent", json: `{"role":"member"}`},
+		page: &request{method: "POST", path: "/@{me}/members/absent/role", form: form("role", "member")},
+	},
+	{
+		name: "remove a member", kind: manage, method: "RemoveMember",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.RemoveMember(ctx, a, ns, "absent")
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/members/absent"},
+		page: &request{method: "POST", path: "/@{me}/members/absent/remove", form: none},
+	},
+	{
+		// once: asked of a shared namespace by one of several in it, they
+		// would be out of it.
+		name: "leave a namespace", kind: account, method: "LeaveNamespace", once: true,
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.LeaveNamespace(ctx, a, ns)
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/membership"},
+		page: &request{method: "POST", path: "/@{me}/leave", form: none},
+	},
+	{
+		// The Namespaces page shows them, so no page asks for them alone.
+		name: "list their invitations", kind: account, method: "Invitations",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, _ string) error {
+			_, err := c.Invitations(ctx, a)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/account/invitations"},
+	},
+	{
+		name: "answer an invitation", kind: account, method: "AnswerInvitation",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, _ string) error {
+			_, err := c.AnswerInvitation(ctx, a, 999999, true)
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/account/invitations/" + missing, json: `{"accept":true}`},
+		page: &request{method: "POST", path: "/namespaces/invitations/" + missing, form: form("answer", "accept")},
 	},
 }
 

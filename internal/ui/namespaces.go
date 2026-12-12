@@ -29,6 +29,7 @@ const (
 func (h *handler) mountNamespaces(r chi.Router) {
 	r.Get(namespacesPath, h.serveNamespaces)
 	r.Post(namespacesPath, h.postNamespace)
+	r.Post(namespacesPath+"/invitations/{id}", h.postInvitationAnswer)
 }
 
 // mountSharing registers the page about shared namespaces on a router that
@@ -58,6 +59,25 @@ type namespacesData struct {
 	// why.
 	Name    string
 	Refused bool
+	// Invitations are the ones that wait for the person's answer.
+	Invitations []invitationRow
+}
+
+// invitationRow is an invitation as the pages show it. URL is where it is
+// answered or withdrawn.
+type invitationRow struct {
+	Namespace, Username, Role, By, When, URL string
+}
+
+func invitationRows(list []core.Invitation, url func(core.Invitation) string) []invitationRow {
+	var out []invitationRow
+	for _, i := range list {
+		out = append(out, invitationRow{
+			Namespace: i.Namespace, Username: i.Username, Role: i.Role, By: i.InvitedBy,
+			When: i.InvitedAt.UTC().Format(timeLayout), URL: url(i),
+		})
+	}
+	return out
 }
 
 func (h *handler) renderNamespaces(w http.ResponseWriter, r *http.Request, name, problem string) {
@@ -72,6 +92,9 @@ func (h *handler) renderNamespaces(w http.ResponseWriter, r *http.Request, name,
 	for _, ns := range list.Shared {
 		data.Rows = append(data.Rows, namespaceRow{Name: ns.Name, URL: namespaceURL(ns.Name), Kind: "shared", Role: ns.Role})
 	}
+	data.Invitations = invitationRows(list.Invitations, func(i core.Invitation) string {
+		return namespacesPath + "/invitations/" + strconv.FormatInt(i.ID, 10)
+	})
 	v := h.userView(r, "Namespaces", list.Own.Name, namespacesPath)
 	v.Error = problem
 	show(h, w, h.t.namespaces, v, data)
@@ -92,6 +115,29 @@ func (h *handler) postNamespace(w http.ResponseWriter, r *http.Request) {
 		again: func(problem string) { h.renderNamespaces(w, r, name, problem) },
 		to:    namespaceURL(ns.Name), notice: noticeNamespaceAdded,
 	})
+}
+
+// postInvitationAnswer accepts or declines an invitation that waits for
+// the person. Accepting goes on to the namespace.
+func (h *handler) postInvitationAnswer(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	id, ok := pathID(r, "id")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	accept := r.PostFormValue("answer") == "accept"
+	ns, err := h.core.AnswerInvitation(r.Context(), actor(r), id, accept)
+	c := change{
+		what:  "invitation answered",
+		attrs: []any{"namespace", ns.Name, "accepted", accept},
+		again: func(problem string) { h.renderNamespaces(w, r, "", problem) },
+		to:    namespacesPath, notice: noticeInvitationDeclined,
+	}
+	if accept {
+		c.to, c.notice = namespaceURL(ns.Name), noticeInvitationAccepted
+	}
+	h.settle(w, r, err, c)
 }
 
 // postNamespaceRemove removes a shared namespace for its owner, who goes

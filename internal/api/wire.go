@@ -383,6 +383,70 @@ type NewNamespace struct {
 	Owner string `json:"owner,omitempty"`
 }
 
+// Member is a person in a shared namespace.
+type Member struct {
+	Username string `json:"username"`
+	Name     string `json:"name,omitempty"`
+	// Role is "owner", "administrator" or "member".
+	Role  string    `json:"role"`
+	Since time.Time `json:"since"`
+}
+
+// Invitation is an invitation to a shared namespace that waits for its
+// person's answer.
+type Invitation struct {
+	ID        int64  `json:"id"`
+	Namespace string `json:"namespace"`
+	// Username is who was invited, as it was typed. An invitation is
+	// listed whether or not anybody has that username.
+	Username string `json:"username"`
+	// Role is the role the person will have: "member" or "administrator".
+	Role string `json:"role"`
+	// InvitedBy is the username of who sent it.
+	InvitedBy string    `json:"invited_by,omitempty"`
+	InvitedAt time.Time `json:"invited_at"`
+}
+
+func invitationsOf(list []core.Invitation) []Invitation {
+	out := make([]Invitation, 0, len(list))
+	for _, i := range list {
+		out = append(out, Invitation{ID: i.ID, Namespace: i.Namespace, Username: i.Username, Role: i.Role, InvitedBy: i.InvitedBy, InvitedAt: i.InvitedAt})
+	}
+	return out
+}
+
+// Members are the members of a shared namespace: its owners first, then
+// its administrators, then the rest.
+type Members struct {
+	Members []Member `json:"members"`
+	// Invitations are the ones that wait. They are listed for a caller
+	// who runs the namespace, and empty for anybody else.
+	Invitations []Invitation `json:"invitations"`
+}
+
+// NewInvitation invites whoever has a username to a shared namespace.
+type NewInvitation struct {
+	Username string `json:"username"`
+	// Role is "member" or "administrator".
+	Role string `json:"role"`
+}
+
+// MemberChange gives a member a role: "owner", "administrator" or
+// "member".
+type MemberChange struct {
+	Role string `json:"role"`
+}
+
+// Invitations are the invitations that wait for the caller's answer.
+type Invitations struct {
+	Invitations []Invitation `json:"invitations"`
+}
+
+// InvitationAnswer accepts or declines an invitation.
+type InvitationAnswer struct {
+	Accept bool `json:"accept"`
+}
+
 // Sharing is who may make shared namespaces on this server.
 type Sharing struct {
 	// PeopleMayMake is whether every person may make their own. When it

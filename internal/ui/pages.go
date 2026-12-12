@@ -45,6 +45,9 @@ type page struct {
 	// shared for one only a shared namespace has. A page with neither is
 	// in both.
 	personal, shared bool
+	// runs is true for a page of what a namespace holds, which only those
+	// who run it are shown: a plain member of a shared namespace is not.
+	runs bool
 	// mount registers the routes of a page that is built.
 	mount func(h *handler, r chi.Router)
 }
@@ -54,6 +57,9 @@ func (p page) Planned() bool { return p.Will != "" }
 
 // in reports whether a namespace has the page.
 func (p page) in(ns core.Namespace) bool {
+	if p.runs && !ns.Runs() {
+		return false
+	}
 	if ns.Personal {
 		return !p.shared
 	}
@@ -67,22 +73,18 @@ func namespacePages() []page {
 			r.Get(namespacePattern, h.serveOverview)
 			r.Post(namespacePattern+removePath, h.postNamespaceRemove)
 		}},
-		{Title: "Connections", Path: connectionsPath, tools: true, mount: (*handler).mountConnections},
+		{Title: "Connections", Path: connectionsPath, tools: true, runs: true, mount: (*handler).mountConnections},
 		{Title: "Racks", Path: racksPath, tools: true, mount: (*handler).mountRacks},
 		{Title: "Relays", Path: relaysPath, tools: true, personal: true, mount: (*handler).mountRelays},
-		{Title: "Drafts", Path: draftsPath, tools: true, mount: (*handler).mountDrafts},
-		{Title: "Calls", Path: callsPath, tools: true, mount: (*handler).mountCalls},
+		{Title: "Drafts", Path: draftsPath, tools: true, runs: true, mount: (*handler).mountDrafts},
+		{Title: "Calls", Path: callsPath, tools: true, runs: true, mount: (*handler).mountCalls},
+		{Title: "Members", Path: membersPath, Group: "Sharing", shared: true, mount: (*handler).mountMembers},
 		{
-			Title: "Members", Path: "/members", Group: "Sharing", shared: true,
-			Will: "The people in this namespace, each with a role: owner, administrator or member. An owner or an administrator invites a person by their username, and the person accepts on their own pages.",
-			Now:  "Today a shared namespace has the one owner it was made for.",
-		},
-		{
-			Title: "Groups", Path: "/groups", Group: "Sharing", shared: true,
+			Title: "Groups", Path: "/groups", Group: "Sharing", shared: true, runs: true,
 			Will: "Named sets of this namespace's members, so that a rack is given to a team and not to each person in it.",
 		},
 		{
-			Title: "Policies", Path: "/policies", Group: "Sharing", shared: true,
+			Title: "Policies", Path: "/policies", Group: "Sharing", shared: true, runs: true,
 			Will: "Which racks each member or group is given. A policy names racks and never a tool: what a rack offers is set on the rack.",
 		},
 	}
@@ -120,6 +122,10 @@ func (h *handler) servePlanned(p page) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ns, err := h.core.Open(r.Context(), actor(r), namespaceIn(r))
 		if !h.answer(w, r, "opening a namespace failed", err) {
+			return
+		}
+		if p.runs && !ns.Runs() {
+			http.Error(w, refused, http.StatusForbidden)
 			return
 		}
 		if !p.in(ns) {

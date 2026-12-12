@@ -67,6 +67,11 @@ const (
 	// can be made for a rack of one, and SharingPath says who may make
 	// them.
 	CapShared = "shared-namespaces"
+	// CapMembers: a shared namespace has members below its address, who
+	// are invited by username, given a role, and removed; a person
+	// answers their invitations below AccountPath, and leaves a namespace
+	// at its membership.
+	CapMembers = "members"
 )
 
 // maxBodyBytes bounds a request's JSON body.
@@ -97,6 +102,8 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 			r.Get("/", h.account)
 			r.Put("/password", h.password)
 			r.Delete("/sessions", h.closeOtherSessions)
+			r.Get("/invitations", h.invitations)
+			r.Post("/invitations/{id}", h.answerInvitation)
 			r.Get("/tokens", h.tokens)
 			r.Post("/tokens", h.createToken)
 			r.Delete("/tokens/{id}", h.revokeToken)
@@ -108,6 +115,12 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 		r.Route(NamespacesPath+"/{namespace}", func(r chi.Router) {
 			r.Get("/", h.namespace)
 			r.Delete("/", h.removeNamespace)
+			r.Get("/members", h.members)
+			r.Patch("/members/{member}", h.setMemberRole)
+			r.Delete("/members/{member}", h.removeMember)
+			r.Delete("/membership", h.leaveNamespace)
+			r.Post("/invitations", h.invite)
+			r.Delete("/invitations/{id}", h.withdrawInvitation)
 			r.Get("/calls", h.calls)
 			r.Get("/racks", h.racks)
 			r.Post("/racks", h.addRack)
@@ -389,6 +402,90 @@ func (h *rest) removeNamespace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w)
+}
+
+// A shared namespace's members.
+
+func (h *rest) members(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Members(r.Context(), actor(r), namespaceIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	out := Members{Members: make([]Member, 0, len(v.Members)), Invitations: invitationsOf(v.Invitations)}
+	for _, m := range v.Members {
+		out.Members = append(out.Members, Member{Username: m.Username, Name: m.DisplayName, Role: m.Role, Since: m.AddedAt})
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) invite(w http.ResponseWriter, r *http.Request) {
+	var in NewInvitation
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.Invite(r.Context(), actor(r), namespaceIn(r), in.Username, in.Role)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) withdrawInvitation(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "id")
+	if !ok || h.fail(w, r, h.core.WithdrawInvitation(r.Context(), actor(r), namespaceIn(r), id)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) setMemberRole(w http.ResponseWriter, r *http.Request) {
+	var in MemberChange
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.SetMemberRole(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "member"), in.Role)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) removeMember(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.RemoveMember(r.Context(), actor(r), namespaceIn(r), chi.URLParam(r, "member"))) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) leaveNamespace(w http.ResponseWriter, r *http.Request) {
+	if h.fail(w, r, h.core.LeaveNamespace(r.Context(), actor(r), namespaceIn(r))) {
+		return
+	}
+	h.done(w)
+}
+
+// The caller's own invitations.
+
+func (h *rest) invitations(w http.ResponseWriter, r *http.Request) {
+	list, err := h.core.Invitations(r.Context(), actor(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, Invitations{Invitations: invitationsOf(list)})
+}
+
+func (h *rest) answerInvitation(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.id(w, r, "id")
+	if !ok {
+		return
+	}
+	var in InvitationAnswer
+	if !h.read(w, r, &in) {
+		return
+	}
+	ns, err := h.core.AnswerInvitation(r.Context(), actor(r), id, in.Accept)
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, namespaceRef(ns))
 }
 
 func (h *rest) calls(w http.ResponseWriter, r *http.Request) {

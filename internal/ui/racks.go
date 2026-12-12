@@ -87,6 +87,9 @@ type racksData struct {
 	// that it was: the page then shows the form again, open, with why.
 	Name    string
 	Refused bool
+	// Runs is false for a plain member of a shared namespace, who sees
+	// the racks' names and addresses and changes nothing.
+	Runs bool
 }
 
 // renderRacks shows a namespace's racks. name is what the form held when it
@@ -97,7 +100,7 @@ func (h *handler) renderRacks(w http.ResponseWriter, r *http.Request, namespace,
 		return
 	}
 	ns := view.Namespace.Name
-	data := racksData{URL: racksURL(ns), Name: name, Refused: problem != ""}
+	data := racksData{URL: racksURL(ns), Name: name, Refused: problem != "", Runs: view.Namespace.Runs()}
 	for _, rack := range view.Racks {
 		data.Racks = append(data.Racks, rackRowOf(ns, rack))
 	}

@@ -506,6 +506,51 @@ func (c *Client) RemoveNamespace(ctx context.Context, namespace string) error {
 	return c.rest(ctx, http.MethodDelete, namespacePath(namespace), nil, nil)
 }
 
+// Members lists a shared namespace's members and, for a caller who runs
+// it, the invitations that wait.
+func (c *Client) Members(ctx context.Context, namespace string) (Members, error) {
+	var out Members
+	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "members"), nil, &out)
+}
+
+// Invite invites whoever has a username to a shared namespace.
+func (c *Client) Invite(ctx context.Context, namespace string, n NewInvitation) error {
+	return c.rest(ctx, http.MethodPost, namespacePath(namespace, "invitations"), n, nil)
+}
+
+// WithdrawInvitation takes back an invitation of a shared namespace.
+func (c *Client) WithdrawInvitation(ctx context.Context, namespace string, id int64) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "invitations", itoa(id)), nil, nil)
+}
+
+// SetMemberRole gives a member of a shared namespace a role.
+func (c *Client) SetMemberRole(ctx context.Context, namespace, username, role string) error {
+	return c.rest(ctx, http.MethodPatch, namespacePath(namespace, "members", username), MemberChange{Role: role}, nil)
+}
+
+// RemoveMember takes somebody else out of a shared namespace.
+func (c *Client) RemoveMember(ctx context.Context, namespace, username string) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "members", username), nil, nil)
+}
+
+// LeaveNamespace takes the caller out of a shared namespace.
+func (c *Client) LeaveNamespace(ctx context.Context, namespace string) error {
+	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "membership"), nil, nil)
+}
+
+// Invitations lists the invitations that wait for the caller's answer.
+func (c *Client) Invitations(ctx context.Context) (Invitations, error) {
+	var out Invitations
+	return out, c.rest(ctx, http.MethodGet, AccountPath+"/invitations", nil, &out)
+}
+
+// AnswerInvitation accepts or declines an invitation, and returns the
+// namespace it was to.
+func (c *Client) AnswerInvitation(ctx context.Context, id int64, accept bool) (NamespaceRef, error) {
+	var out NamespaceRef
+	return out, c.rest(ctx, http.MethodPost, AccountPath+"/invitations/"+itoa(id), InvitationAnswer{Accept: accept}, &out)
+}
+
 // Sharing returns who may make shared namespaces, for an administrator.
 func (c *Client) Sharing(ctx context.Context) (Sharing, error) {
 	var out Sharing

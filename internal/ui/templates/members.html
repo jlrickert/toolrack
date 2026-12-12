@@ -1,0 +1,122 @@
+{{define "content"}}
+<header class="page-head">
+  <h1>Members</h1>
+  <div class="help">
+    <button type="button" popovertarget="about-members" aria-label="About members">?</button>
+    <div id="about-members" popover>
+      <p>A member uses the racks they are given. An administrator also manages the namespace's connections, racks and members. An owner may also remove the namespace, and make or unmake an owner. A person joins by an invitation to their username, which they accept on their own pages.</p>
+    </div>
+  </div>
+  {{- if .Data.Runs}}
+  <button type="button" class="button" command="show-modal" commandfor="invite">Invite</button>
+  {{- end}}
+</header>
+{{- if not .Data.Refused}}
+{{- template "flashes" .}}
+{{- end}}
+<section class="unit">
+  <div class="unit-label"><h2>In <code>@{{.Data.Name}}</code></h2><span class="count">{{len .Data.Members}}</span></div>
+  <div class="unit-body">
+    <div class="scroll" role="region" aria-label="Members" tabindex="0">
+      <table class="data collapse">
+        <thead>
+          <tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Since</th>{{if .Data.Runs}}<th scope="col"><span class="visually-hidden">Change</span></th>{{end}}</tr>
+        </thead>
+        <tbody>
+          {{- range .Data.Members}}
+          <tr>
+            <th scope="row" data-label="Username"><code>{{.Username}}</code>{{if .You}} (you){{end}}</th>
+            <td data-label="Name">{{.Name}}</td>
+            <td data-label="Role">{{.Role}}</td>
+            <td data-label="Since">{{.Since}}</td>
+            {{- if $.Data.Runs}}
+            <td data-label="Change">
+              {{- if .RoleURL}}
+              <div class="row">
+                <form method="post" action="{{.RoleURL}}" class="row">
+                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                  {{- template "select" .Roles}}
+                  <button type="submit" class="button quiet">Set role</button>
+                </form>
+                {{- if .RemoveURL}}
+                {{- template "confirm" (dict "ID" (print "remove-" .Username) "Class" "button quiet danger" "Open" "Remove" "Title" (print "Remove " .Username " from @" $.Data.Name "?") "Text" "They lose the namespace at once, and the access tokens they made for its racks stop working. What they added to the namespace stays: it is the namespace's. They can be invited again." "Action" .RemoveURL "CSRF" $.CSRF "Submit" "Remove member" "Danger" true)}}
+                {{- end}}
+              </div>
+              {{- end}}
+            </td>
+            {{- end}}
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+{{- if .Data.Runs}}
+<section class="unit" id="invitations">
+  <div class="unit-label"><h2>Invitations</h2><span class="count">{{len .Data.Invitations}}</span></div>
+  <div class="unit-body">
+    {{- if .Data.Invitations}}
+    <div class="scroll" role="region" aria-label="Invitations" tabindex="0">
+      <table class="data collapse">
+        <thead>
+          <tr><th scope="col">Username</th><th scope="col">As</th><th scope="col">Invited by</th><th scope="col">When</th><th scope="col"><span class="visually-hidden">Withdraw</span></th></tr>
+        </thead>
+        <tbody>
+          {{- range .Data.Invitations}}
+          <tr>
+            <th scope="row" data-label="Username"><code>{{.Username}}</code></th>
+            <td data-label="As">{{.Role}}</td>
+            <td data-label="Invited by">{{with .By}}<code>{{.}}</code>{{end}}</td>
+            <td data-label="When">{{.When}}</td>
+            <td data-label="Withdraw">
+              <form method="post" action="{{.URL}}">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button type="submit" class="button quiet">Withdraw</button>
+              </form>
+            </td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">An invitation waits here until its person answers. One sent to a username nobody has waits too: this list does not say which is which.</p>
+    {{- else}}
+    <p class="empty">No invitation is waiting.</p>
+    {{- end}}
+  </div>
+</section>
+{{- end}}
+
+<section class="unit" id="leave">
+  <div class="unit-label"><h2>Leave</h2></div>
+  <div class="unit-body">
+    <p>Leaving takes you out of <code>@{{.Data.Name}}</code>. The access tokens you made for its racks stop working, and what you added to it stays. A namespace keeps at least one owner.</p>
+    <div class="actions">
+      {{- template "confirm" (dict "ID" "leave-namespace" "Class" "button quiet danger" "Open" "Leave namespace" "Title" (print "Leave @" .Data.Name "?") "Text" "You lose the namespace at once, and the access tokens you made for its racks stop working. To come back you need a new invitation." "Action" .Data.LeaveURL "CSRF" .CSRF "Submit" "Leave namespace" "Danger" true)}}
+    </div>
+  </div>
+</section>
+
+{{- if .Data.Runs}}
+{{/* The form that invites a person, in a dialog the button above opens.
+     It is sent open when the form was refused, with why. */}}
+<dialog class="confirm" id="invite" aria-labelledby="invite-title" aria-describedby="invite-text"{{if .Data.Refused}} open{{end}}>
+  <h2 id="invite-title">Invite a person</h2>
+  <form method="post" action="{{.Data.InviteURL}}" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{- if .Data.Refused}}
+    <p class="flash err" role="alert">{{.Error}}</p>
+    {{- end}}
+    {{- template "field" (dict "Name" "username" "Label" "Username" "Value" .Data.Username "Autocomplete" "off" "Capitalize" "none" "MaxLength" 63 "Required" true)}}
+    {{- template "select" .Data.InviteRole}}
+    <p class="hint" id="invite-text">The invitation waits on that person's own pages until they accept or decline. Nothing here says whether anybody has that username.</p>
+    <p class="actions">
+      <button type="button" class="button quiet" command="close" commandfor="invite">Cancel</button>
+      <button type="submit" class="button">Send invitation</button>
+    </p>
+  </form>
+</dialog>
+{{- end}}
+{{end}}

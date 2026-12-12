@@ -181,7 +181,7 @@ type AccountView struct {
 	Tokens   []Token
 	// Racks are the racks a new token can be made for: those of the
 	// person's own namespace, the default first, then those of the shared
-	// namespaces they run. Empty on a server without a gateway.
+	// namespaces they are in. Empty on a server without a gateway.
 	Racks []TokenRack
 }
 
@@ -208,9 +208,7 @@ func (s *Service) Account(ctx context.Context, a Actor) (AccountView, error) {
 	}
 	in := []Namespace{{ID: a.Person.NamespaceID, Name: a.Person.Username, Personal: true}}
 	for _, m := range a.Person.Shared {
-		if ns := (Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role}); ns.Runs() {
-			in = append(in, ns)
-		}
+		in = append(in, Namespace{ID: m.NamespaceID, Name: m.Name, Role: m.Role})
 	}
 	ids := make([]int64, len(in))
 	for i, ns := range in {
@@ -253,7 +251,7 @@ type NewToken struct {
 	Manage bool
 	// Rack names the rack an agent holding the token is served: a rack of
 	// the maker's own namespace by its name, or one of a shared namespace
-	// they run by its address, @namespace/rack. Empty is the maker's own
+	// they are in by its address, @namespace/rack. Empty is the maker's own
 	// default.
 	Rack string
 }
@@ -262,7 +260,7 @@ type NewToken struct {
 // which is shown this once. Making a credential is a widening: a person
 // does it, or a token they let manage, and nothing that came through a
 // rack. A token that cannot manage is for one rack, of the maker's own
-// namespace or of a shared one they run, and is served no other. One that manages is served whichever of the person's racks is
+// namespace or of a shared one they are in, and is served no other. One that manages is served whichever of the person's racks is
 // named, so it is made for none: naming one would promise a limit that
 // does not hold.
 func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string, Token, error) {
@@ -274,7 +272,13 @@ func (s *Service) CreateToken(ctx context.Context, a Actor, n NewToken) (string,
 		}
 		return "", Token{}, ErrNotFound
 	}
-	ns, err := s.authorize(a, Widen, in)
+	// Making a credential is the widening, which the actor may or may not
+	// do. Which rack it is for is a question of being in the namespace: a
+	// member makes a token for a rack they are given.
+	if err := s.allow(a, Widen); err != nil {
+		return "", Token{}, err
+	}
+	ns, err := s.authorize(a, Use, in)
 	if err != nil {
 		return "", Token{}, err
 	}

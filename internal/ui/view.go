@@ -47,8 +47,10 @@ type switcher struct {
 	Name  string
 	Items []navItem
 	// All is where every namespace the person is in is listed, and where
-	// a shared one is made.
-	All string
+	// a shared one is made. Waiting is how many invitations wait for the
+	// person there.
+	All     string
+	Waiting int
 }
 
 // crumb is what a page shows above its heading: where the page sits. URL is
@@ -203,6 +205,7 @@ func (h *handler) userView(r *http.Request, title, namespace, active string) vie
 			in = ns
 		}
 		v.Switch.Items = append(v.Switch.Items, navItem{Title: "@" + v.User.Username, URL: namespaceURL(v.User.Username)})
+		v.Switch.Waiting = v.User.Invited
 		for _, m := range v.User.Shared {
 			v.Switch.Items = append(v.Switch.Items, navItem{Title: "@" + m.Name, URL: namespaceURL(m.Name)})
 		}
@@ -538,6 +541,14 @@ var (
 	noticeNamespaceMade    = newNotice("namespace-made", "The namespace was made. Its owner finds it in the list of namespaces at the top of their pages.")
 	noticeNamespaceRemoved = newNotice("namespace-removed", "The namespace was removed, with everything it held.")
 	noticeSharingSaved     = newNotice("sharing-saved", "The change was saved.")
+
+	noticeInvited            = newNotice("invited", "The invitation was sent. It waits on that person's own pages, and is listed below until they answer.")
+	noticeInvitationGone     = newNotice("invitation-withdrawn", "The invitation was withdrawn.")
+	noticeInvitationAccepted = newNotice("invitation-accepted", "You are in the namespace now.")
+	noticeInvitationDeclined = newNotice("invitation-declined", "The invitation was declined.")
+	noticeMemberRole         = newNotice("member-role", "The member's role was changed.")
+	noticeMemberRemoved      = newNotice("member-removed", "The member was removed. The access tokens they made for this namespace's racks stopped working.")
+	noticeLeft               = newNotice("left", "You left the namespace. The access tokens you made for its racks stopped working.")
 
 	noticeConnectionAdded   = newNotice("connection-added", "The connection was added. Include it in a rack to offer its tools to agents.")
 	noticeHostedAdded       = newNotice("hosted-added", "The connection was added. Set up its account below, then include it in a rack to offer its tools to agents.")

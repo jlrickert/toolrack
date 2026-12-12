@@ -87,7 +87,7 @@ func (s *Service) ServeProject(ctx context.Context, a Actor, address, project st
 	if a.Via == ViaToken && a.Token != nil && !a.Token.Manage {
 		return s.serveToken(a, namespace, name)
 	}
-	ns, err := s.authorize(a, Read, namespace)
+	ns, err := s.authorize(a, Use, namespace)
 	if err != nil {
 		return Actor{}, err
 	}
@@ -115,7 +115,7 @@ func (s *Service) serveToken(a Actor, namespace, name string) (Actor, error) {
 	if name == "" {
 		namespace = t.RackNamespace
 	}
-	ns, err := s.authorize(a, Read, namespace)
+	ns, err := s.authorize(a, Use, namespace)
 	if err != nil {
 		return Actor{}, err
 	}
@@ -157,13 +157,20 @@ type RacksView struct {
 // Racks lists a namespace's racks, each with how many tools it offers and
 // how many access tokens were made for it.
 func (s *Service) Racks(ctx context.Context, a Actor, namespace string) (RacksView, error) {
-	ns, err := s.tools(a, Read, namespace)
+	ns, err := s.tools(a, Use, namespace)
 	if err != nil {
 		return RacksView{}, err
 	}
 	v := RacksView{Namespace: ns}
 	if v.Racks, err = s.gateway.Racks(ctx, ns.ID); err != nil {
 		return RacksView{}, err
+	}
+	if !ns.Runs() {
+		// A member sees the racks' names. How many tokens were made for
+		// one is for those who run the namespace.
+		for i := range v.Racks {
+			v.Racks[i].Tokens = 0
+		}
 	}
 	return v, nil
 }

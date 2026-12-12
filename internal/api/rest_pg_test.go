@@ -103,6 +103,73 @@ func TestAProgramWorksWithSharedNamespacesOverREST(t *testing.T) {
 	require.True(t, api.IsProblem(err, api.ProblemNotFound))
 }
 
+// Rule: a program runs a shared namespace's members as the pages do. The
+// CLI's sign-in invites, and the person invited lists what waits for them
+// and answers; a member reads who is in the namespace and changes nobody;
+// and a person leaves at the namespace's membership.
+func TestAProgramRunsMembersOverREST(t *testing.T) {
+	env, server := restServer(t)
+	ctx := t.Context()
+	pat, sam := env.User(t, "pat", false), env.User(t, "sam", false)
+	_, err := env.Auth.MakeNamespace(ctx, "team", pat.ID, false)
+	require.NoError(t, err)
+	secret := func(id int64) string { s, _ := env.CLISignIn(t, id, "laptop"); return s }
+	owner, invited := as(server, secret(pat.ID)), as(server, secret(sam.ID))
+
+	require.True(t, api.IsProblem(owner.Invite(ctx, "team", api.NewInvitation{Username: "sam", Role: "owner"}), api.ProblemInvalid))
+	require.NoError(t, owner.Invite(ctx, "team", api.NewInvitation{Username: "sam", Role: "member"}))
+	require.NoError(t, owner.Invite(ctx, "team", api.NewInvitation{Username: "nobody", Role: "member"}), "a name nobody has is answered the same")
+	require.True(t, api.IsProblem(owner.Invite(ctx, "", api.NewInvitation{Username: "sam", Role: "member"}), api.ProblemNotFound), "a person's own namespace has no members")
+	members, err := owner.Members(ctx, "team")
+	require.NoError(t, err)
+	require.Len(t, members.Members, 1)
+	require.Equal(t, "owner", members.Members[0].Role)
+	require.Len(t, members.Invitations, 2)
+
+	_, err = invited.Members(ctx, "team")
+	require.True(t, api.IsProblem(err, api.ProblemNotFound), "invited is not in")
+	waiting, err := invited.Invitations(ctx)
+	require.NoError(t, err)
+	require.Len(t, waiting.Invitations, 1)
+	require.Equal(t, "team", waiting.Invitations[0].Namespace)
+	require.Equal(t, "pat", waiting.Invitations[0].InvitedBy)
+	_, err = owner.AnswerInvitation(ctx, waiting.Invitations[0].ID, true)
+	require.True(t, api.IsProblem(err, api.ProblemNotFound), "nobody answers for another")
+	joined, err := invited.AnswerInvitation(ctx, waiting.Invitations[0].ID, true)
+	require.NoError(t, err)
+	require.Equal(t, api.NamespaceRef{Name: "team", Role: "member"}, joined)
+
+	// A member reads who is in it, and changes nobody.
+	members, err = invited.Members(ctx, "team")
+	require.NoError(t, err)
+	require.Len(t, members.Members, 2)
+	require.Empty(t, members.Invitations)
+	require.True(t, api.IsProblem(invited.SetMemberRole(ctx, "team", "sam", "administrator"), api.ProblemRefused))
+	require.True(t, api.IsProblem(invited.RemoveMember(ctx, "team", "pat"), api.ProblemRefused))
+	_, err = invited.Namespace(ctx, "team")
+	require.True(t, api.IsProblem(err, api.ProblemRefused), "what the namespace holds is for those who run it")
+	token, err := invited.CreateToken(ctx, api.NewToken{Name: "agent", Rack: "@team/default"})
+	require.NoError(t, err)
+
+	// Roles, the invitation that never reached anyone, and leaving.
+	require.NoError(t, owner.SetMemberRole(ctx, "team", "sam", "administrator"))
+	require.True(t, api.IsProblem(owner.LeaveNamespace(ctx, "team"), api.ProblemInvalid), "the last owner stays")
+	require.NoError(t, invited.WithdrawInvitation(ctx, "team", members0(t, owner).ID))
+	require.NoError(t, invited.LeaveNamespace(ctx, "team"))
+	_, err = as(server, token.Secret).Whoami(ctx)
+	require.Error(t, err, "the token made for its rack stopped working")
+	require.True(t, api.IsProblem(owner.RemoveMember(ctx, "team", "sam"), api.ProblemNotFound))
+}
+
+// members0 is the first invitation of the team that waits.
+func members0(t *testing.T, c *api.Client) api.Invitation {
+	t.Helper()
+	v, err := c.Members(t.Context(), "team")
+	require.NoError(t, err)
+	require.NotEmpty(t, v.Invitations)
+	return v.Invitations[0]
+}
+
 // Rule: everything a person does to their namespace on the pages, a program
 // does over REST, each in one request: add a connection and see its tools,
 // decide which are offered, see the calls made, and remove it.
