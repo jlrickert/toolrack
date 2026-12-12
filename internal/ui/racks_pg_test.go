@@ -51,6 +51,15 @@ func TestRacksAreMadeFilledAndRemovedOnThePages(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "A rack&#39;s name is lower-case letters and digits")
 	require.Contains(t, body, `value="Not A Name"`)
+	// Rule: the form that makes a rack is in a dialog the button in the
+	// page's head opens. Refused, it comes back open, with why inside it
+	// and nowhere else.
+	require.Contains(t, body, `<dialog class="confirm" id="new-rack" aria-labelledby="new-rack-title" aria-describedby="new-rack-text" open>`)
+	require.Equal(t, 1, strings.Count(body, `role="alert"`))
+	_, whole := b.get("/@pat/racks")
+	require.Contains(t, whole, `<button type="button" class="button" command="show-modal" commandfor="new-rack">New rack</button>`)
+	require.Contains(t, whole, `aria-describedby="new-rack-text">`, "it is closed until asked for")
+	require.NotContains(t, whole, `<section class="unit" id="new-rack">`)
 
 	// Making one goes to its page.
 	resp, _ = b.post("/@pat/racks", "csrf", csrf, "name", "review")

@@ -175,6 +175,21 @@
       {{- template "confirm" (dict "ID" "g-field" "Open" "Reset password" "Title" "Reset the password of sam?" "Text" "This signs the user out everywhere and revokes their access tokens." "Action" $.Active "CSRF" $.CSRF "Submit" "Reset password" "Danger" true "Field" (dict "ID" "g-reset" "Name" "password" "Label" "Temporary password" "Type" "password" "Autocomplete" "off" "Autofocus" true "Hint" "At least 12 characters."))}}
     </div>
     <p class="hint">A change that cannot be taken back, or that ends someone's access, asks first. Cancel has the focus unless the dialog asks for a value.</p>
+    <div class="actions">
+      <button type="button" class="button" command="show-modal" commandfor="g-new">New rack</button>
+    </div>
+    <dialog class="confirm" id="g-new" aria-labelledby="g-new-title">
+      <h2 id="g-new-title">New rack</h2>
+      <form method="get" action="{{$.Active}}" class="stack">
+        <p class="flash err" role="alert">You already have a rack with that name. Choose another.</p>
+        {{- template "field" (dict "ID" "g-new-name" "Name" "name" "Label" "Name" "Value" "default" "Autocomplete" "off" "Hint" "Lower-case letters, digits, and hyphens.")}}
+        <p class="actions">
+          <button type="button" class="button quiet" command="close" commandfor="g-new">Cancel</button>
+          <button type="submit" class="button">Make rack</button>
+        </p>
+      </form>
+    </dialog>
+    <p class="hint">A form that makes something new is in a dialog too, opened by the button in the page's head. Refused, it comes back open, with why above its fields and what was typed still in them. A link whose address ends in the dialog's id, such as <code>#g-new</code>, opens it.</p>
   </div>
 </section>
 

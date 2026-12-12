@@ -1,28 +1,38 @@
 {{define "content"}}
 <header class="page-head">
   <h1>Connections</h1>
-  <a class="button" href="#new-connection">New connection</a>
+  <button type="button" class="button" command="show-modal" commandfor="new-connection">New connection</button>
 </header>
+{{- if not .Data.Form.Refused}}
 {{- template "flashes" .}}
+{{- end}}
 {{template "part-connections" .}}
 
-<section class="unit" id="new-connection">
-  <div class="unit-label"><h2>New connection</h2></div>
-  <div class="unit-body">
+{{/* The form that adds a custom connection, one to a server at an address,
+     in a dialog the button above opens. It is sent open when the form was
+     refused, with why. */}}
+<dialog class="confirm" id="new-connection" aria-labelledby="new-connection-title" aria-describedby="new-connection-text"{{if .Data.Form.Refused}} open{{end}}>
+  <h2 id="new-connection-title">New custom connection</h2>
+  <form method="post" action="{{.Data.URL}}" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{- if .Data.Form.Refused}}
+    <p class="flash err" role="alert">{{.Error}}</p>
+    {{- end}}
+    <p class="hint" id="new-connection-text">A custom connection is to an MCP server at an address you give. A server on your own machine is added from its relay's page, and a hosted one from the list.</p>
     {{- if not .Data.CanStore}}
     {{- template "no-credentials"}}
     {{- end}}
-    <form method="post" action="{{.Data.URL}}" class="stack">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{- template "field" (dict "Name" "name" "Label" "Name" "Value" .Data.Form.Name "Autocomplete" "off" "Capitalize" "none" "MaxLength" 32 "Required" true "Hint" "Lower-case letters, digits, and hyphens. It starts the name of every tool, and cannot be changed later.")}}
-      {{- template "field" (dict "Name" "address" "Label" "Address" "Type" "url" "Value" .Data.Form.Address "Autocomplete" "off" "Capitalize" "none" "Required" true "Hint" "The server's MCP endpoint, such as https://mcp.example.com/mcp.")}}
-      {{- template "select" .Data.Form.Auth}}
-      {{- template "field" (dict "Name" "header" "Label" "Header name (for a value in a header)" "Value" .Data.Form.Header "Autocomplete" "off" "Capitalize" "none" "Hint" "Such as X-Api-Key.")}}
-      {{- template "field" (dict "Name" "credential" "Label" "Token or value" "Type" "password" "Autocomplete" "off" "Hint" "Stored encrypted, sent only to this server, and never shown again.")}}
+    {{- template "field" (dict "Name" "name" "Label" "Name" "Value" .Data.Form.Name "Autocomplete" "off" "Capitalize" "none" "MaxLength" 32 "Required" true "Hint" "Lower-case letters, digits, and hyphens. It starts the name of every tool, and cannot be changed later.")}}
+    {{- template "field" (dict "Name" "address" "Label" "Address" "Type" "url" "Value" .Data.Form.Address "Autocomplete" "off" "Capitalize" "none" "Required" true "Hint" "The server's MCP endpoint, such as https://mcp.example.com/mcp.")}}
+    {{- template "select" .Data.Form.Auth}}
+    {{- template "field" (dict "Name" "header" "Label" "Header name (for a value in a header)" "Value" .Data.Form.Header "Autocomplete" "off" "Capitalize" "none" "Hint" "Such as X-Api-Key.")}}
+    {{- template "field" (dict "Name" "credential" "Label" "Token or value" "Type" "password" "Autocomplete" "off" "Hint" "Stored encrypted, sent only to this server, and never shown again.")}}
+    <p class="actions">
+      <button type="button" class="button quiet" command="close" commandfor="new-connection">Cancel</button>
       <button type="submit" class="button">Add connection</button>
-    </form>
-  </div>
-</section>
+    </p>
+  </form>
+</dialog>
 {{end}}
 
 {{/* part-connections: the list alone, for its filter and its tabs, which
@@ -73,7 +83,7 @@
     {{- if .Data.Filter.Filtered}}
     <p class="empty">No connection matches. <a href="{{.Data.URL}}">Show every connection</a>.</p>
     {{- else}}
-    <p class="empty">No connections yet. Add an MCP server below, then choose which of its tools your agents may call.</p>
+    <p class="empty">No connections yet. Add an MCP server with <strong>New connection</strong>, then choose which of its tools your agents may call.</p>
     {{- end}}
     {{- end}}
     </div>

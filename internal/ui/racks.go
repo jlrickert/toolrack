@@ -83,8 +83,10 @@ type racksData struct {
 	// URL is the page's own address, which its form posts to.
 	URL   string
 	Racks []rackRow
-	// Name is what was typed for a new rack that was refused.
-	Name string
+	// Name is what was typed for a new rack that was refused, and Refused
+	// that it was: the page then shows the form again, open, with why.
+	Name    string
+	Refused bool
 }
 
 // renderRacks shows a namespace's racks. name is what the form held when it
@@ -95,7 +97,7 @@ func (h *handler) renderRacks(w http.ResponseWriter, r *http.Request, namespace,
 		return
 	}
 	ns := view.Namespace.Name
-	data := racksData{URL: racksURL(ns), Name: name}
+	data := racksData{URL: racksURL(ns), Name: name, Refused: problem != ""}
 	for _, rack := range view.Racks {
 		data.Racks = append(data.Racks, rackRowOf(ns, rack))
 	}

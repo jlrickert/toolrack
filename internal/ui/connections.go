@@ -142,6 +142,9 @@ func credentialOf(r *http.Request) core.Credential {
 type connectionForm struct {
 	Name, Address, Header string
 	Auth                  selectField
+	// Refused is true when the form was posted and refused: the page
+	// then shows it again, open, with why.
+	Refused bool
 }
 
 // connectorRow is a connector service a person may add a hosted connection
@@ -189,11 +192,12 @@ type connectionsData struct {
 // connectionsPart is the id of the list of connections.
 const connectionsPart = "connections"
 
-// The kinds a list of connections is narrowed to: where the server is.
+// The kinds a list of connections is narrowed to: where the server is. A
+// custom connection is to a server at an address the person typed.
 const (
-	kindAddress = "address"
-	kindRelay   = "relay"
-	kindHosted  = "hosted"
+	kindCustom = "custom"
+	kindRelay  = "relay"
+	kindHosted = "hosted"
 )
 
 // kindOf says which of the kinds a connection is.
@@ -204,7 +208,7 @@ func kindOf(row connectionRow) string {
 	case row.Hosted:
 		return kindHosted
 	}
-	return kindAddress
+	return kindCustom
 }
 
 // has reports whether any of the texts contains what was typed, in any
@@ -232,7 +236,7 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, name
 	name := ns.Namespace.Name
 	here := connectionsURL(name)
 	query, kind := strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("kind")
-	if !slices.Contains([]string{kindAddress, kindRelay, kindHosted}, kind) {
+	if !slices.Contains([]string{kindCustom, kindRelay, kindHosted}, kind) {
 		kind = ""
 	}
 	data := connectionsData{
@@ -240,7 +244,7 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, name
 		Filter: filterForm{
 			Action: here, Label: "Name or server", Query: query, Filtered: query != "" || kind != "", Target: connectionsPart,
 			Tabs: tabsOf("Where the server is", connectionsPart, here, url.Values{"q": {query}}, "kind", kind,
-				"", "All", kindAddress, "Address", kindRelay, "Relay", kindHosted, "Hosted service"),
+				"", "All", kindCustom, "Custom", kindRelay, "Relay", kindHosted, "Hosted"),
 		},
 	}
 	if kind != "" {
@@ -332,7 +336,10 @@ func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 	added, err := h.core.AddConnection(r.Context(), actor(r), namespace, core.NewConnection{
 		Name: form.Name, Address: form.Address, Credential: credential,
 	})
-	h.added(w, r, namespace, added, err, func(problem string) { h.renderConnections(w, r, namespace, form, problem) })
+	h.added(w, r, namespace, added, err, func(problem string) {
+		form.Refused = true
+		h.renderConnections(w, r, namespace, form, problem)
+	})
 }
 
 // added answers a posted new connection: on to its page with its tools

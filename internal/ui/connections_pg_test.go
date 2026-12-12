@@ -58,6 +58,17 @@ func TestConnectionsPages(t *testing.T) {
 	require.Contains(t, body, "lower-case letters and digits")
 	require.Contains(t, body, `value="Not A Name"`)
 	require.NotContains(t, body, upstream.Token())
+	// Rule: the form that adds a connection is in a dialog the button in
+	// the page's head opens. Refused, it comes back open, with why inside
+	// it and nowhere else.
+	require.Contains(t, body, `<dialog class="confirm" id="new-connection" aria-labelledby="new-connection-title" aria-describedby="new-connection-text" open>`)
+	require.Equal(t, 1, strings.Count(body, `role="alert"`))
+	require.Greater(t, strings.Index(body, `role="alert"`), strings.Index(body, `id="new-connection"`))
+	_, body = b.get("/@pat/connections")
+	require.Contains(t, body, `<button type="button" class="button" command="show-modal" commandfor="new-connection">New connection</button>`)
+	require.Contains(t, body, `<dialog class="confirm" id="new-connection" aria-labelledby="new-connection-title" aria-describedby="new-connection-text">`, "it is closed until asked for")
+	require.Contains(t, body, `<h2 id="new-connection-title">New custom connection</h2>`)
+	require.NotContains(t, body, `<section class="unit" id="new-connection">`)
 
 	// Added, and its tools listed at once.
 	resp, _ = b.post("/@pat/connections", "csrf", csrf, "name", "test", "address", upstream.URL, "auth", "bearer", "credential", upstream.Token())
@@ -382,8 +393,12 @@ func TestConnectionsAreOneListByReadiness(t *testing.T) {
 	require.NotContains(t, body, "Available to add")
 	require.Contains(t, body, `<a href="/@pat/connections?kind=relay&amp;q=LAP">Relay</a>`)
 	require.Contains(t, body, `<a href="/@pat/connections?q=LAP" aria-current="true">All</a>`)
+	require.Contains(t, body, `<a href="/@pat/connections?kind=custom&amp;q=LAP">Custom</a>`)
+	require.Contains(t, body, `<a href="/@pat/connections?kind=hosted&amp;q=LAP">Hosted</a>`)
 	for kind, shown := range map[string][]string{
-		"address": {"tickets"}, "relay": {"deploy", "desk-db"}, "hosted": {"Test connector"}, "nonsense": {"tickets", "deploy", "desk-db", "Test connector"},
+		"custom": {"tickets"}, "relay": {"deploy", "desk-db"}, "hosted": {"Test connector"},
+		// A kind there is not narrows nothing, the word for custom that came before included.
+		"address": {"tickets", "deploy", "desk-db", "Test connector"}, "nonsense": {"tickets", "deploy", "desk-db", "Test connector"},
 	} {
 		_, body = b.htmx("connections-rows").get(page + "?kind=" + kind)
 		require.NotContains(t, body, "<h1>", kind)

@@ -1,9 +1,11 @@
 {{define "content"}}
 <header class="page-head">
   <h1>Racks</h1>
-  <a class="button" href="#new-rack">New rack</a>
+  <button type="button" class="button" command="show-modal" commandfor="new-rack">New rack</button>
 </header>
+{{- if not .Data.Refused}}
 {{- template "flashes" .}}
+{{- end}}
 <section class="unit">
   <div class="unit-label"><h2>Yours</h2><span class="count">{{len .Data.Racks}}</span></div>
   <div class="unit-body">
@@ -28,15 +30,21 @@
   </div>
 </section>
 
-<section class="unit" id="new-rack">
-  <div class="unit-label"><h2>New rack</h2></div>
-  <div class="unit-body">
-    <form method="post" action="{{.Data.URL}}" class="stack">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{- template "field" (dict "Name" "name" "Label" "Name" "Value" .Data.Name "Autocomplete" "off" "Capitalize" "none" "MaxLength" 32 "Required" true "Hint" "Lower-case letters, digits, and hyphens, such as review. It cannot be changed later.")}}
+{{/* The form that makes a rack, in a dialog the button above opens. It is
+     sent open when the form was refused, with why. */}}
+<dialog class="confirm" id="new-rack" aria-labelledby="new-rack-title" aria-describedby="new-rack-text"{{if .Data.Refused}} open{{end}}>
+  <h2 id="new-rack-title">New rack</h2>
+  <form method="post" action="{{.Data.URL}}" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{- if .Data.Refused}}
+    <p class="flash err" role="alert">{{.Error}}</p>
+    {{- end}}
+    {{- template "field" (dict "Name" "name" "Label" "Name" "Value" .Data.Name "Autocomplete" "off" "Capitalize" "none" "MaxLength" 32 "Required" true "Hint" "Lower-case letters, digits, and hyphens, such as review. It cannot be changed later.")}}
+    <p class="hint" id="new-rack-text">A new rack offers nothing. You choose its tools on each connection's page.</p>
+    <p class="actions">
+      <button type="button" class="button quiet" command="close" commandfor="new-rack">Cancel</button>
       <button type="submit" class="button">Make rack</button>
-    </form>
-    <p class="hint">A new rack offers nothing. You choose its tools on each connection's page.</p>
-  </div>
-</section>
+    </p>
+  </form>
+</dialog>
 {{end}}
