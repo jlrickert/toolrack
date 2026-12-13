@@ -42,6 +42,8 @@ func (h *handler) mountConnections(r chi.Router) {
 	r.Post(one+"/refresh", h.postConnectionRefresh)
 	r.Post(one+"/credential", h.postConnectionCredential)
 	r.Post(one+"/remove", h.postConnectionRemove)
+	r.Post(one+"/publish", h.postPublish)
+	r.Post(one+"/unpublish", h.postUnpublish)
 	r.Post(one+setupPath, h.postConnectionSetup)
 	r.Get(one+setupPath+"/image/{item}", h.serveSetupImage)
 	r.Get(one+"/tools/{tool}", h.serveTool)
@@ -79,6 +81,10 @@ type connectionRow struct {
 	Host string
 	// RemoveText is what removing the connection will do.
 	RemoveText string
+	// Source names the published connection one was added from,
+	// @PUBLISHER/NAME, and SourceURL is its public page. PublicURL is the
+	// public page of one its owner published.
+	Source, SourceURL, PublicURL string
 }
 
 // connectionRowOf describes a connection and whether it can be used right
@@ -94,6 +100,9 @@ func connectionRowOf(namespace string, state core.ConnectionState) connectionRow
 	switch {
 	case row.Relayed:
 		row.RemoveText = "Its tools disappear from your agents at once. Nothing on your machine changes, and the relay will offer the server again."
+	case c.Shared():
+		row.Source, row.SourceURL = "@"+c.Publisher+"/"+c.SourceName, publishedURL(c.Publisher, c.SourceName)
+		row.RemoveText = "Its tools disappear from your agents at once. The connection stays published, and can be added again."
 	case row.Hosted:
 		row.RemoveText = "Its tools disappear from your agents at once. The service behind it is told to sign the account out and to erase what it holds for you. This cannot be undone."
 	}
@@ -110,6 +119,12 @@ func connectionRowOf(namespace string, state core.ConnectionState) connectionRow
 	if !online {
 		// Not a fault to mend: the machine is off, or the relay is.
 		row.Offline, row.State, row.StateClass = true, "relay offline", ""
+	}
+	if c.Paused {
+		row.State, row.StateClass = "publishing turned off", ""
+	}
+	if c.Published() {
+		row.PublicURL = publishedURL(namespace, c.Name)
 	}
 	switch c.AuthKind {
 	case core.AuthBearer:
@@ -188,6 +203,8 @@ type connectionsData struct {
 	Form      connectionForm
 	// CanStore is false when the server has no key to seal a credential.
 	CanStore bool
+	// PublicURL lists what people published, when they may.
+	PublicURL string
 }
 
 // connectionsPart is the id of the list of connections.
@@ -199,6 +216,7 @@ const (
 	kindCustom = "custom"
 	kindRelay  = "relay"
 	kindHosted = "hosted"
+	kindShared = "shared"
 )
 
 // kindOf says which of the kinds a connection is.
@@ -208,6 +226,8 @@ func kindOf(row connectionRow) string {
 		return kindRelay
 	case row.Hosted:
 		return kindHosted
+	case row.Shared():
+		return kindShared
 	}
 	return kindCustom
 }
@@ -237,7 +257,7 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, name
 	name := ns.Namespace.Name
 	here := connectionsURL(name)
 	query, kind := strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("kind")
-	if !slices.Contains([]string{kindCustom, kindRelay, kindHosted}, kind) {
+	if !slices.Contains([]string{kindCustom, kindRelay, kindHosted, kindShared}, kind) {
 		kind = ""
 	}
 	data := connectionsData{
@@ -245,16 +265,19 @@ func (h *handler) renderConnections(w http.ResponseWriter, r *http.Request, name
 		Filter: filterForm{
 			Action: here, Label: "Name or server", Query: query, Filtered: query != "" || kind != "", Target: connectionsPart,
 			Tabs: tabsOf("Where the server is", connectionsPart, here, url.Values{"q": {query}}, "kind", kind,
-				"", "All", kindCustom, "Custom", kindRelay, "Relay", kindHosted, "Hosted"),
+				"", "All", kindCustom, "Custom", kindRelay, "Relay", kindHosted, "Hosted", kindShared, "Shared"),
 		},
 	}
 	if kind != "" {
 		data.Filter.Keep = []kept{{Name: "kind", Value: kind}}
 	}
+	if ns.Publishing {
+		data.PublicURL = publicPath
+	}
 	ready, not := connectionGroup{Title: "Ready"}, connectionGroup{Title: "Not ready"}
 	for _, c := range ns.Connections {
 		row := connectionRowOf(name, c)
-		if kind != "" && kind != kindOf(row) || !has(query, row.Name, row.Address, row.RelayName, row.RelayServer, row.Connector) {
+		if kind != "" && kind != kindOf(row) || !has(query, row.Name, row.Address, row.RelayName, row.RelayServer, row.Connector, row.Source) {
 			continue
 		}
 		data.Shown++
@@ -307,6 +330,10 @@ func (h *handler) serveConnections(w http.ResponseWriter, r *http.Request) {
 func (h *handler) postConnection(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	namespace := namespaceIn(r)
+	if published := r.PostFormValue("published"); published != "" {
+		h.postPublished(w, r, namespace, published)
+		return
+	}
 	if connector := r.PostFormValue("connector"); connector != "" {
 		added, err := h.core.AddHostedConnection(r.Context(), actor(r), namespace, strings.TrimSpace(r.PostFormValue("name")), connector)
 		c := added.Connection
@@ -527,6 +554,54 @@ type connectionData struct {
 	// connection. Here is the page's own address.
 	Racks []inRack
 	Here  string
+	// Publication is how the connection is published, or nil for one that
+	// cannot be.
+	Publication *publication
+}
+
+// publication is a connection's publication as its owner is shown it.
+type publication struct {
+	// On is whether an administrator lets people publish.
+	On bool
+	// Warning is what publishing does, said before it is done. Stop is
+	// what stopping does.
+	Warning, Stop string
+	// At is when it was published, and Added how many namespaces added
+	// it, in words.
+	At, Added string
+	// Field is the description, to write or to change.
+	Field map[string]any
+}
+
+// publicationOf describes a connection's publication to its owner.
+func publicationOf(c core.Connection) *publication {
+	p := &publication{
+		On: c.PublishingOn,
+		Warning: "Anybody, signed in or not, can read its name, your username, the description below, and what its tools are, but never its address or its credential. " +
+			"Anybody with an account on this server can add it and call every one of its tools as you, with your credential. Your Calls page shows who called what.",
+		Stop: "It is taken from the list, and everybody who added it loses it at once.",
+		Field: map[string]any{
+			"ID": "f-description", "Name": "description", "Label": "What it is for", "Value": c.Description,
+			"Rows": 3, "MaxLength": core.MaxDescription, "Prose": true, "Required": true,
+			"Hint": "Plain words, shown to everybody. At most 500 characters.",
+		},
+	}
+	if c.Kind == core.KindRelay {
+		p.Warning = "Anybody, signed in or not, can read its name, your username, the description below, and what its tools are, but never where the server is. " +
+			"Anybody with an account on this server can add it and call every one of its tools on your machine, as you. Your Calls page shows who called what."
+	}
+	if c.PublishedAt != nil {
+		p.At = c.PublishedAt.UTC().Format(timeLayout)
+	}
+	p.Added = strconv.Itoa(c.Added) + " namespaces"
+	switch {
+	case c.Added == 1:
+		p.Added = "1 namespace"
+		p.Stop = "It is taken from the list, and the one namespace that added it loses it at once."
+	case c.Added > 1:
+		p.Stop = "It is taken from the list, and the " + p.Added + " that added it lose it at once."
+	}
+	return p
 }
 
 // accountPart is the id of a hosted connection's account, which asks again
@@ -571,6 +646,9 @@ func (h *handler) renderConnection(w http.ResponseWriter, r *http.Request, names
 		Pager:    newPager(row.URL, filter, page, toolsPerPage, total),
 		CanStore: view.CanStoreCredentials,
 		Auth:     credentialField(c.AuthKind, ""),
+	}
+	if view.Publishable {
+		data.Publication = publicationOf(c)
 	}
 	data.Pager.Target = toolsPart
 	for _, rack := range view.Racks {

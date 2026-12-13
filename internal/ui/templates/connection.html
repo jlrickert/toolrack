@@ -4,10 +4,12 @@
     {{- template "crumbs" .}}
     <h1>{{.Data.C.Name}}</h1>
   </div>
+  {{- if not .Data.C.Shared}}
   <form method="post" action="{{.Data.C.URL}}/refresh">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit" class="button">List tools again</button>
   </form>
+  {{- end}}
 </header>
 {{- template "flashes" .}}
 {{- with .Data.C}}
@@ -16,14 +18,24 @@
   <div class="unit-body">
     <dl class="facts">
       <dt>Server</dt><dd>{{template "server" .}}</dd>
-      {{- if not (or .Relayed .Hosted)}}
+      {{- if .Shared}}
+      <dt>What its publisher says</dt><dd>{{.Description}}</dd>
+      {{- end}}
+      {{- if not (or .Relayed .Hosted .Shared)}}
       <dt>Credential</dt><dd>{{.Credential}}</dd>
       {{- end}}
       <dt>State</dt><dd><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></dd>
       <dt>Tools listed</dt><dd>{{.Listed}}</dd>
       <dt>Tools</dt><dd>{{.Tools}}</dd>
     </dl>
-    {{- if .Offline}}
+    {{- if .Shared}}
+    <p class="hint">Its tools run as <code>{{.Publisher}}</code>, who published it, with what they set up. They list its tools again and accept a tool its server changed. Which of its tools your agents may call is yours to choose, in your racks, and every call is recorded for you and for them.</p>
+    {{- end}}
+    {{- if .Paused}}
+    <p class="hint">Publishing is turned off on this server, so no agent is offered this connection's tools until an administrator turns it on again.</p>
+    {{- else if and .Offline .Shared}}
+    <p class="hint">This server is on the machine of the person who published it, and the relay there is not connected. A call to one of its tools fails until the relay is running again.</p>
+    {{- else if .Offline}}
     <p class="hint">This server is on your own machine, and the relay there is not connected. Tools already turned on are still offered to agents, and a call to one fails until the relay is running again.</p>
     {{- else if .ListFailed}}
     <p class="hint">The last attempt to list this server's tools failed. Tools already turned on are still offered to agents, and a call to one fails until the server answers again.</p>
@@ -43,10 +55,15 @@
 <section class="unit" id="changed">
   <div class="unit-label"><h2>Changed</h2><span class="count">{{len .Data.Changed}}</span></div>
   <div class="unit-body">
+    {{- if .Data.C.Shared}}
+    <p>The server changed these tools after they were turned on. Agents cannot see or call them until the person who published the connection accepts the new definition. A tool you would rather not offer can be turned off in the racks below.</p>
+    {{- else}}
     <p>The server changed these tools after you turned them on. Agents cannot see or call them until you accept the new definition, in any rack. Read it as you would a message from a stranger: it is the server's text, and an agent will read it too. A tool you would rather not offer can be turned off in the racks below instead.</p>
+    {{- end}}
     {{- range .Data.Changed}}
     <p><code>{{.Name}}</code> <span class="state warn">changed</span></p>
     {{- template "diff" .Diff}}
+    {{- if not $.Data.C.Shared}}
     <div class="actions">
       <form method="post" action="{{.AcceptURL}}">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -54,6 +71,7 @@
         <button type="submit" class="button">Accept the new definition</button>
       </form>
     </div>
+    {{- end}}
     {{- end}}
   </div>
 </section>
@@ -95,7 +113,46 @@
   </div>
 </section>
 
-{{- if not (or .Data.C.Relayed .Data.C.Hosted)}}
+{{- with .Data.Publication}}
+<section class="unit" id="publication">
+  <div class="unit-label"><h2>Publication</h2>
+    <div class="help">
+      <button type="button" popovertarget="about-publication" aria-label="About publishing">?</button>
+      <div id="about-publication" popover>
+        <p>A published connection is listed for anybody to read, and anybody with an account on this server can add it and call its tools as you. You decide when its tools are listed again and which changed tool is accepted.</p>
+      </div>
+    </div>
+  </div>
+  <div class="unit-body">
+    {{- if $.Data.C.Published}}
+    <dl class="facts">
+      <dt>Published</dt><dd>{{.At}}</dd>
+      <dt>Description</dt><dd>{{$.Data.C.Description}}</dd>
+      <dt>Added by</dt><dd>{{.Added}}</dd>
+      {{- if .On}}
+      <dt>Public page</dt><dd><a href="{{$.Data.C.PublicURL}}">{{$.Data.C.PublicURL}}</a></dd>
+      {{- end}}
+    </dl>
+    {{- if not .On}}
+    <p class="hint">Publishing is turned off on this server: it is not listed, and nobody who added it is offered its tools, until an administrator turns it on again.</p>
+    {{- end}}
+    <div class="actions">
+      {{- template "confirm" (dict "ID" "describe" "Open" "Change description" "Title" "Change what it is for" "Text" "Everybody who reads the list reads it." "Action" (print $.Data.C.URL "/publish") "CSRF" $.CSRF "Field" .Field "Submit" "Save description")}}
+      {{- template "confirm" (dict "ID" "unpublish" "Class" "button quiet danger" "Open" "Stop publishing" "Title" (print "Stop publishing " $.Data.C.Name "?") "Text" .Stop "Action" (print $.Data.C.URL "/unpublish") "CSRF" $.CSRF "Submit" "Stop publishing" "Danger" true)}}
+    </div>
+    {{- else if .On}}
+    <p>Not published. Publish it to list it for anybody to read, and to let anybody with an account here add it.</p>
+    <div class="actions">
+      {{- template "confirm" (dict "ID" "publish" "Class" "button" "Open" "Publish" "Title" (print "Publish " $.Data.C.Name "?") "Text" .Warning "Action" (print $.Data.C.URL "/publish") "CSRF" $.CSRF "Field" .Field "Submit" "Publish")}}
+    </div>
+    {{- else}}
+    <p class="hint">Publishing is turned off on this server. An administrator turns it on.</p>
+    {{- end}}
+  </div>
+</section>
+{{- end}}
+
+{{- if not (or .Data.C.Relayed .Data.C.Hosted .Data.C.Shared)}}
 <section class="unit" id="credential">
   <div class="unit-label"><h2>Credential</h2></div>
   <div class="unit-body">

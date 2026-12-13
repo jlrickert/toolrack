@@ -1,0 +1,97 @@
+{{define "content"}}
+<main class="solo wide" id="main" tabindex="-1">
+  <header class="page-head">
+    <div>
+      {{- template "crumbs" .}}
+      <h1><code>{{.Data.C.Address}}</code></h1>
+    </div>
+    {{- if .Data.Into}}
+    <button type="button" class="button" command="show-modal" commandfor="add-published">Add to a namespace</button>
+    {{- end}}
+  </header>
+  {{- if not .Data.Refused}}
+  {{- template "flashes" .}}
+  {{- end}}
+  {{- with .Data.C}}
+  <section class="unit">
+    <div class="unit-label"><h2>Connection</h2></div>
+    <div class="unit-body">
+      <p>{{.Description}}</p>
+      <dl class="facts">
+        <dt>Published by</dt><dd><code>{{.Publisher}}</code></dd>
+        <dt>Server</dt><dd>{{.Where}}</dd>
+        {{- if .State}}
+        <dt>State</dt><dd><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></dd>
+        {{- end}}
+        <dt>Published</dt><dd>{{.Published}}</dd>
+      </dl>
+      <p class="hint">Its tools run as <code>{{.Publisher}}</code>, with what they set up: whoever adds it calls them as that person. The description is theirs, and what each tool says it does is its server's.</p>
+      {{- if $.Data.Own}}
+      <p class="hint">You published this. It is <a href="{{$.Data.OwnURL}}">{{.Name}}</a> in your namespace.</p>
+      {{- else if not $.Data.SignedIn}}
+      <p class="hint"><a href="{{$.Data.SignIn}}">Sign in</a> to add it to a namespace of yours.</p>
+      {{- else if not $.Data.Into}}
+      <p class="hint">You run no namespace it can be added to.</p>
+      {{- end}}
+    </div>
+  </section>
+  {{- end}}
+  {{template "part-public-tools" .}}
+
+  {{- if .Data.Into}}
+  {{/* One form, with a button for each namespace it can be added to. It is
+       sent open when adding was refused, with why. */}}
+  <dialog class="confirm" id="add-published" aria-labelledby="add-published-title" aria-describedby="add-published-text"{{if .Data.Refused}} open{{end}}>
+    <h2 id="add-published-title">Add <code>{{.Data.C.Address}}</code></h2>
+    <form method="post" action="{{(index .Data.Into 0).Action}}" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{- if .Data.Refused}}
+      <p class="flash err" role="alert">{{.Error}}</p>
+      {{- end}}
+      <p class="hint" id="add-published-text">Your agents can then call its tools, which run as <code>{{.Data.C.Publisher}}</code>. Which of them each agent may call is yours to choose, in your racks, and its publisher sees who called what.</p>
+      {{- template "field" .Data.Field}}
+      <p class="actions">
+        <button type="button" class="button quiet" command="close" commandfor="add-published">Cancel</button>
+        {{- range .Data.Into}}
+        <button type="submit" class="button" formaction="{{.Action}}" name="published" value="{{$.Data.C.Address}}">Add to <code>{{.Namespace}}</code></button>
+        {{- end}}
+      </p>
+    </form>
+  </dialog>
+  {{- end}}
+</main>
+{{end}}
+
+{{/* part-public-tools: the tools alone, for a filter or a pager. */}}
+{{define "part-public-tools"}}
+<section class="unit" id="public-tools">
+  <div class="unit-label"><h2>Tools</h2><span class="count" id="public-tools-count">{{.Data.Pager.Total}}</span></div>
+  <div class="unit-body">
+    {{- template "filters" .Data.Filter}}
+    <div id="public-tools-rows">
+    {{- if .Data.Tools}}
+    <div class="scroll" role="region" aria-label="Tools" tabindex="0">
+      <table class="data collapse">
+        <thead>
+          <tr><th scope="col">Tool</th><th scope="col">What the server says it does</th></tr>
+        </thead>
+        <tbody>
+          {{- range .Data.Tools}}
+          <tr>
+            <th scope="row" data-label="Tool"><code>{{.Name}}</code>{{if .Title}}<br>{{.Title}}{{end}}</th>
+            <td data-label="What the server says it does">{{.Description}}{{if .ReadOnly}} <span class="state">says it only reads</span>{{end}}</td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    {{- template "pager" .Data.Pager}}
+    {{- else if .Data.Filter.Filtered}}
+    <p class="empty">No tool matches. <a href="{{.Data.C.URL}}">Show every tool</a>.</p>
+    {{- else}}
+    <p class="empty">It offers no tools just now.</p>
+    {{- end}}
+    </div>
+  </div>
+</section>
+{{end}}

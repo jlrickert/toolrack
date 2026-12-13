@@ -97,6 +97,7 @@ const (
 	MethodProvider = auth.MethodOIDC
 	MinPasswordLen = auth.MinPasswordLen
 
+	KindRemote = gateway.KindRemote
 	KindRelay  = gateway.KindRelay
 	KindHosted = gateway.KindHosted
 

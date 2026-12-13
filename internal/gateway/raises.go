@@ -106,10 +106,10 @@ func (s *Service) Raise(ctx context.Context, nsID, rackID, userID int64, names [
 // Raises lists the raises that are live in a rack of the namespace nsID,
 // by tool. rackID zero is the default rack.
 func (s *Service) Raises(ctx context.Context, nsID, rackID int64) ([]Raise, error) {
-	rows, err := s.pool.Query(ctx, `SELECT ra.tool_id, t.connection_id, c.name, t.name, ra.until, COALESCE(u.username, '')
+	rows, err := s.pool.Query(ctx, `SELECT ra.tool_id, c.id, c.name, t.name, ra.until, COALESCE(u.username, '')
 		FROM toolrack.raises ra
 		JOIN toolrack.tools t ON t.id = ra.tool_id
-		JOIN toolrack.connections c ON c.id = t.connection_id
+		JOIN toolrack.connections c ON `+toolsOf+`
 		LEFT JOIN toolrack.users u ON u.id = ra.granted_by
 		WHERE c.namespace_id = $1 AND ra.rack_id = `+rackOf("$2")+` AND ra.until > $3
 		ORDER BY c.name, t.name`, nsID, rackID, s.clock.Now())
@@ -133,7 +133,7 @@ func (s *Service) Raises(ctx context.Context, nsID, rackID int64) ([]Raise, erro
 // ended. A tool that is not raised is no error: it is as asked.
 func (s *Service) EndRaises(ctx context.Context, nsID, rackID int64, names []string) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM toolrack.raises ra USING toolrack.tools t, toolrack.connections c
-		WHERE t.id = ra.tool_id AND c.id = t.connection_id AND c.namespace_id = $1 AND ra.rack_id = `+rackOf("$2")+`
+		WHERE t.id = ra.tool_id AND `+toolsOf+` AND c.namespace_id = $1 AND ra.rack_id = `+rackOf("$2")+`
 		AND ($3::text[] IS NULL OR (c.name || '`+separator+`' || t.name) = ANY($3))`, nsID, rackID, names)
 	if err != nil {
 		return 0, fmt.Errorf("gateway: end raises in rack %d: %w", rackID, err)

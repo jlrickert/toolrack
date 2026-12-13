@@ -172,7 +172,7 @@ type templates struct {
 	drafts, draft                                     *template.Template
 	login, signedOut, device, password, account       *template.Template
 	username, namespaces, sharing, members, groups    *template.Template
-	policies                                          *template.Template
+	policies, public, published, publishing           *template.Template
 	status, users, user, extension, gallery           *template.Template
 }
 
@@ -211,6 +211,9 @@ func parseTemplates() templates {
 		members:        parse("members.html"),
 		groups:         parse("groups.html"),
 		policies:       parse("policies.html"),
+		public:         parse("public.html"),
+		published:      parse("published.html"),
+		publishing:     parse("publishing.html"),
 		// The status page holds the fragment that refreshes it.
 		status:    parse("status.html", "admin.html"),
 		users:     parse("users.html"),
@@ -265,6 +268,9 @@ func Mount(opts Options) func(chi.Router) {
 	if h.core != nil {
 		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Users", URL: usersPath}, navItem{Title: "Namespaces", URL: sharingPath})
 	}
+	if h.hasTools() {
+		h.nav[0].Items = append(h.nav[0].Items, navItem{Title: "Public connections", URL: publishingPath})
+	}
 	for _, name := range opts.Extensions {
 		ext := extension{Name: name}
 		group := navGroup{Title: name}
@@ -310,6 +316,12 @@ func Mount(opts Options) func(chi.Router) {
 		h.mountSignIn(r)
 		h.mountUsers(admin)
 		h.mountSharing(admin)
+		if h.hasTools() {
+			// What people published is for anybody to read, signed in or
+			// not.
+			h.mountPublic(r)
+			h.mountPublishing(admin)
+		}
 		// Pages are for a browser: someone who is not signed in with one is
 		// sent to sign in. What each page may do for them is the core's to
 		// say, as it is for the API.

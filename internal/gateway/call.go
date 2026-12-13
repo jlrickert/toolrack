@@ -154,6 +154,9 @@ func (s *Service) run(ctx context.Context, t Tool, args json.RawMessage) (*mcp.C
 		switch {
 		case offline(callErr):
 			text = "This tool runs on its owner's machine, and the relay there is not connected."
+			if t.source != t.ConnectionID {
+				text = "This tool runs on the machine of the person who published it, and the relay there is not connected."
+			}
 		case timedOut(callErr):
 			text = timedOutText
 		case refused(callErr):
@@ -185,7 +188,7 @@ func (u unsent) Unwrap() error { return u.error }
 func (s *Service) forward(ctx context.Context, t Tool, args json.RawMessage) (*mcp.CallToolResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.callTimeout)
 	defer cancel()
-	conn, err := s.connect(ctx, t.ConnectionID)
+	conn, err := s.connect(ctx, t.source)
 	if err != nil {
 		return nil, unsent{err}
 	}
@@ -193,7 +196,7 @@ func (s *Service) forward(ctx context.Context, t Tool, args json.RawMessage) (*m
 	if err != nil {
 		// A protocol-level refusal leaves the session usable, but telling
 		// that apart from a dead one is not worth a wrong guess.
-		s.dropFailed(t.ConnectionID, conn)
+		s.dropFailed(t.source, conn)
 		return nil, fromUpstream(err)
 	}
 	if res == nil {
@@ -225,10 +228,19 @@ func (s *Service) record(ctx context.Context, nsID, rackID int64, by Caller, t T
 	defer cancel()
 	// A call through the default rack names it, whichever way it was asked
 	// for.
-	_, err := s.pool.Exec(ctx, `INSERT INTO toolrack.calls (namespace_id, user_id, token_id, cli_session_id, connection_id, tool, args_hash, outcome, duration_ms, called_at, rack_id, draft_id, raised)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-			COALESCE($11, (SELECT r.id FROM toolrack.racks r WHERE r.namespace_id = $1 AND r.name = '`+DefaultRack+`')), $12, $13)`,
-		nsID, by.UserID, id(by.TokenID), id(by.CLISessionID), t.ConnectionID, t.Name, hex.EncodeToString(sum[:]), outcome, took.Milliseconds(), at, id(rackID), id(draftID), raised)
+	//
+	// A call that reached a server through a connection added from a
+	// published one is recorded once more, for the namespace that
+	// published it: who called which tool, when, and how it went. That
+	// row names no rack, credential or draft, which are the caller's.
+	lent := t.source != t.ConnectionID && outcome != outcomeDrafted
+	_, err := s.pool.Exec(ctx, `INSERT INTO toolrack.calls (namespace_id, user_id, token_id, cli_session_id, connection_id, tool, args_hash, outcome, duration_ms, called_at, rack_id, draft_id, raised, lent)
+		SELECT $1::bigint, $2::bigint, $3::bigint, $4::bigint, $5::bigint, $6::text, $7::text, $8::text, $9::bigint, $10::timestamptz,
+			COALESCE($11::bigint, (SELECT r.id FROM toolrack.racks r WHERE r.namespace_id = $1::bigint AND r.name = '`+DefaultRack+`')), $12::bigint, $13::boolean, false
+		UNION ALL
+		SELECT src.namespace_id, $2::bigint, NULL, NULL, src.id, $6::text, $7::text, $8::text, $9::bigint, $10::timestamptz, NULL, NULL, false, true
+			FROM toolrack.connections src WHERE $14::boolean AND src.id = $15::bigint`,
+		nsID, by.UserID, id(by.TokenID), id(by.CLISessionID), t.ConnectionID, t.Name, hex.EncodeToString(sum[:]), outcome, took.Milliseconds(), at, id(rackID), id(draftID), raised, lent, t.source)
 	if err != nil {
 		s.log.Error("gateway: recording a call failed", "connection", t.ConnectionID, "error", err)
 	}

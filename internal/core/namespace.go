@@ -35,6 +35,9 @@ type NamespaceView struct {
 	// CanStoreCredentials is false when the server has no key to seal a
 	// credential with.
 	CanStoreCredentials bool
+	// Publishing says whether people publish connections on this server,
+	// for the reader to browse and add from.
+	Publishing bool
 }
 
 // Namespace returns what a namespace holds: its connections with their
@@ -44,7 +47,8 @@ func (s *Service) Namespace(ctx context.Context, a Actor, namespace string) (Nam
 	if err != nil {
 		return NamespaceView{}, err
 	}
-	v := NamespaceView{Namespace: ns, CanStoreCredentials: s.gateway.CanStoreCredentials()}
+	// Whether people publish came with the person.
+	v := NamespaceView{Namespace: ns, CanStoreCredentials: s.gateway.CanStoreCredentials(), Publishing: a.Person.Publishing}
 	list, err := s.gateway.Connections(ctx, ns.ID)
 	if err != nil {
 		return NamespaceView{}, err
@@ -125,6 +129,10 @@ type ConnectionView struct {
 	// actor may use.
 	Setup   *Setup
 	Allowed Access
+	// Publishable says the actor may publish the connection, now or once
+	// publishing is turned on: it is one added by its address or of a
+	// relay, in their own namespace.
+	Publishable bool
 }
 
 // ChangedShown is how many changed tools a ConnectionView carries.
@@ -161,6 +169,7 @@ func (s *Service) Connection(ctx context.Context, a Actor, namespace string, ref
 		return ConnectionView{}, found(err)
 	}
 	v.Connection = s.stateOf(c)
+	v.Publishable = ns.Personal && (c.Kind == KindRemote || c.Kind == KindRelay)
 	if v.In, err = s.gateway.RacksIncluding(ctx, ns.ID, c.ID); err != nil {
 		return ConnectionView{}, err
 	}

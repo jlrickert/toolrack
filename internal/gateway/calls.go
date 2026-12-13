@@ -50,6 +50,10 @@ type CallRecord struct {
 	DraftID int64
 	// Raised says the call ran at once because of a raise.
 	Raised bool
+	// Lent says the call was made by somebody outside the namespace,
+	// through a connection its owner published. It names no rack,
+	// credential or draft: those are the caller's.
+	Lent bool
 }
 
 // CallCursor is a place in a namespace's calls: the record a page ended
@@ -122,7 +126,7 @@ func (s *Service) Calls(ctx context.Context, nsID int64, f CallFilter) ([]CallRe
 	rows, err := s.pool.Query(ctx, `SELECT k.id, k.called_at, k.tool, COALESCE(c.name, ''), u.username,
 			COALESCE(t.name, cs.name, ''),
 			CASE WHEN t.id IS NOT NULL THEN 'token' WHEN cs.id IS NOT NULL THEN 'cli' ELSE '' END,
-			k.outcome, k.duration_ms, COALESCE(r.name, ''), COALESCE(k.draft_id, 0), k.raised
+			k.outcome, k.duration_ms, COALESCE(r.name, ''), COALESCE(k.draft_id, 0), k.raised, k.lent
 		FROM toolrack.calls k
 		LEFT JOIN toolrack.racks r ON r.id = k.rack_id
 		JOIN toolrack.users u ON u.id = k.user_id
@@ -138,7 +142,7 @@ func (s *Service) Calls(ctx context.Context, nsID int64, f CallFilter) ([]CallRe
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (CallRecord, error) {
 		var r CallRecord
 		var ms int64
-		err := row.Scan(&r.ID, &r.At, &r.Tool, &r.Connection, &r.Username, &r.Credential, &r.CredentialKind, &r.Outcome, &ms, &r.Rack, &r.DraftID, &r.Raised)
+		err := row.Scan(&r.ID, &r.At, &r.Tool, &r.Connection, &r.Username, &r.Credential, &r.CredentialKind, &r.Outcome, &ms, &r.Rack, &r.DraftID, &r.Raised, &r.Lent)
 		r.Duration = time.Duration(ms) * time.Millisecond
 		return r, err
 	})

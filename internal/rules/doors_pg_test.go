@@ -422,6 +422,32 @@ var workflows = []workflow{
 		page: &request{method: "POST", path: "/@{me}/connections/absent" + "/remove", form: none},
 	},
 	{
+		name: "publish a connection", kind: manage, method: "Publish",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			return c.Publish(ctx, a, ns, core.ByName("absent"), "x")
+		},
+		rest: &request{method: "PUT", path: "/api/v1/namespaces/~/connections/absent/publication", json: `{"description":"x"}`},
+		page: &request{method: "POST", path: "/@{me}/connections/absent/publish", form: form("description", "x")},
+	},
+	{
+		name: "stop publishing a connection", kind: manage, method: "Unpublish",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.Unpublish(ctx, a, ns, core.ByName("absent"))
+			return err
+		},
+		rest: &request{method: "DELETE", path: "/api/v1/namespaces/~/connections/absent/publication"},
+		page: &request{method: "POST", path: "/@{me}/connections/absent/unpublish", form: none},
+	},
+	{
+		name: "add a published connection", kind: manage, method: "AddPublished",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
+			_, err := c.AddPublished(ctx, a, ns, "absent", "absent", "")
+			return err
+		},
+		rest: &request{method: "POST", path: "/api/v1/namespaces/~/connections", json: `{"published":"@absent/absent"}`},
+		page: &request{method: "POST", path: "/@{me}/connections", form: form("published", "@absent/absent")},
+	},
+	{
 		name: "make an access token", kind: widen, method: "CreateToken",
 		core: func(ctx context.Context, c *core.Service, a core.Actor, ns string) error {
 			_, _, err := c.CreateToken(ctx, a, core.NewToken{})
@@ -643,6 +669,24 @@ var workflows = []workflow{
 		},
 		rest: &request{method: "PUT", path: "/api/v1/admin/sharing", json: `{}`},
 		page: &request{method: "POST", path: "/admin/namespaces/sharing", form: none},
+	},
+	{
+		name: "see whether people may publish", kind: administer, method: "Publishing",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, _ string) error {
+			_, err := c.Publishing(ctx, a)
+			return err
+		},
+		rest: &request{method: "GET", path: "/api/v1/admin/publishing"},
+		page: &request{method: "GET", path: "/admin/publishing"},
+	},
+	{
+		// Turned off, as it is: nothing changes.
+		name: "decide whether people may publish", kind: administer, method: "SetPublishing",
+		core: func(ctx context.Context, c *core.Service, a core.Actor, _ string) error {
+			return c.SetPublishing(ctx, a, false)
+		},
+		rest: &request{method: "PUT", path: "/api/v1/admin/publishing", json: `{"people_may_publish":false}`},
+		page: &request{method: "POST", path: "/admin/publishing", form: none},
 	},
 	{
 		// A person's own namespace has no members: asked there, every
@@ -914,6 +958,8 @@ func TestEveryWorkflowIsInTheTable(t *testing.T) {
 		"AttachRelay":          "a CLI sign-in or a managing token runs a relay, of a machine or of a project: TestRelayEndpointRefuses, TestAProjectIsForwardedWithWhatARelayNeeds",
 		"ServeProject":         "chooses the rack and the project a request is served: TestAProjectsToolsAreOfferedOnlyWithItsName",
 		"Serve":                "chooses the rack a request is served, and holds a token that cannot manage to its own: TestAnAgentIsServedOneRack",
+		"PublishedConnections": "anybody reads what its owner published: TestAPublishedConnectionIsCalledAsItsPublisher",
+		"PublishedConnection":  "anybody reads what its owner published: TestAPublishedConnectionIsCalledAsItsPublisher",
 	}
 	covered := map[string]bool{}
 	for _, wf := range workflows {

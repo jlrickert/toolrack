@@ -143,14 +143,14 @@ func (s *Service) Rule(ctx context.Context, nsID, connectionID, rackID, toolID, 
 	// One statement reads the versions and the working copy: the copy is
 	// the row numbered zero.
 	rows, err := s.pool.Query(ctx, `SELECT v.n, v.rule, COALESCE(u.username, ''), v.made_at, COALESCE(v.n = rt.rule_n, false)
-		FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id
+		FROM toolrack.tools t JOIN toolrack.connections c ON `+toolsOf+`
 		JOIN toolrack.rule_versions v ON v.tool_id = t.id AND v.rack_id = `+rackSQL(4)+`
 		LEFT JOIN toolrack.rack_tools rt ON rt.rack_id = v.rack_id AND rt.tool_id = v.tool_id
 		LEFT JOIN toolrack.users u ON u.id = v.made_by
 		WHERE `+canUse+` AND c.id = $2 AND t.id = $3
 		UNION ALL
 		SELECT 0, e.rule, '', e.updated_at, false
-		FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id
+		FROM toolrack.tools t JOIN toolrack.connections c ON `+toolsOf+`
 		JOIN toolrack.rule_edits e ON e.tool_id = t.id AND e.rack_id = `+rackSQL(4)+` AND e.user_id = $5
 		WHERE `+canUse+` AND c.id = $2 AND t.id = $3
 		ORDER BY 1 DESC`, nsID, connectionID, toolID, rackID, userID)
@@ -198,7 +198,7 @@ func (s *Service) EditRule(ctx context.Context, nsID, connectionID, rackID, tool
 		// Taking away what is not there is done: only a tool that is not
 		// theirs is not found.
 		tag, err := s.pool.Exec(ctx, `WITH mine AS (SELECT t.id, `+rackSQL(4)+` AS rack_id
-				FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id
+				FROM toolrack.tools t JOIN toolrack.connections c ON `+toolsOf+`
 				WHERE `+canUse+` AND c.id = $2 AND t.id = $3),
 			gone AS (DELETE FROM toolrack.rule_edits e USING mine WHERE e.tool_id = mine.id AND e.rack_id = mine.rack_id AND e.user_id = $5)
 			SELECT 1 FROM mine WHERE rack_id IS NOT NULL`, nsID, connectionID, toolID, rackID, userID)
@@ -215,7 +215,7 @@ func (s *Service) EditRule(ctx context.Context, nsID, connectionID, rackID, tool
 	var schema []byte
 	err := s.pool.QueryRow(ctx, `INSERT INTO toolrack.rule_edits (rack_id, tool_id, user_id, rule, updated_at)
 		SELECT mine.rack_id, mine.id, $5, $6, $7 FROM (SELECT t.id, `+rackSQL(4)+` AS rack_id
-			FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id
+			FROM toolrack.tools t JOIN toolrack.connections c ON `+toolsOf+`
 			WHERE `+canUse+` AND c.id = $2 AND t.id = $3) mine WHERE mine.rack_id IS NOT NULL
 		ON CONFLICT (rack_id, tool_id, user_id) DO UPDATE SET rule = EXCLUDED.rule, updated_at = EXCLUDED.updated_at
 		RETURNING (SELECT t.input_schema FROM toolrack.tools t WHERE t.id = $3)`,
@@ -255,7 +255,7 @@ func (s *Service) SubmitRule(ctx context.Context, nsID, connectionID, rackID, to
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var rack *int64
-	err = tx.QueryRow(ctx, `SELECT `+rackSQL(4)+` FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id
+	err = tx.QueryRow(ctx, `SELECT `+rackSQL(4)+` FROM toolrack.tools t JOIN toolrack.connections c ON `+toolsOf+`
 		WHERE `+canUse+` AND c.id = $2 AND t.id = $3 FOR UPDATE OF t`, nsID, connectionID, toolID, rackID).Scan(&rack)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && rack == nil) {
 		return RuleVersion{}, ErrNotFound

@@ -210,9 +210,31 @@ type Connection struct {
 	// added after that mode was set and nobody has set since.
 	Start string `json:"start,omitempty"`
 	Late  int    `json:"late,omitempty"`
+	// Published is true for a connection its owner published, and
+	// Description what they say it is for. Added counts the namespaces
+	// that added it.
+	Published   bool   `json:"published,omitempty"`
+	Description string `json:"description,omitempty"`
+	Added       int    `json:"added,omitempty"`
+	// Source is set for a connection of kind "shared": the published
+	// connection it was added from, as @PUBLISHER/NAME. Its tools run
+	// through that one, with its publisher's credential. Paused is true
+	// while publishing is turned off on the server, and nobody is served
+	// its tools.
+	Source string `json:"source,omitempty"`
+	Paused bool   `json:"paused,omitempty"`
 }
 
 func connectionOf(c core.ConnectionState) Connection {
+	out := connectionFields(c)
+	out.Published, out.Description, out.Added, out.Paused = c.Published(), c.Description, c.Added, c.Paused
+	if c.Shared() {
+		out.Source = "@" + c.Publisher + "/" + c.SourceName
+	}
+	return out
+}
+
+func connectionFields(c core.ConnectionState) Connection {
 	return Connection{
 		Name: c.Name, Kind: c.Kind, Address: c.Address, Relay: c.RelayName, RelayServer: c.RelayServer,
 		Connector: c.Connector,
@@ -557,6 +579,9 @@ type NewConnection struct {
 	Relay      string      `json:"relay,omitempty"`
 	Server     string      `json:"server,omitempty"`
 	Connector  string      `json:"connector,omitempty"`
+	// Published adds a connection somebody published, named as
+	// @PUBLISHER/NAME. Name is then its name here, and its own when empty.
+	Published string `json:"published,omitempty"`
 }
 
 // AddedConnection is a connection that was added. Its tools were listed at
@@ -960,6 +985,9 @@ type Call struct {
 	// Draft is the id of the draft the call was a step of. It is absent
 	// for a call an agent made itself.
 	Draft int64 `json:"draft,omitempty"`
+	// Lent is true for a call somebody outside the namespace made through
+	// a connection it published. It names no rack and no credential.
+	Lent bool `json:"lent,omitempty"`
 }
 
 // Draft is a list of calls an agent wrote for a person to read and apply.
@@ -1079,7 +1107,7 @@ func callsOf(v core.CallsView) Calls {
 		out.Calls = append(out.Calls, Call{
 			ID: c.ID, At: c.At, Tool: c.Tool, Connection: c.Connection, Username: c.Username,
 			Credential: c.Credential, CredentialKind: c.CredentialKind, Rack: c.Rack,
-			Outcome: c.Outcome, DurationMS: c.Duration.Milliseconds(), Draft: c.DraftID,
+			Outcome: c.Outcome, DurationMS: c.Duration.Milliseconds(), Draft: c.DraftID, Lent: c.Lent,
 		})
 	}
 	return out
@@ -1134,4 +1162,78 @@ type PersonChanges struct {
 	// Password sets a new password, which its owner must change at their
 	// next sign-in.
 	Password *string `json:"password,omitempty"`
+}
+
+// Publication publishes a connection, or changes what it is said to be
+// for.
+type Publication struct {
+	// Description is what the connection is for, in at most 500
+	// characters. Anybody reads it.
+	Description string `json:"description"`
+}
+
+// Unpublished says what stopping publishing a connection did.
+type Unpublished struct {
+	// RemovedFrom is how many namespaces had added it, and lost it.
+	RemovedFrom int `json:"removed_from"`
+}
+
+// PublishedConnection is a connection somebody published, as anybody may
+// read it. Nothing of where its server is, or how it signs in, is here.
+type PublishedConnection struct {
+	// Address is how it is named when it is added: @PUBLISHER/NAME.
+	Address     string    `json:"address"`
+	Publisher   string    `json:"publisher"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	PublishedAt time.Time `json:"published_at"`
+	// Relayed is true when its server runs on its publisher's machine,
+	// and Online whether that machine's relay is connected.
+	Relayed bool `json:"relayed"`
+	Online  bool `json:"online"`
+	Tools   int  `json:"tools"`
+}
+
+func publishedOf(p core.Published) PublishedConnection {
+	return PublishedConnection{
+		Address: "@" + p.Publisher + "/" + p.Name, Publisher: p.Publisher, Name: p.Name, Description: p.Description,
+		PublishedAt: p.At, Relayed: p.Relayed, Online: p.Online, Tools: p.Tools,
+	}
+}
+
+// PublishedConnections is a page of the published connections.
+type PublishedConnections struct {
+	Connections []PublishedConnection `json:"connections"`
+	// Total is how many match the query.
+	Total int `json:"total"`
+}
+
+// PublishedTool is a tool of a published connection. Its name, title and
+// description are its server's own text.
+type PublishedTool struct {
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	ReadOnly    bool   `json:"read_only"`
+}
+
+// PublishedDetail is one published connection with a page of its tools.
+type PublishedDetail struct {
+	Connection PublishedConnection `json:"connection"`
+	Tools      []PublishedTool     `json:"tools"`
+	Total      int                 `json:"total"`
+}
+
+// Publishing is what an administrator has decided about publishing.
+type Publishing struct {
+	// PeopleMayPublish is whether anybody may publish a connection. While
+	// it is false nothing published is listed or served.
+	PeopleMayPublish bool `json:"people_may_publish"`
+	// Published is how many connections are published.
+	Published int `json:"published"`
+}
+
+// NewPublishing decides about publishing.
+type NewPublishing struct {
+	PeopleMayPublish bool `json:"people_may_publish"`
 }

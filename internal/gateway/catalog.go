@@ -24,11 +24,20 @@ import (
 // when it was last listed. Its name, title, description, and schema are the
 // server's own text.
 type Tool struct {
-	ID           int64
+	ID int64
+	// ConnectionID is the connection the tool was read through: one of the
+	// namespace's own. For a connection that was added from a published
+	// one it is not where the tool's server is: source is.
 	ConnectionID int64
-	Name         string
-	Title        string
-	Description  string
+	// source is the connection whose server offers the tool, which a call
+	// goes through.
+	source int64
+	// Paused says the tool was read through an added connection while
+	// publishing is turned off on the server, so nobody is served it.
+	Paused      bool
+	Name        string
+	Title       string
+	Description string
 	// Schema is the JSON schema of the tool's arguments.
 	Schema json.RawMessage
 	// ReadOnly is the server's claim that the tool changes nothing.
@@ -93,6 +102,8 @@ var agentNameRE = regexp.MustCompile(agentName)
 // mode, or is empty when it can.
 func (t Tool) Unusable() string {
 	switch {
+	case t.Paused:
+		return "Publishing is turned off on this server, so nobody is served the tools of a published connection."
 	case !agentNameRE.MatchString(t.FullName) || len(t.FullName) > maxToolName:
 		return "Its name has characters an agent cannot use, or is too long."
 	case !objectSchema(t.Schema):
@@ -113,6 +124,26 @@ func shown(mode string) bool {
 	return mode == ModeDirect || mode == ModeDraft || mode == ModeCustom
 }
 
+// A connection that was added from a published one has no tools of its
+// own: it names its source, and the tools are the source's. These are the
+// only words that follow one to the other.
+//
+// toolsOf joins a tool, aliased t, to the connections, aliased c, it is
+// read through: its own, and every one added from it. sourceOf is the
+// connection whose server offers the tools of the connection aliased
+// alias, and sourceID the same for a connection given by its id.
+const toolsOf = `t.connection_id = COALESCE(c.source_id, c.id)`
+
+func sourceOf(alias string) string { return `COALESCE(` + alias + `.source_id, ` + alias + `.id)` }
+
+func sourceID(id string) string {
+	return `(SELECT COALESCE(x.source_id, x.id) FROM toolrack.connections x WHERE x.id = ` + id + `)`
+}
+
+// sqlPaused holds for a connection, aliased c, that was added from a
+// published one while publishing is turned off on the server.
+const sqlPaused = `(c.source_id IS NOT NULL AND NOT (SELECT p.people_may_publish FROM toolrack.publishing p))`
+
 // The rules above as conditions on toolrack.tools aliased t, joined to
 // toolrack.connections aliased c, to the tool's own row in one rack,
 // aliased rt, and to the row that includes its connection in that rack,
@@ -130,7 +161,8 @@ var (
 	sqlUsable = `t.hash = t.accepted_hash AND ` + sqlPresent + `
 		AND (c.name || '` + separator + `' || t.name) ~ '` + agentName + `'
 		AND length(c.name || '` + separator + `' || t.name) <= 128
-		AND jsonb_typeof(t.input_schema) = 'object' AND t.input_schema->>'type' = 'object'`
+		AND jsonb_typeof(t.input_schema) = 'object' AND t.input_schema->>'type' = 'object'
+		AND NOT ` + sqlPaused
 	sqlOffered = sqlMode + ` IN ('` + ModeDirect + `', '` + ModeDraft + `', '` + ModeCustom + `') AND ` + sqlUsable
 )
 
@@ -307,8 +339,12 @@ const (
 // is marked and the error is in words for its owner. Any other failure is
 // toolrackd's own and is returned as it is.
 func (s *Service) Refresh(ctx context.Context, nsID, connectionID int64) (Refreshed, error) {
-	if _, err := s.Connection(ctx, nsID, connectionID); err != nil {
+	c, err := s.Connection(ctx, nsID, connectionID)
+	if err != nil {
 		return Refreshed{}, err
+	}
+	if c.Shared() {
+		return Refreshed{}, errPublishers
 	}
 	r, err := s.list(ctx, connectionID, true)
 	if err == nil {
@@ -448,15 +484,20 @@ func (s *Service) list(ctx context.Context, connectionID int64, fresh bool) (Ref
 
 // sqlInNoRack holds for a tool, aliased t, that is off in every rack.
 // Nobody is shown such a tool, so it takes a new definition as it comes.
+//
+// The racks are those of the tool's own namespace and of every namespace
+// that added its connection once it was published: a tool somebody else
+// is shown waits for its owner like any other.
 var sqlInNoRack = `NOT EXISTS (SELECT 1 FROM toolrack.rack_connections xc
+		JOIN toolrack.connections xn ON xn.id = xc.connection_id
 		LEFT JOIN toolrack.rack_tools xt ON xt.rack_id = xc.rack_id AND xt.tool_id = t.id
-		WHERE xc.connection_id = t.connection_id AND ` + modeSQL("xt", "xc") + ` <> '` + ModeOff + `')`
+		WHERE ` + sourceOf("xn") + ` = t.connection_id AND ` + modeSQL("xt", "xc") + ` <> '` + ModeOff + `')`
 
 // settleTools accepts the definition of every tool of the connection $1
 // that changed and is now off in every rack. It runs after anything that
 // can turn a tool off.
 var settleTools = `UPDATE toolrack.tools t SET ` + acceptSQL("t.", "") + `
-	WHERE t.connection_id = $1 AND t.hash <> t.accepted_hash AND ` + sqlInNoRack
+	WHERE t.connection_id = ` + sourceID("$1") + ` AND t.hash <> t.accepted_hash AND ` + sqlInNoRack
 
 // upsertTool writes one listed tool. A tool not seen before is added with
 // its definition accepted; one already there takes the new definition, and
@@ -564,7 +605,7 @@ func rackSQL(n int) string {
 // selectTools reads tools, aliased t, with the connection each belongs to,
 // aliased c, and each tool's mode in the rack whose id is parameter rack.
 func selectTools(rack int) string {
-	return `SELECT t.id, t.connection_id, t.name, t.title, t.description, t.input_schema, t.read_only,
+	return `SELECT t.id, c.id, t.connection_id, ` + sqlPaused + `, t.name, t.title, t.description, t.input_schema, t.read_only,
 		t.hash, t.accepted_hash, t.accepted_title, t.accepted_description, t.accepted_schema,
 		` + sqlMode + `, COALESCE(rt.mode, '` + ModeInherit + `'), ` + sqlLate + `, COALESCE(rt.rule, t.declared_rule, ''),
 		t.missing_at, c.name, c.connector, t.feature, ra.until, COALESCE(rt.rule_n, 0),
@@ -580,7 +621,7 @@ func raiseIn(rack string) string {
 
 // fromTools is the tables selectTools reads from, but for a tool's raise.
 func fromTools(rack int) string {
-	return ` FROM toolrack.tools t JOIN toolrack.connections c ON c.id = t.connection_id` + inRack(rackSQL(rack))
+	return ` FROM toolrack.tools t JOIN toolrack.connections c ON ` + toolsOf + inRack(rackSQL(rack))
 }
 
 // inRack joins a tool, aliased t, of a connection aliased c to its own row
@@ -598,7 +639,7 @@ func ownRow(rack string) string {
 func scanTool(row pgx.CollectableRow) (Tool, error) {
 	var t Tool
 	var schema, accepted, output []byte
-	err := row.Scan(&t.ID, &t.ConnectionID, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
+	err := row.Scan(&t.ID, &t.ConnectionID, &t.source, &t.Paused, &t.Name, &t.Title, &t.Description, &schema, &t.ReadOnly,
 		&t.Hash, &t.AcceptedHash, &t.AcceptedTitle, &t.AcceptedDescription, &accepted,
 		&t.Mode, &t.Own, &t.Late, &t.Rule, &t.MissingAt, &t.Connection, &t.Connector, &t.Feature, &t.RaisedUntil, &t.RuleN, &t.Versioned,
 		&t.Destructive, &t.Idempotent, &t.OpenWorld, &output)

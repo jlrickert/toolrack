@@ -190,7 +190,7 @@ const errStale = UserError("The tool changed again while you were looking. Read 
 // it is still the one they saw.
 var acceptTool = `UPDATE toolrack.tools t SET ` + acceptSQL("t.", "") + `
 	FROM toolrack.connections c
-	WHERE c.id = t.connection_id AND ` + canUse + ` AND c.id = $2 AND t.id = $3 AND t.hash = $4`
+	WHERE c.id = t.connection_id AND c.source_id IS NULL AND ` + canUse + ` AND c.id = $2 AND t.id = $3 AND t.hash = $4`
 
 // Accept records that a tool's owner has seen its current definition, so it
 // is offered again.
@@ -204,8 +204,12 @@ func (s *Service) Accept(ctx context.Context, nsID, connectionID int64, seen See
 	}
 	// Nothing changed: the tool is not theirs, or it is no longer what
 	// they saw.
-	if _, err := s.oneTool(ctx, selectTools(4)+`WHERE `+canUse+` AND c.id = $2 AND t.id = $3`, nsID, connectionID, seen.ToolID, int64(0)); err != nil {
+	t, err := s.oneTool(ctx, selectTools(4)+`WHERE `+canUse+` AND c.id = $2 AND t.id = $3`, nsID, connectionID, seen.ToolID, int64(0))
+	if err != nil {
 		return err
+	}
+	if t.source != t.ConnectionID {
+		return errPublishers
 	}
 	return errStale
 }

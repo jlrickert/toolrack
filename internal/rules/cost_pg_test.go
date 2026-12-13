@@ -419,6 +419,9 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 	browser := b.browser(t, "a person's browser", "pat")
 	step := `"tool":"test__echo","arguments":{"text":"hi"}`
 	draft := b.drafted(t, b.agent.actor, "Say hi", step, step)
+	_, err = b.env.Pool.Exec(ctx, `UPDATE toolrack.publishing SET people_may_publish = true`)
+	require.NoError(t, err)
+	require.NoError(t, b.core.Publish(ctx, b.person.actor, core.Own, core.ByName("test"), "Tools to try."))
 
 	pages := []struct {
 		path string
@@ -443,6 +446,9 @@ func TestAPageCostsItsWorkflowAndIsOneRequest(t *testing.T) {
 		{"/@team/members", 3},
 		{"/@team/groups", 3},
 		{"/@team/policies", 4},
+		// What people published, which anybody reads.
+		{"/public", 3},
+		{"/public/@pat/test", 3},
 	}
 	for _, p := range pages {
 		for _, htmx := range []bool{false, true} {
@@ -568,4 +574,70 @@ func TestEachRESTWorkflowIsOneRequest(t *testing.T) {
 		require.NoError(t, err, s.name)
 		require.Equal(t, 1, trips, s.name)
 	}
+}
+
+// Rule: a published connection costs a fixed number of statements to its
+// publisher, to anybody who reads it, and to whoever adds it. A call
+// through one costs what any call costs: the second record, the
+// publisher's, is written in the same statement as the caller's.
+func TestAPublishedConnectionCostsAFixedNumberOfStatements(t *testing.T) {
+	b := newBusy(t, 0)
+	ctx := t.Context()
+	_, err := b.env.Pool.Exec(ctx, `UPDATE toolrack.publishing SET people_may_publish = true`)
+	require.NoError(t, err)
+	sam := b.env.User(t, "sam", false)
+	samCLI, _ := b.env.CLISignIn(t, sam.ID, "desktop")
+	adder := b.program(t, "a person who adds what pat published", samCLI)
+	nobody := core.Actor{}
+	require.NoError(t, b.core.Publish(ctx, b.person.actor, core.Own, core.ByName("test"), "Tools to try."))
+
+	count := func(name string, want int, do func() error) {
+		t.Helper()
+		var err error
+		got := b.sent(func() { err = do() })
+		require.NoError(t, err, name)
+		require.Len(t, got, want, "%s: %s", name, listing(got))
+	}
+	// Each of these is asked twice, and the second time is what it costs.
+	again := func(name string, want int, do func() error) {
+		t.Helper()
+		require.NoError(t, do(), name)
+		count(name, want, do)
+	}
+	// Find the connection, and publish it, or say what it is for again.
+	again("publish a connection", 2, func() error {
+		return b.core.Publish(ctx, b.person.actor, core.Own, core.ByName("test"), "Tools to try.")
+	})
+	// Whether publishing is on and how many match; the page of them.
+	again("list the published connections", 2, func() error {
+		_, err := b.core.PublishedConnections(ctx, nobody, core.PublishedFilter{})
+		return err
+	})
+	// The connection; its tools and how many.
+	again("see a published connection", 2, func() error {
+		_, err := b.core.PublishedConnection(ctx, nobody, "pat", "test", core.ToolFilter{})
+		return err
+	})
+
+	// Adding happens once: find the published connection; then, as for any
+	// connection, hold the namespace, count what it has, hold the published
+	// one so that it is not stopped meanwhile, add, and read it back.
+	count("add a published connection", 6, func() error {
+		_, err := b.core.AddPublished(ctx, adder.actor, core.Own, "pat", "test", "")
+		return err
+	})
+	require.NoError(t, b.core.IncludeConnection(ctx, adder.actor, core.Own, "", core.ByName("test"), core.ModeDirect))
+	served, err := b.core.Serve(ctx, adder.actor, "")
+	require.NoError(t, err)
+	again("call a tool of a published connection", 2, func() error {
+		_, err := b.core.CallTool(ctx, served, "test__echo", json.RawMessage(`{"text":"hi"}`))
+		return err
+	})
+	// Stopping happens once: find the connection, unmark it, remove what
+	// was added from it, and take the new definition of any changed tool
+	// nobody is shown any more.
+	count("stop publishing a connection", 4, func() error {
+		_, err := b.core.Unpublish(ctx, b.person.actor, core.Own, core.ByName("test"))
+		return err
+	})
 }

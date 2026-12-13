@@ -149,9 +149,6 @@ type pageView[T any] struct {
 	Data T
 }
 
-// none is the data of a page that has none.
-type none struct{}
-
 // actor returns who a request is from, as every call on the core wants it.
 // For a request nobody is signed in on it is the empty actor, which the
 // core refuses.
@@ -578,6 +575,10 @@ var (
 	noticeToolAccepted      = newNotice("tool-accepted", "The tool's new definition was accepted. Agents can call it again.")
 	noticeRaised            = newNotice("raised", "The tools are raised. Until the time shown, a call to them runs at once.")
 	noticeLowered           = newNotice("lowered", "The raise was ended. The tool needs a draft again.")
+	noticePublished         = newNotice("published", "The connection is published. Anybody can read what it is, and anybody with an account here can add it and call its tools as you.")
+	noticeUnpublished       = newNotice("unpublished", "The connection is not published any more. Everybody who added it lost it.")
+	noticePublishedAdded    = newNotice("published-added", "The connection was added. Its tools run as the person who published it. Include it in a rack to offer them to agents.")
+	noticePublishingSaved   = newNotice("publishing-saved", "The change was saved.")
 	noticeModesStale        = newWarning("modes-stale", "Some tools changed while you were looking and were left as they were. Read them again.")
 )
 

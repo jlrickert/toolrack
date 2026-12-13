@@ -253,7 +253,7 @@ func (s *Service) draft(ctx context.Context, q querier, where string, args ...an
 			COALESCE(p.connection_id, 0), COALESCE(c.directory, false)
 		FROM toolrack.draft_steps p
 		LEFT JOIN toolrack.connections c ON c.id = p.connection_id
-		LEFT JOIN toolrack.tools t ON t.connection_id = c.id AND t.name = p.tool
+		LEFT JOIN toolrack.tools t ON `+toolsOf+` AND t.name = p.tool
 		LEFT JOIN toolrack.rack_tools rt ON rt.tool_id = t.id AND rt.rack_id = $2
 		LEFT JOIN toolrack.rack_connections rc ON rc.connection_id = c.id AND rc.rack_id = $2
 		WHERE p.draft_id = $1 ORDER BY p.position`, d.ID, d.RackID)

@@ -56,6 +56,9 @@ type callRow struct {
 	DraftURL string
 	// Raised says the call ran at once because its tool was raised.
 	Raised bool
+	// Lent says somebody else made the call, through a connection they
+	// added from one published here.
+	Lent bool
 }
 
 func callRowOf(namespace string, c core.CallRecord) callRow {
@@ -86,7 +89,7 @@ func callRowOf(namespace string, c core.CallRecord) callRow {
 	case core.OutcomeDrafted:
 		row.Outcome, row.OutcomeClass = "not run: it needs a draft", ""
 	}
-	row.Raised = c.Raised
+	row.Raised, row.Lent = c.Raised, c.Lent
 	return row
 }
 

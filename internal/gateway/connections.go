@@ -55,7 +55,35 @@ type Connection struct {
 	// until a person looks.
 	Start string
 	Late  int
+	// PublishedAt is when the connection's owner published it, or nil.
+	// Description is what they say it is for, and Added how many
+	// namespaces have added it.
+	PublishedAt *time.Time
+	Description string
+	Added       int
+	// SourceID is the published connection a KindShared connection was
+	// added from, Publisher the username of the person who published it
+	// and SourceName its name there. Description is then the publisher's,
+	// and ListedAt and ListFailed are the source's. Paused says publishing
+	// is turned off on the server, so nobody is served its tools.
+	SourceID              int64
+	Publisher, SourceName string
+	Paused                bool
+	// PublishingOn says whether an administrator lets anybody publish.
+	PublishingOn bool
+	// sourceRelay and sourceServer are the relay and the server on it of
+	// the connection a KindShared connection was added from, when that is
+	// a relay's.
+	sourceRelay  int64
+	sourceServer string
 }
+
+// Published reports whether the connection's owner published it.
+func (c Connection) Published() bool { return c.PublishedAt != nil }
+
+// Shared reports whether the connection was added from one that somebody
+// else published.
+func (c Connection) Shared() bool { return c.Kind == KindShared }
 
 // Included reports whether the rack the connection was read for includes
 // it.
@@ -94,10 +122,18 @@ func canServe(n int) string {
 // is zero: whether the rack includes the connection and with what starting
 // mode, the tools it offers, and those waiting to be looked at.
 var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c.name, c.kind, c.address, COALESCE(c.relay_id, 0), COALESCE(r.name, ''), c.relay_server, c.connector, c.auth_kind, c.auth_header,
-		c.credential IS NOT NULL, c.listed_at, c.list_failed, n.tools, n.direct, n.draft, n.custom, n.changed, COALESCE(rc.mode, ''), n.late
+		c.credential IS NOT NULL, COALESCE(src.listed_at, c.listed_at), COALESCE(src.list_failed, c.list_failed),
+		n.tools, n.direct, n.draft, n.custom, n.changed, COALESCE(rc.mode, ''), n.late,
+		c.published_at, COALESCE(src.description, c.description),
+		(SELECT count(*) FROM toolrack.connections added WHERE added.source_id = c.id),
+		COALESCE(c.source_id, 0), COALESCE(su.username, ''), COALESCE(src.name, ''), ` + sqlPaused + `,
+		COALESCE(src.relay_id, 0), COALESCE(src.relay_server, ''), ` + sqlPublishing + `
 	FROM toolrack.connections c
 	JOIN toolrack.namespaces ns ON ns.id = c.namespace_id
 	LEFT JOIN toolrack.relays r ON r.id = c.relay_id
+	LEFT JOIN toolrack.connections src ON src.id = c.source_id
+	LEFT JOIN toolrack.namespaces sns ON sns.id = src.namespace_id
+	LEFT JOIN toolrack.users su ON su.id = sns.user_id
 	LEFT JOIN toolrack.rack_connections rc ON rc.connection_id = c.id AND rc.rack_id = ` + rackSQL(2) + `
 	CROSS JOIN LATERAL (SELECT
 			count(*) FILTER (WHERE ` + sqlPresent + `) AS tools,
@@ -106,12 +142,13 @@ var selectConnections = `SELECT c.id, c.namespace_id, COALESCE(ns.user_id, 0), c
 			count(*) FILTER (WHERE ` + sqlMode + ` = '` + ModeCustom + `' AND ` + sqlUsable + `) AS custom,
 			count(*) FILTER (WHERE ` + sqlChanged + `) AS changed,
 			count(*) FILTER (WHERE ` + sqlLate + ` AND ` + sqlPresent + `) AS late
-		FROM toolrack.tools t` + ownRow(rackSQL(2)) + `WHERE t.connection_id = c.id) n`
+		FROM toolrack.tools t` + ownRow(rackSQL(2)) + `WHERE ` + toolsOf + `) n`
 
 func scanConnection(row pgx.CollectableRow) (Connection, error) {
 	var c Connection
 	err := row.Scan(&c.ID, &c.NamespaceID, &c.Owner, &c.Name, &c.Kind, &c.Address, &c.RelayID, &c.RelayName, &c.RelayServer, &c.Connector, &c.AuthKind, &c.AuthHeader,
-		&c.HasCredential, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Draft, &c.Custom, &c.Changed, &c.Start, &c.Late)
+		&c.HasCredential, &c.ListedAt, &c.ListFailed, &c.Tools, &c.Direct, &c.Draft, &c.Custom, &c.Changed, &c.Start, &c.Late,
+		&c.PublishedAt, &c.Description, &c.Added, &c.SourceID, &c.Publisher, &c.SourceName, &c.Paused, &c.sourceRelay, &c.sourceServer, &c.PublishingOn)
 	return c, err
 }
 
@@ -231,11 +268,17 @@ type newRow struct {
 	server  string
 	// connector and account are a hosted connection's.
 	connector, account string
+	// source is the published connection a shared one is added from.
+	source int64
 }
 
 // relayServerIndex is the index that keeps a relay's server to one
 // connection.
 const relayServerIndex = "connections_relay_server"
+
+// sourceIndex is the index that keeps a published connection to one
+// connection in a namespace that added it.
+const sourceIndex = "connections_source"
 
 // connectorIndex is the index that keeps a connector to one connection in
 // a namespace.
@@ -266,11 +309,26 @@ func (s *Service) insertConnection(ctx context.Context, nsID int64, n newRow) (i
 		return 0, UserError(fmt.Sprintf("You have %d connections, which is the most one person can have. Remove one first.", MaxConnections))
 	}
 
+	if n.source != 0 {
+		// Held against its owner stopping: a connection is added from one
+		// that is published, and stopping removes what was added from it.
+		var held int
+		err := tx.QueryRow(ctx, `SELECT 1 FROM toolrack.connections c WHERE c.id = $1 AND `+sqlListed+` FOR SHARE OF c`, n.source).Scan(&held)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, ErrNotFound
+		}
+		if err != nil {
+			return 0, fmt.Errorf("gateway: add a connection: %w", err)
+		}
+	}
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (namespace_id, name, kind, address, relay_id, relay_server, auth_kind, auth_header, connector, account_key)
-		VALUES ($1, $2, $3, $4, NULLIF($5::bigint, 0), $6, $7, $8, $9, $10) RETURNING id`,
-		nsID, n.name, n.kind, n.address, n.relay, n.server, cred.Kind, cred.Header, n.connector, n.account).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO toolrack.connections (namespace_id, name, kind, address, relay_id, relay_server, auth_kind, auth_header, connector, account_key, source_id)
+		VALUES ($1, $2, $3, $4, NULLIF($5::bigint, 0), $6, $7, $8, $9, $10, NULLIF($11::bigint, 0)) RETURNING id`,
+		nsID, n.name, n.kind, n.address, n.relay, n.server, cred.Kind, cred.Header, n.connector, n.account, n.source).Scan(&id)
 	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.ConstraintName == sourceIndex {
+		return 0, UserError("That connection is already added here.")
+	}
 	if errors.As(err, &pg) && pg.ConstraintName == relayServerIndex {
 		return 0, UserError("You have already added that server.")
 	}

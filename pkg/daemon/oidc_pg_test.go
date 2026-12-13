@@ -60,7 +60,7 @@ func TestServeWithAProviderConfigured(t *testing.T) {
 	}, 10*time.Second, 20*time.Millisecond)
 
 	_, body := get("/api/v1/server")
-	require.Contains(t, body, `"capabilities":["accounts","connectors","device-login","drafts","gateway","groups","members","namespaces","oidc-login","policies","projects","racks","raises","relay","shared-namespaces","tokens"]`)
+	require.Contains(t, body, `"capabilities":["accounts","connectors","device-login","drafts","gateway","groups","members","namespaces","oidc-login","policies","projects","published-connections","racks","raises","relay","shared-namespaces","tokens"]`)
 	_, body = get("/login")
 	require.Contains(t, body, `href="/auth/oidc/login">Company sign-on</a>`)
 	code, body := get("/auth/oidc/login")

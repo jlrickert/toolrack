@@ -19,6 +19,9 @@
     {{- if .CanSignIn}}<a class="button" href="/login">Sign in</a>
     {{- else}}<a class="button" href="/admin">Open admin</a>{{end -}}
   </p>
+  {{- if .Data.PublicURL}}
+  <p><a href="{{.Data.PublicURL}}">See the connections people published here</a>, signed in or not.</p>
+  {{- end}}
   <p class="hint">toolrackd {{.Version}}</p>
 </main>
 {{end}}

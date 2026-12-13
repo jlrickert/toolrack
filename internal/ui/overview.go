@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,7 +21,26 @@ func (h *handler) serveHome(w http.ResponseWriter, r *http.Request) {
 		seeOther(w, r, namespaceURL(actor(r).Person.Username))
 		return
 	}
-	show(h, w, h.t.home, h.view(r, "Home"), none{})
+	data := homeData{}
+	if h.hasTools() {
+		// Somebody who is not signed in is shown what people published,
+		// when there is something.
+		p, err := h.core.PublishedConnections(r.Context(), actor(r), core.PublishedFilter{Limit: 1})
+		switch {
+		case err == nil && p.Total > 0:
+			data.PublicURL = publicPath
+		case err != nil && !errors.Is(err, core.ErrNotFound):
+			// The page is shown without the link.
+			h.log.Error("listing the published connections failed", "error", err)
+		}
+	}
+	show(h, w, h.t.home, h.view(r, "Home"), data)
+}
+
+// homeData is what the home page shows: PublicURL lists what people
+// published, when publishing is on and something is.
+type homeData struct {
+	PublicURL string
 }
 
 // attention is one thing on the overview that waits for its owner.
@@ -55,6 +75,8 @@ type overviewData struct {
 	// PoliciesURL is where those who run a shared namespace say who is
 	// given which rack.
 	PoliciesURL string
+	// PublicURL lists what people published, when they may.
+	PublicURL string
 }
 
 // serveOverview shows a namespace: what waits for its owner, its
@@ -83,6 +105,9 @@ func (h *handler) renderOverview(w http.ResponseWriter, r *http.Request, problem
 		ns, err := h.core.Namespace(r.Context(), actor(r), namespaceIn(r))
 		if !h.answer(w, r, "reading the namespace failed", err) {
 			return
+		}
+		if ns.Publishing {
+			data.PublicURL = publicPath
 		}
 		for _, c := range ns.Connections {
 			row := connectionRowOf(name, c)

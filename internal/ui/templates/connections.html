@@ -6,6 +6,9 @@
     <div id="about-connections" popover>
       <p>A connection is an MCP server that toolrack reaches for you. Only you see it, and only your agents can use its tools. An agent sees a tool as <code>connection__tool</code>.</p>
       <p>A server on your own machine is reached through a relay. Add one from the relay's page, under <a href="{{.Data.RelaysURL}}">Relays</a>. A hosted service reaches an account of yours through a service this server's operator runs: you sign in on the connection's page, with no address or token to enter, and what the service holds for you is erased when you remove the connection.</p>
+      {{- if .Data.PublicURL}}
+      <p>A shared connection is one somebody published, added from <a href="{{.Data.PublicURL}}">Published connections</a>. Its tools run as them.</p>
+      {{- end}}
     </div>
   </div>
   <button type="button" class="button" command="show-modal" commandfor="new-connection">New connection</button>
@@ -25,7 +28,7 @@
     {{- if .Data.Form.Refused}}
     <p class="flash err" role="alert">{{.Error}}</p>
     {{- end}}
-    <p class="hint" id="new-connection-text">A custom connection is to an MCP server at an address you give. A server on your own machine is added from its relay's page, and a hosted one from the list.</p>
+    <p class="hint" id="new-connection-text">A custom connection is to an MCP server at an address you give. A server on your own machine is added from its relay's page, and a hosted one from the list.{{if .Data.PublicURL}} One somebody published is added from <a href="{{.Data.PublicURL}}">Published connections</a>.{{end}}</p>
     {{- if not .Data.CanStore}}
     {{- template "no-credentials"}}
     {{- end}}
@@ -60,7 +63,7 @@
           <tr><th scope="rowgroup" colspan="4">{{.Title}} <span class="count">{{len .Rows}}</span></th></tr>
           {{- range .Rows}}
           <tr>
-            <th scope="row" data-label="Name"><span><a href="{{.URL}}"><code>{{.Name}}</code></a><br><small>{{if or .Relayed .Hosted}}{{template "server" .}}{{else}}<code>{{.Host}}</code>{{end}}</small></span></th>
+            <th scope="row" data-label="Name"><span><a href="{{.URL}}"><code>{{.Name}}</code></a><br><small>{{if or .Relayed .Hosted .Shared}}{{template "server" .}}{{else}}<code>{{.Host}}</code>{{end}}{{if .Published}} <span class="state">published</span>{{end}}</small></span></th>
             <td data-label="State"><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></td>
             <td data-label="Tools" class="num">{{.Tools}}</td>
             <td data-label="Direct" class="num">{{.Direct}}</td>

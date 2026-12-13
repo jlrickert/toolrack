@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -29,6 +30,12 @@ const (
 	PeoplePath = AdminPath + "/users"
 	// SharingPath is who may make shared namespaces, for administrators.
 	SharingPath = AdminPath + "/sharing"
+	// PublishingPath is whether anybody may publish a connection, for
+	// administrators.
+	PublishingPath = AdminPath + "/publishing"
+	// PublicPath is what anybody may read without signing in: the
+	// connections people published.
+	PublicPath = "/api/v1/public/connections"
 
 	// OwnNamespace names the caller's own namespace in an address.
 	OwnNamespace = "~"
@@ -78,6 +85,10 @@ const (
 	// CapPolicies: a shared namespace says who is given each of its racks
 	// below its address.
 	CapPolicies = "policies"
+	// CapPublished: a person publishes a connection at its publication,
+	// anybody reads what is published below PublicPath, and a published
+	// connection is added with "published" when a connection is added.
+	CapPublished = "published-connections"
 )
 
 // maxBodyBytes bounds a request's JSON body.
@@ -170,11 +181,17 @@ func MountREST(opts RESTOptions) func(chi.Router) {
 				r.Post("/setup", h.setUp)
 				r.Post("/tools", h.changeTools)
 				r.Get("/tools/{tool}", h.tool)
+				r.Put("/publication", h.publish)
+				r.Delete("/publication", h.unpublish)
 			})
 		})
 		r.Get(AdminPath, h.totals)
 		r.Get(SharingPath, h.sharing)
 		r.Put(SharingPath, h.setSharing)
+		r.Get(PublishingPath, h.publishing)
+		r.Put(PublishingPath, h.setPublishing)
+		r.Get(PublicPath, h.published)
+		r.Get(PublicPath+"/{publisher}/{connection}", h.publishedConnection)
 		r.Route(PeoplePath, func(r chi.Router) {
 			r.Get("/", h.people)
 			r.Post("/", h.createPerson)
@@ -885,6 +902,13 @@ func (h *rest) addConnection(w http.ResponseWriter, r *http.Request) {
 		err   error
 	)
 	switch {
+	case in.Published != "":
+		publisher, connection, ok := publishedAddress(in.Published)
+		if !ok {
+			h.invalid(w, "Name a published connection as @PUBLISHER/NAME.")
+			return
+		}
+		added, err = h.core.AddPublished(r.Context(), actor(r), namespaceIn(r), publisher, connection, in.Name)
 	case in.Connector != "":
 		added, err = h.core.AddHostedConnection(r.Context(), actor(r), namespaceIn(r), in.Name, in.Connector)
 	case in.Relay != "":
@@ -1213,6 +1237,98 @@ func (h *rest) closePersonSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	signIn, ok := h.id(w, r, "signin")
 	if !ok || h.fail(w, r, h.core.ClosePersonSignIn(r.Context(), actor(r), id, signIn)) {
+		return
+	}
+	h.done(w)
+}
+
+// publishedAddress splits @PUBLISHER/NAME.
+func publishedAddress(s string) (publisher, name string, ok bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(s), "@")
+	if !ok {
+		return "", "", false
+	}
+	publisher, name, ok = strings.Cut(rest, "/")
+	return publisher, name, ok && publisher != "" && name != ""
+}
+
+func (h *rest) publish(w http.ResponseWriter, r *http.Request) {
+	var in Publication
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.Publish(r.Context(), actor(r), namespaceIn(r), connectionIn(r), in.Description)) {
+		return
+	}
+	h.done(w)
+}
+
+func (h *rest) unpublish(w http.ResponseWriter, r *http.Request) {
+	removed, err := h.core.Unpublish(r.Context(), actor(r), namespaceIn(r), connectionIn(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, Unpublished{RemovedFrom: removed})
+}
+
+// published lists what people published. It needs no sign-in.
+func (h *rest) published(w http.ResponseWriter, r *http.Request) {
+	limit, ok := h.count(w, r, "limit")
+	if !ok {
+		return
+	}
+	offset, ok := h.count(w, r, "offset")
+	if !ok {
+		return
+	}
+	v, err := h.core.PublishedConnections(r.Context(), actor(r), core.PublishedFilter{Query: r.URL.Query().Get("q"), Limit: limit, Offset: offset})
+	if h.fail(w, r, err) {
+		return
+	}
+	out := PublishedConnections{Connections: make([]PublishedConnection, 0, len(v.Connections)), Total: v.Total}
+	for _, p := range v.Connections {
+		out.Connections = append(out.Connections, publishedOf(p))
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+// publishedConnection is one published connection with its tools. It
+// needs no sign-in.
+func (h *rest) publishedConnection(w http.ResponseWriter, r *http.Request) {
+	limit, ok := h.count(w, r, "limit")
+	if !ok {
+		return
+	}
+	offset, ok := h.count(w, r, "offset")
+	if !ok {
+		return
+	}
+	v, err := h.core.PublishedConnection(r.Context(), actor(r), chi.URLParam(r, "publisher"), chi.URLParam(r, "connection"),
+		core.ToolFilter{Query: r.URL.Query().Get("q"), Limit: limit, Offset: offset})
+	if h.fail(w, r, err) {
+		return
+	}
+	out := PublishedDetail{Connection: publishedOf(v.Connection), Tools: make([]PublishedTool, 0, len(v.Tools)), Total: v.Total}
+	for _, t := range v.Tools {
+		out.Tools = append(out.Tools, PublishedTool{Name: t.Name, Title: t.Title, Description: t.Description, ReadOnly: t.ReadOnly})
+	}
+	h.write(w, http.StatusOK, out)
+}
+
+func (h *rest) publishing(w http.ResponseWriter, r *http.Request) {
+	v, err := h.core.Publishing(r.Context(), actor(r))
+	if h.fail(w, r, err) {
+		return
+	}
+	h.write(w, http.StatusOK, Publishing{PeopleMayPublish: v.PeopleMayPublish, Published: v.Published})
+}
+
+func (h *rest) setPublishing(w http.ResponseWriter, r *http.Request) {
+	var in NewPublishing
+	if !h.read(w, r, &in) {
+		return
+	}
+	if h.fail(w, r, h.core.SetPublishing(r.Context(), actor(r), in.PeopleMayPublish)) {
 		return
 	}
 	h.done(w)

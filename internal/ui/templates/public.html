@@ -1,0 +1,53 @@
+{{define "content"}}
+<main class="solo wide" id="main" tabindex="-1">
+  <header class="page-head">
+    <h1>Published connections</h1>
+    <div class="help">
+      <button type="button" popovertarget="about-published" aria-label="About published connections">?</button>
+      <div id="about-published" popover>
+        <p>People on this server published these connections to MCP servers they set up. Anybody with an account here can add one and call its tools, which run as the person who published it.</p>
+        <p>What a connection says it is for, and what its tools say they do, are its publisher's and its server's own words.</p>
+      </div>
+    </div>
+  </header>
+  {{- template "flashes" .}}
+  {{- if not .Data.SignedIn}}
+  <p class="lede"><a href="{{.Data.SignIn}}">Sign in</a> to add one of these to a namespace of yours.</p>
+  {{- end}}
+  {{template "part-published" .}}
+</main>
+{{end}}
+
+{{/* part-published: the list alone, for its filter and its pager. */}}
+{{define "part-published"}}
+<section class="unit" id="published">
+  <div class="unit-body">
+    {{- template "filters" .Data.Filter}}
+    <div id="published-rows">
+    {{- if .Data.Rows}}
+    <div class="scroll" role="region" aria-label="Published connections" tabindex="0">
+      <table class="data collapse">
+        <thead>
+          <tr><th scope="col">Connection</th><th scope="col">What its publisher says</th><th scope="col" class="num">Tools</th></tr>
+        </thead>
+        <tbody>
+          {{- range .Data.Rows}}
+          <tr>
+            <th scope="row" data-label="Connection"><span><a href="{{.URL}}"><code>{{.Address}}</code></a>{{if .State}}<br><small><span class="state{{if .StateClass}} {{.StateClass}}{{end}}">{{.State}}</span></small>{{end}}</span></th>
+            <td data-label="What its publisher says">{{.Description}}</td>
+            <td data-label="Tools" class="num">{{.Tools}}</td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    {{- template "pager" .Data.Pager}}
+    {{- else if .Data.Filter.Filtered}}
+    <p class="empty">No published connection matches. <a href="{{.Data.Filter.Action}}">Show every one</a>.</p>
+    {{- else}}
+    <p class="empty">Nobody has published a connection yet. A person publishes one from its page, in their own namespace.</p>
+    {{- end}}
+    </div>
+  </div>
+</section>
+{{end}}

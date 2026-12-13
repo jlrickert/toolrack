@@ -61,7 +61,7 @@
     {{- if .Data.Connections}}
     {{- template "connections" (dict "Rows" .Data.Connections)}}
     {{- else}}
-    <p class="empty">No connections yet. <a href="{{.Data.ConnectionsURL}}#new-connection">Add an MCP server</a>, then choose which of its tools your agents may call.</p>
+    <p class="empty">No connections yet. <a href="{{.Data.ConnectionsURL}}#new-connection">Add an MCP server</a>{{if .Data.PublicURL}}, or one somebody <a href="{{.Data.PublicURL}}">published</a>{{end}}, then choose which of its tools your agents may call.</p>
     {{- end}}
   </div>
 </section>

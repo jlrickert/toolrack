@@ -132,6 +132,9 @@ func (s *Service) SetCredential(ctx context.Context, nsID, connectionID int64, c
 	if c.Kind == KindHosted {
 		return UserError("This connection has no credential here: it is set up on its own page.")
 	}
+	if c.Shared() {
+		return errPublishers
+	}
 	if cred, err = s.checkCredential(cred, c.Address); err != nil {
 		return err
 	}

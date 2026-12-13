@@ -114,4 +114,8 @@ const (
 	KindRelay = "relay"
 	// KindHosted is an account on a connector service the operator runs.
 	KindHosted = "hosted"
+	// KindShared is another namespace's connection that its owner
+	// published, added to this one. It holds no address and no
+	// credential: its tools are the published connection's.
+	KindShared = "shared"
 )

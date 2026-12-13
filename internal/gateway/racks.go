@@ -32,7 +32,7 @@ type Rack struct {
 var selectRacks = `SELECT r.id, r.namespace_id, r.name, r.created_at,
 		(SELECT count(*) FROM toolrack.rack_connections rc
 			JOIN toolrack.connections c ON c.id = rc.connection_id
-			JOIN toolrack.tools t ON t.connection_id = c.id
+			JOIN toolrack.tools t ON ` + toolsOf + `
 			LEFT JOIN toolrack.rack_tools rt ON rt.tool_id = t.id AND rt.rack_id = r.id
 			WHERE rc.rack_id = r.id AND ` + sqlOffered + `),
 		(SELECT count(*) FROM toolrack.tokens k
@@ -234,7 +234,7 @@ func (s *Service) ExcludeConnection(ctx context.Context, nsID, rackID, connectio
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM toolrack.rack_tools rt USING toolrack.tools t
-			WHERE t.id = rt.tool_id AND t.connection_id = $1 AND rt.rack_id = $2`, connectionID, rack); err != nil {
+			WHERE t.id = rt.tool_id AND t.connection_id = `+sourceID("$1")+` AND rt.rack_id = $2`, connectionID, rack); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, settleTools, connectionID)

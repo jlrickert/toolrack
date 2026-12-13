@@ -511,6 +511,15 @@ p.planned {
   margin-inline: 0;
 }
 
+/* A page of one column has its heading in line with what is under it. */
+.solo .page-head {
+  padding-inline: 0;
+}
+
+.solo .page-head h1 {
+  margin-bottom: 0;
+}
+
 /* Components */
 
 .actions {

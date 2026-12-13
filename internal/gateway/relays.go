@@ -298,6 +298,11 @@ func (s *Service) relayLink(relayID int64, server string) (RelayLink, bool) {
 // toolrackd can tell without trying: always for a remote one, and for a
 // relay connection when its relay is connected and offers its server.
 func (s *Service) Online(c Connection) bool {
+	if c.Kind == KindShared && c.sourceRelay != 0 {
+		// It is as reachable as the relay of the person who published it.
+		_, ok := s.relayLink(c.sourceRelay, c.sourceServer)
+		return ok
+	}
 	if c.Kind != KindRelay {
 		return true
 	}

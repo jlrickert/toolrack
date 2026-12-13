@@ -119,6 +119,9 @@ type User struct {
 	// user's answer. It is read with the user too, so every page can say
 	// that one is waiting.
 	Invited int
+	// Publishing is whether people publish connections on the server, read
+	// with the user so that a page can link to what is published.
+	Publishing bool
 }
 
 // Admin reports whether the user is an administrator, by either grant.
@@ -289,7 +292,7 @@ func userDest(u *User) []any {
 	return []any{
 		&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.IsAdmin, &u.OIDCAdmin,
 		&u.HasPassword, &u.MustChangePassword, &u.DisabledAt, &u.CreatedAt, &u.NamespaceID,
-		&u.Theme, &u.Shared, &u.Invited,
+		&u.Theme, &u.Shared, &u.Invited, &u.Publishing,
 	}
 }
 

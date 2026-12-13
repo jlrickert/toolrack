@@ -1,0 +1,26 @@
+{{define "content"}}
+<header class="page-head">
+  <h1>Public connections</h1>
+  <div class="help">
+    <button type="button" popovertarget="about-publishing" aria-label="About publishing">?</button>
+    <div id="about-publishing" popover>
+      <p>A person may publish a connection of their own namespace, to a server they added by its address or one on their machine. It is then listed for anybody to read, signed in or not, and anybody with an account here can add it and call its tools as its publisher.</p>
+    </div>
+  </div>
+</header>
+{{- template "flashes" .}}
+<section class="unit">
+  <div class="unit-label"><h2>Publishing</h2><span class="count">{{.Data.Published}}</span></div>
+  <div class="unit-body">
+    <form method="post" action="/admin/publishing" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="field check">
+        <input type="checkbox" id="f-people" name="people" value="1"{{if .Data.On}} checked{{end}} aria-describedby="f-people-hint">
+        <label for="f-people">People may publish connections</label>
+      </div>
+      <p class="hint" id="f-people-hint">Turned off, the list at <a href="/public">/public</a> is not found, and nobody who added a published connection is offered its tools. Nothing is unpublished: turning it on again brings them back.</p>
+      <button type="submit" class="button">Save</button>
+    </form>
+  </div>
+</section>
+{{end}}
