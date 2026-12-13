@@ -1584,8 +1584,10 @@ p.planned {
   border-left-color: var(--warn);
 }
 
-.toast:hover,
-.toast:focus-within {
+/* Specific enough to hold over the animation shorthand under motion below,
+   which would otherwise set the toast running again. */
+.toast.ok:hover,
+.toast.ok:focus-within {
   animation-play-state: paused;
 }
 
