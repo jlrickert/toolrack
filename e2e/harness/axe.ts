@@ -10,11 +10,25 @@ const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']
  * fixed in the page.
  */
 export async function expectAccessible(page: Page, within?: string): Promise<void> {
+  expect(await findings(page, within), `accessibility of ${new URL(page.url()).pathname}`).toEqual([]);
+}
+
+/** What axe finds on the page, one line per rule with the elements it found. */
+export async function findings(page: Page, within?: string): Promise<string[]> {
+  // Colors part way through a transition are not what the page shows: a
+  // button's background fading after the color scheme changed, say.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a instanceof CSSTransition)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   let axe = new AxeBuilder({ page }).withTags(tags);
   if (within) axe = axe.include(within);
   const { violations } = await axe.analyze();
-  const found = violations.map(
+  return violations.map(
     (v) => `${v.id} (${v.impact}): ${v.help}\n  ${v.nodes.map((n) => n.target.join(' ')).join('\n  ')}`,
   );
-  expect(found, `accessibility of ${new URL(page.url()).pathname}`).toEqual([]);
 }
