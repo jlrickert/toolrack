@@ -39,9 +39,11 @@ mise install          # Go and golangci-lint, at the versions CI uses
 mise run build        # ./bin/toolrackd and ./bin/toolrack
 mise run test         # unit tests; needs no database
 mise run test:pg      # all tests, against a throwaway PostgreSQL container
+mise run test:e2e     # browser tests in Chromium and Firefox (once first: mise run e2e:install)
 mise run lint         # go vet and golangci-lint
 mise run lint:leak    # fail on private details or key material in tracked files
-mise run check        # all of the above
+mise run check        # build, lint, unit tests and the leak check; needs no database
+mise run test:all     # everything CI runs: build, lint, the leak check, test:pg, then test:e2e
 mise run dev          # start PostgreSQL, migrate, and run toolrackd on 127.0.0.1:8080
 mise run mcptest      # a test MCP server on 127.0.0.1:9090, to add as a connection
 mise run image        # container images: toolrackd, and the development image

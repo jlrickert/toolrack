@@ -9,6 +9,7 @@ Requirements: [mise](https://mise.jdx.dev) (which installs the pinned Node), Go,
 ```sh
 mise run e2e:install   # once, and after the packages change: npm ci and the two browsers
 mise run test:e2e      # every test, against the compose test database
+mise run test:all      # everything CI runs, these tests last
 ```
 
 Inside `e2e/`, `npx playwright test tests/toasts.spec.ts --project chromium` runs one file in one browser, `--ui` opens Playwright's UI mode, and `npx playwright show-report` opens the report of the last run. `TEST_DATABASE_URL` names another PostgreSQL server to run against.
