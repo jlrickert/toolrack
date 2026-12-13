@@ -9,3 +9,4 @@ dist
 graphify-out
 go.work
 go.work.sum
+e2e

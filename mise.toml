@@ -1,7 +1,9 @@
 # The versions CI uses: Go from go.mod, golangci-lint from the workflow.
+# Node runs the browser tests in e2e/ only; nothing released needs it.
 [tools]
 go = "1.26"
 golangci-lint = "2.15"
+node = "26"
 
 # Local development defaults; they match compose.yml. Never put real secrets here.
 # The ports come from the same variables compose reads, so changing one in the
@@ -45,6 +47,17 @@ run = "go test -race ./..."
 description = "All tests, against the compose test database"
 depends = ["db:test:up"]
 run = 'TEST_DATABASE_URL="${TEST_DATABASE_URL:-postgres://toolrack:toolrack@127.0.0.1:${TOOLRACK_TEST_DB_PORT:-56433}/toolrack_test?sslmode=disable}" go test -race ./...'
+
+[tasks."e2e:install"]
+description = "Install the browser tests' packages and their browsers"
+dir = "e2e"
+run = ["npm ci", "npx playwright install chromium firefox"]
+
+[tasks."test:e2e"]
+description = "Browser tests in Chromium and Firefox, against the compose test database (run e2e:install once first)"
+depends = ["db:test:up"]
+dir = "e2e"
+run = 'TEST_DATABASE_URL="${TEST_DATABASE_URL:-postgres://toolrack:toolrack@127.0.0.1:${TOOLRACK_TEST_DB_PORT:-56433}/toolrack_test?sslmode=disable}" npx playwright test'
 
 [tasks.lint]
 description = "go vet and golangci-lint"
