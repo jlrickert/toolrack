@@ -132,6 +132,47 @@ func TestACallerThatGivesUpLeavesTheOpeningRunning(t *testing.T) {
 	require.Same(t, session, conn)
 }
 
+// A listing that fails closes the session it used, and not one that
+// replaced it meanwhile: a refresh may be using that one.
+func TestAFailedListingClosesOnlyItsOwnSession(t *testing.T) {
+	first := &fakeSession{listing: make(chan struct{})}
+	second := &fakeSession{listing: make(chan struct{})}
+	var dials atomic.Int32
+	s, _ := cache(t, func(context.Context, int64) (connector, error) {
+		if dials.Add(1) == 1 {
+			return first, nil
+		}
+		return second, nil
+	})
+	listed := make(chan error, 1)
+	go func() {
+		_, err := s.list(t.Context(), 7, false)
+		listed <- err
+	}()
+	require.Eventually(t, func() bool { return first.lists.Load() == 1 }, 5*time.Second, time.Millisecond)
+
+	// A refresh opens a new session while the listing waits on the old one.
+	s.drop(7)
+	conn, err := s.connect(t.Context(), 7)
+	require.NoError(t, err)
+	require.Same(t, second, conn)
+
+	close(first.listing)
+	require.ErrorIs(t, <-listed, ErrRelayOffline)
+	require.Eventually(t, first.closed.Load, 5*time.Second, time.Millisecond)
+	require.False(t, second.closed.Load(), "the refresh's session is left open")
+	conn, err = s.connect(t.Context(), 7)
+	require.NoError(t, err)
+	require.Same(t, second, conn, "and is still the session in use")
+
+	// The refresh's own listing fails too, and closes its session.
+	close(second.listing)
+	_, err = s.list(t.Context(), 7, false)
+	require.ErrorIs(t, err, ErrRelayOffline)
+	require.Eventually(t, second.closed.Load, 5*time.Second, time.Millisecond)
+	require.EqualValues(t, 2, dials.Load())
+}
+
 func TestDroppingASessionThatIsStillOpeningClosesIt(t *testing.T) {
 	release := make(chan struct{})
 	first, second := &fakeSession{}, &fakeSession{}
