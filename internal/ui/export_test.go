@@ -21,12 +21,6 @@ func SharedNamespacePages(tools bool) []NamespacePage {
 	return pagesIn(tools, core.Namespace{Role: core.RoleOwner})
 }
 
-// MemberNamespacePages is NamespacePages for a shared namespace, as a
-// plain member has them.
-func MemberNamespacePages(tools bool) []NamespacePage {
-	return pagesIn(tools, core.Namespace{Role: core.RoleMember})
-}
-
 func pagesIn(tools bool, ns core.Namespace) []NamespacePage {
 	var out []NamespacePage
 	for _, p := range pagesOf(tools) {

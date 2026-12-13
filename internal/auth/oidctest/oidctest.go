@@ -39,7 +39,6 @@ type Issuer struct {
 	// ClientID is the only client the provider knows.
 	ClientID string
 
-	t      *testing.T
 	srv    *httptest.Server
 	signer jose.Signer
 	keys   jose.JSONWebKeySet
@@ -69,7 +68,6 @@ func New(t *testing.T) *Issuer {
 
 	i := &Issuer{
 		ClientID: "toolrack-test",
-		t:        t,
 		signer:   signer,
 		keys:     jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "test-key", Algorithm: "RS256", Use: "sig"}}},
 		codes:    map[string]grant{},

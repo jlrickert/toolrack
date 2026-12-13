@@ -71,17 +71,11 @@ type (
 	// ConnectorOffer is a connector service a person may add a connection
 	// to, as the service describes itself.
 	ConnectorOffer = gateway.ConnectorOffer
-	// ConnectorInfo is what a connector service says it is, and Feature a
-	// part of one that is allowed apart from the rest.
-	ConnectorInfo = gateway.ConnectorInfo
-	Feature       = gateway.Feature
 	// Access is what a person may do with a connector.
 	Access = gateway.Access
 	// Setup is where a hosted connection's account stands, with its parts.
 	Setup       = gateway.Setup
-	SetupItem   = gateway.SetupItem
 	SetupForm   = gateway.SetupForm
-	SetupField  = gateway.SetupField
 	SetupAction = gateway.SetupAction
 	// Rack is a named set of a namespace's tools, each with a mode.
 	Rack = gateway.Rack
@@ -94,7 +88,6 @@ const (
 	RoleAdmin = auth.RoleAdmin
 	RoleUser  = auth.RoleUser
 
-	MethodProvider = auth.MethodOIDC
 	MinPasswordLen = auth.MinPasswordLen
 
 	KindRemote = gateway.KindRemote
@@ -104,12 +97,9 @@ const (
 	SetupNeeded      = gateway.SetupNeeded
 	SetupWaiting     = gateway.SetupWaiting
 	SetupReady       = gateway.SetupReady
-	SetupFailed      = gateway.SetupFailed
 	SetupOff         = gateway.SetupOff
 	SetupUnreachable = gateway.SetupUnreachable
 
-	ShowText  = gateway.ShowText
-	ShowCode  = gateway.ShowCode
 	ShowImage = gateway.ShowImage
 
 	AuthNone   = gateway.AuthNone
@@ -148,14 +138,9 @@ const (
 	// chooses their username, the first time they sign in.
 	ProviderUsernamePath = auth.OIDCUsernamePath
 
-	// TokenPrefix and CLISecretPrefix tell an access token from a CLI
-	// sign-in's secret.
-	TokenPrefix     = auth.TokenPrefix
+	// CLISecretPrefix tells a CLI sign-in's secret from an access token.
 	CLISecretPrefix = auth.CLISecretPrefix
 
-	// DefaultSignInInterval is how often the CLI may ask whether its
-	// sign-in was approved.
-	DefaultSignInInterval = auth.DefaultDeviceInterval
 	// SessionLifetime is how long a browser session lasts without use.
 	SessionLifetime = auth.SessionLifetime
 )
@@ -224,16 +209,15 @@ var (
 
 // Errors of the engines an adapter answers in its own way.
 var (
-	ErrThrottled       = auth.ErrThrottled
-	ErrSignInBusy      = auth.ErrDeviceBusy
-	ErrNoSuchTool      = gateway.ErrNoSuchTool
-	ErrArguments       = gateway.ErrArguments
-	ErrRelayOffline    = gateway.ErrRelayOffline
-	ErrRelayNameTaken  = gateway.ErrRelayNameTaken
-	ErrRelayNameOther  = gateway.ErrRelayNameOther
-	ErrTooManyRelays   = gateway.ErrTooManyRelays
-	ErrProviderFailed  = auth.ErrOIDCFailed
-	ErrProviderRefused = auth.ErrOIDCNotAllowed
+	ErrThrottled      = auth.ErrThrottled
+	ErrSignInBusy     = auth.ErrDeviceBusy
+	ErrNoSuchTool     = gateway.ErrNoSuchTool
+	ErrArguments      = gateway.ErrArguments
+	ErrRelayOffline   = gateway.ErrRelayOffline
+	ErrRelayNameTaken = gateway.ErrRelayNameTaken
+	ErrRelayNameOther = gateway.ErrRelayNameOther
+	ErrTooManyRelays  = gateway.ErrTooManyRelays
+	ErrProviderFailed = auth.ErrOIDCFailed
 	// ErrUsernameTaken and ErrInvalidUsername refuse a username a person
 	// chose: one a user or a namespace has, and one that breaks the rule.
 	ErrUsernameTaken   = auth.ErrUsernameTaken

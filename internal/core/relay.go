@@ -27,8 +27,6 @@ type (
 	ProjectServer = gateway.ProjectServer
 	// ProjectName is how a relay names the project it forwards.
 	ProjectName = gateway.ProjectName
-	// ProjectDeclaration is what a project's relay says of its servers.
-	ProjectDeclaration = gateway.Declaration
 )
 
 // AttachRelay connects a relay for the actor and returns the credential it

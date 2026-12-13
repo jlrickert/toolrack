@@ -436,49 +436,15 @@ func (c *Client) RevokeToken(ctx context.Context, id int64) error {
 	return c.rest(ctx, http.MethodDelete, AccountPath+"/tokens/"+itoa(id), nil, nil)
 }
 
-// CloseSignIn signs one of the caller's machines out.
-func (c *Client) CloseSignIn(ctx context.Context, id int64) error {
-	return c.rest(ctx, http.MethodDelete, AccountPath+"/sign-ins/"+itoa(id), nil, nil)
-}
-
-// DecideSignIn approves or denies a CLI that asked to sign in as the
-// caller.
-func (c *Client) DecideSignIn(ctx context.Context, d SignInDecision) error {
-	return c.rest(ctx, http.MethodPost, AccountPath+"/sign-ins", d, nil)
-}
-
-// CloseOtherSessions signs the caller out of every browser but the one the
-// request came from.
-func (c *Client) CloseOtherSessions(ctx context.Context) error {
-	return c.rest(ctx, http.MethodDelete, AccountPath+"/sessions", nil, nil)
-}
-
 // ChangePassword sets the caller's password.
 func (c *Client) ChangePassword(ctx context.Context, p NewPassword) error {
 	return c.rest(ctx, http.MethodPut, AccountPath+"/password", p, nil)
-}
-
-// Relays lists a namespace's relays, the one that connected last first.
-func (c *Client) Relays(ctx context.Context, namespace string) (Relays, error) {
-	var out Relays
-	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "relays"), nil, &out)
 }
 
 // Relay returns one relay with its servers.
 func (c *Client) Relay(ctx context.Context, namespace, relay string) (RelayDetail, error) {
 	var out RelayDetail
 	return out, c.rest(ctx, http.MethodGet, namespacePath(namespace, "relays", relay), nil, &out)
-}
-
-// DisconnectRelay ends the connection of one of a namespace's relays. The
-// relay stays remembered.
-func (c *Client) DisconnectRelay(ctx context.Context, namespace, relay string) error {
-	return c.rest(ctx, http.MethodPost, namespacePath(namespace, "relays", relay, "disconnect"), nil, nil)
-}
-
-// ForgetRelay removes a relay with the connections that use it.
-func (c *Client) ForgetRelay(ctx context.Context, namespace, relay string) error {
-	return c.rest(ctx, http.MethodDelete, namespacePath(namespace, "relays", relay), nil, nil)
 }
 
 // Namespace returns what a namespace holds. An empty name is the caller's
@@ -749,32 +715,6 @@ func (c *Client) Tool(ctx context.Context, namespace, connection, rack string, t
 	return out, c.rest(ctx, http.MethodGet, path, nil, &out)
 }
 
-// Rule returns the rule of a tool of a connection in a rack: its versions
-// and the caller's working copy.
-func (c *Client) Rule(ctx context.Context, namespace, rack, connection string, tool int64) (Rule, error) {
-	var out Rule
-	return out, c.rest(ctx, http.MethodGet, rulePath(namespace, rack, connection, tool), nil, &out)
-}
-
-// EditRule keeps a rule as the caller's working copy for a tool in a rack,
-// or takes the copy away when the rule is empty.
-func (c *Client) EditRule(ctx context.Context, namespace, rack, connection string, tool int64, rule string) (RuleChecked, error) {
-	var out RuleChecked
-	return out, c.rest(ctx, http.MethodPut, rulePath(namespace, rack, connection, tool, "edit"), RuleText{Rule: rule}, &out)
-}
-
-// SubmitRule makes a rule the next version for a tool in a rack. A tool is
-// set to a version with ChangeTools.
-func (c *Client) SubmitRule(ctx context.Context, namespace, rack, connection string, tool int64, rule string) (RuleVersion, error) {
-	var out RuleVersion
-	return out, c.rest(ctx, http.MethodPost, rulePath(namespace, rack, connection, tool, "versions"), RuleText{Rule: rule}, &out)
-}
-
-func rulePath(namespace, rack, connection string, tool int64, more ...string) string {
-	parts := append([]string{"racks", rack, "connections", connection, "tools", strconv.FormatInt(tool, 10), "rule"}, more...)
-	return namespacePath(namespace, parts...)
-}
-
 // EndRaises ends the raises of the named tools in a rack, all or none, or
 // every raise there when tools is empty, and returns how many it ended.
 func (c *Client) EndRaises(ctx context.Context, namespace, rack string, tools []string) (int, error) {
@@ -821,14 +761,7 @@ func (c *Client) ChangeTools(ctx context.Context, namespace, connection string, 
 	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "connections", connection, "tools"), ch, &out)
 }
 
-// Totals returns the service's totals. It and the methods below are for
-// administrators.
-func (c *Client) Totals(ctx context.Context) (Totals, error) {
-	var out Totals
-	return out, c.rest(ctx, http.MethodGet, AdminPath, nil, &out)
-}
-
-// People lists accounts.
+// People lists accounts. It and the methods below are for administrators.
 func (c *Client) People(ctx context.Context, f PersonFilter) (People, error) {
 	var out People
 	q := url.Values{"q": {f.Query}, "role": {f.Role}, "limit": {strconv.Itoa(f.Limit)}, "offset": {strconv.Itoa(f.Offset)}}
@@ -841,29 +774,8 @@ func (c *Client) CreatePerson(ctx context.Context, n NewPerson) (Person, error) 
 	return out, c.rest(ctx, http.MethodPost, PeoplePath, n, &out)
 }
 
-// Person returns one account, its sign-ins and its tokens.
-func (c *Client) Person(ctx context.Context, id int64) (PersonDetail, error) {
-	var out PersonDetail
-	return out, c.rest(ctx, http.MethodGet, PeoplePath+"/"+itoa(id), nil, &out)
-}
-
 // ChangePerson changes an account and returns it as it then stands.
 func (c *Client) ChangePerson(ctx context.Context, id int64, ch PersonChanges) (PersonDetail, error) {
 	var out PersonDetail
 	return out, c.rest(ctx, http.MethodPatch, PeoplePath+"/"+itoa(id), ch, &out)
-}
-
-// RevokeCredentials ends every session, sign-in and token of an account.
-func (c *Client) RevokeCredentials(ctx context.Context, id int64) error {
-	return c.rest(ctx, http.MethodDelete, PeoplePath+"/"+itoa(id)+"/credentials", nil, nil)
-}
-
-// RevokePersonToken ends one access token of an account.
-func (c *Client) RevokePersonToken(ctx context.Context, id, token int64) error {
-	return c.rest(ctx, http.MethodDelete, PeoplePath+"/"+itoa(id)+"/tokens/"+itoa(token), nil, nil)
-}
-
-// ClosePersonSignIn signs one machine of an account out.
-func (c *Client) ClosePersonSignIn(ctx context.Context, id, signIn int64) error {
-	return c.rest(ctx, http.MethodDelete, PeoplePath+"/"+itoa(id)+"/sign-ins/"+itoa(signIn), nil, nil)
 }

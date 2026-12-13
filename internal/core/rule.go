@@ -21,9 +21,6 @@ type (
 	RuleCheck = gateway.RuleCheck
 )
 
-// MaxRuleVersions is how many versions of a rule a tool keeps in a rack.
-const MaxRuleVersions = gateway.MaxRuleVersions
-
 // RuleRef names one tool of a connection in a rack.
 type RuleRef struct {
 	// Rack is the rack's name. Empty is the default.

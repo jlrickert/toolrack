@@ -34,7 +34,6 @@ const (
 	DraftApplied   = gateway.DraftApplied
 	DraftDiscarded = gateway.DraftDiscarded
 
-	StepPending   = gateway.StepPending
 	StepSkipped   = gateway.StepSkipped
 	StepOK        = gateway.StepOK
 	StepToolError = gateway.StepToolError
