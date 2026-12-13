@@ -60,11 +60,24 @@ type grant struct {
 // New starts a provider that stops when the test ends.
 func New(t *testing.T) *Issuer {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	i, err := Start()
 	require.NoError(t, err)
+	t.Cleanup(i.Close)
+	return i
+}
+
+// Start starts a provider on a loopback port. Close stops it; New is its use
+// in a test.
+func Start() (*Issuer, error) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, err
+	}
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
 		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "test-key"))
-	require.NoError(t, err)
+	if err != nil {
+		return nil, err
+	}
 
 	i := &Issuer{
 		ClientID: "toolrack-test",
@@ -79,10 +92,12 @@ func New(t *testing.T) *Issuer {
 	mux.HandleFunc("POST /token", i.token)
 	mux.HandleFunc("GET /logout", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("signed out at the provider")) })
 	i.srv = httptest.NewServer(mux)
-	t.Cleanup(i.srv.Close)
 	i.URL = i.srv.URL
-	return i
+	return i, nil
 }
+
+// Close stops the provider.
+func (i *Issuer) Close() { i.srv.Close() }
 
 // Stop takes the provider down, as an outage would.
 func (i *Issuer) Stop() { i.srv.Close() }

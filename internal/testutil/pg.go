@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/url"
 	"sync"
 	"testing"
@@ -51,18 +52,29 @@ func NewDB(t *testing.T) string {
 func NewDBFrom(t *testing.T, key string, setup func(context.Context, *pgxpool.Pool) error) string {
 	t.Helper()
 	admin := RequirePG(t)
+	template, err := Template(t.Context(), admin, key, setup)
+	if err != nil {
+		t.Fatalf("prepare template database: %v", err)
+	}
+	return createDB(t, admin, template)
+}
+
+// Template makes sure the server at admin holds the template database for
+// key, built by running setup on an empty database, and returns its name. A
+// process builds each template at most once; NewDBFrom is its use in a test.
+func Template(ctx context.Context, admin, key string, setup func(context.Context, *pgxpool.Pool) error) (string, error) {
 	sum := sha256.Sum256([]byte(key))
 	template := templatePrefix + hex.EncodeToString(sum[:8])
 
 	once, _ := templates.LoadOrStore(template, new(sync.Once))
 	var err error
-	once.(*sync.Once).Do(func() { err = ensureTemplate(t.Context(), admin, template, setup) })
+	once.(*sync.Once).Do(func() { err = ensureTemplate(ctx, admin, template, setup) })
 	if err != nil {
-		// A later test in this process must try again, not copy nothing.
+		// A later caller in this process must try again, not copy nothing.
 		templates.Delete(template)
-		t.Fatalf("prepare template database: %v", err)
+		return "", err
 	}
-	return createDB(t, admin, template)
+	return template, nil
 }
 
 const templatePrefix = "toolrack_tmpl_"
@@ -136,11 +148,28 @@ func ensureTemplate(ctx context.Context, admin, template string, setup func(cont
 // and drops it when the test ends.
 func createDB(t *testing.T, admin, template string) string {
 	t.Helper()
+	dsn, drop, err := CreateDB(t.Context(), admin, template, "toolrack_test_")
+	if err != nil {
+		t.Fatalf("create test database: %v", err)
+	}
+	t.Cleanup(func() {
+		// t.Context is cancelled by now.
+		if err := drop(context.Background()); err != nil {
+			t.Errorf("drop test database: %v", err)
+		}
+	})
+	return dsn
+}
+
+// CreateDB creates a database on the server at admin, empty or copied from
+// template, named prefix and a random suffix. It returns the database's URL
+// and a function that drops it.
+func CreateDB(ctx context.Context, admin, template, prefix string) (string, func(context.Context) error, error) {
 	suffix := make([]byte, 8)
 	if _, err := rand.Read(suffix); err != nil {
-		t.Fatalf("generate database name: %v", err)
+		return "", nil, err
 	}
-	name := "toolrack_test_" + hex.EncodeToString(suffix)
+	name := prefix + hex.EncodeToString(suffix)
 	quoted := pgx.Identifier{name}.Sanitize()
 
 	// CREATE DATABASE cannot take a placeholder; the names are generated here.
@@ -153,25 +182,21 @@ func createDB(t *testing.T, admin, template string) string {
 		_, err = conn.Exec(ctx, sql)
 		return err
 	}
+	dsn, err := withDatabase(admin, name)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s is not a URL", TestDSNEnv)
+	}
 	create := "CREATE DATABASE " + quoted
 	if template != "" {
 		create += " TEMPLATE " + pgx.Identifier{template}.Sanitize()
 	}
-	if err := exec(t.Context(), create); err != nil {
-		t.Fatalf("create test database: %v", err)
+	if err := exec(ctx, create); err != nil {
+		return "", nil, err
 	}
-	t.Cleanup(func() {
-		// t.Context is cancelled by now.
-		if err := exec(context.Background(), "DROP DATABASE IF EXISTS "+quoted+" WITH (FORCE)"); err != nil {
-			t.Errorf("drop test database: %v", err)
-		}
-	})
-
-	dsn, err := withDatabase(admin, name)
-	if err != nil {
-		t.Fatalf("%s is not a URL", TestDSNEnv)
+	drop := func(ctx context.Context) error {
+		return exec(ctx, "DROP DATABASE IF EXISTS "+quoted+" WITH (FORCE)")
 	}
-	return dsn
+	return dsn, drop, nil
 }
 
 // withDatabase returns the server's URL pointed at another database.
