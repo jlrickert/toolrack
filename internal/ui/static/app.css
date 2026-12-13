@@ -785,6 +785,14 @@ p.planned {
   text-align: right;
 }
 
+/* A link that names a row stands alone, not in a sentence, so it is a target
+   of its own: at least 24px each way, even for a name of two letters. */
+.data tbody th[scope="row"] a {
+  display: inline-block;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+}
+
 /* The heading of a group of rows, in a table that is shown in groups. */
 .data th[scope="rowgroup"] {
   padding-top: var(--s4);
