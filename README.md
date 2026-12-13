@@ -46,6 +46,7 @@ mise run dev          # start PostgreSQL, migrate, and run toolrackd on 127.0.0.
 mise run mcptest      # a test MCP server on 127.0.0.1:9090, to add as a connection
 mise run image        # container images: toolrackd, and the development image
 mise run stack        # the same as dev, with toolrackd in a container too, and a relay with test servers
+mise run stack:team   # start the stack over with a new database and a fixture: solo, team, public or full
 mise run shell        # a shell in a container with Claude Code, given the stack's rack `dev`
 mise run stack:logs   # follow the containerized toolrackd's logs
 mise run down         # stop every container; the volumes are kept
@@ -61,7 +62,9 @@ To try the gateway, start `mise run dev` and `mise run mcptest`, then add `http:
 
 To try [the relay](docs/relay.md), list the same test server in its file as a program, `command: go` with `args: [run, ./internal/gateway/mcptest/cmd/mcptest, -stdio]` and `cwd` set to this directory, then run `toolrack login` and `toolrack relay`.
 
-`mise run stack` also gives you something to try without setting anything up. It runs a relay named `dev` that offers three copies of the test server, adds them as the connections `notes`, `tickets` and `deploy`, and makes a rack named `dev` that holds every mode: `notes` is direct, `tickets` is draft, and in `deploy` the tool `echo` is custom (direct only when `text` is `devel`) and `hang` is off. All of it belongs to the first administrator; set `TOOLRACK_DEV_USER` in `.env` to give it to someone else who has signed in. Running it again leaves what you have changed alone.
+`mise run stack` also gives you something to try without setting anything up. It runs a relay named `dev` that offers three copies of the test server, adds them as the connections `notes`, `tickets` and `deploy`, and makes a rack named `dev` that holds every mode: `notes` is direct, `tickets` is draft, and in `deploy` the tools `echo` and `release` are custom (`echo` is direct only when `text` is `devel`) and `hang` is off. All of it belongs to the first administrator; set `TOOLRACK_DEV_USER` in `.env` to give it to someone else who has signed in. Running it again leaves what you have changed alone.
+
+For more to try, `mise run stack:team`, `stack:public` and `stack:full` start the stack over with a new database and seed a fixture: made-up people who sign in with the password `toolrack-dev-fixture`, with connections of their own, a shared namespace with members, a group and policies, and connections they published and added. `mise run stack` then keeps seeding the same one. [Fixtures](docs/configuration.md#fixtures) says what each holds.
 
 `mise run shell` then opens a shell in a container that is signed in to that stack as you, with an access token that may manage. `toolrack racks` lists your racks, `toolrack use dev` gives agents started there the rack `dev`, and `toolrack raise` lets a draft tool run at once for a while. Run `claude` there: the first time you sign Claude Code in and approve the `toolrack` MCP server, and both are kept for the next shell. The harness reaches toolrack through MCP only: its settings in the image deny it the `toolrack` command and the files the sign-in is kept in, so the agent writes drafts and you apply them. To try a server of your own, add it to [dev/relay.yaml](dev/relay.yaml) and run `mise run stack` again.
 

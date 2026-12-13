@@ -123,6 +123,7 @@ The repository's `compose.yml` runs a complete local instance in containers: Pos
 
 ```sh
 mise run stack         # build the images and start everything
+mise run stack:team    # start over with a new database, seeded with a fixture
 mise run shell         # a shell signed in to the stack as you, with an agent harness
 mise run stack:logs    # follow toolrackd's logs
 mise run down          # stop the containers; the volumes are kept
@@ -136,9 +137,9 @@ This setup is meant for trying toolrack out and for development. Its default dat
 
 | Thing | What it is |
 | --- | --- |
-| The relay `dev` | Runs in its own container and offers the servers listed in `dev/relay.yaml`: three copies of a test server with the tools `echo`, `fail`, `hang` and `change`. |
+| The relay `dev` | Runs in its own container and offers the servers listed in `dev/relay.yaml`: three copies of a test server with the tools `echo`, `fail`, `hang`, `change` and `release`. |
 | The connections `notes`, `tickets`, `deploy` | One for each of those servers. |
-| The [rack](connections.md#racks) `dev` | Includes all three. `notes` starts direct and `tickets` starts draft. `deploy` starts draft, with `echo` set to custom under the rule `args.text == "devel"` and `hang` turned off. |
+| The [rack](connections.md#racks) `dev` | Includes all three. `notes` starts direct and `tickets` starts draft. `deploy` starts draft, with `echo` set to custom under the rule `args.text == "devel"`, `release` set to custom under a long rule that reads several of its arguments, and `hang` turned off. |
 | An access token named `dev shell` | What `mise run shell` signs in with. It may manage, so the shell does what you do: `toolrack racks`, `toolrack use dev`, `toolrack raise`. The harness in the shell is set up to reach toolrack through MCP only. |
 
 These belong to one person: the first administrator, unless `TOOLRACK_DEV_USER` in `.env` names someone else. That person must already exist, so someone who signs in through a provider signs in once first. Sign in to the web interface as that person to see the rack and to apply the [drafts](drafts.md) an agent in the shell writes.
@@ -146,6 +147,25 @@ These belong to one person: the first administrator, unless `TOOLRACK_DEV_USER` 
 Starting the stack again adds only what is missing. A mode you changed, or a connection you took out of the rack and put back, stays as you left it.
 
 The relay runs on an access token that may manage, named `dev relay` on that person's account page. The stack makes it with a small program that writes to the database directly, which is part of the development image only: toolrackd itself makes a token only for the person who asks. Revoke the token to stop the relay; starting the stack again makes a new one.
+
+### Fixtures
+
+A fixture is something more to try: made-up people, with what they have and what they share. The stack seeds one beside the rack above.
+
+| Fixture | What it holds |
+| --- | --- |
+| `solo` | Nothing more: the rack above, for you alone. A new stack starts with it. |
+| `team` | The people `pat`, `sam` and `lee`. A [shared namespace](#shared-namespaces) `team`, owned by you: `pat` is an administrator and the other two are members; the group `reviewers` is `sam` and `lee`; it has the connections `files` and `tickets`; its rack `default` is given to all members, `review` to the group `reviewers`, and `ops` to `lee` alone. Each person has a connection of their own: `pat` a `calendar`, `sam` `notes` and `lee` `tickets`. Anybody may make a shared namespace. |
+| `public` | The people `pat`, `sam` and `kim`. Publishing is turned on, and three connections are [published](connections.md#published-connections): `pat`'s `calendar`, `kim`'s `files`, and your relay's `tickets`. `sam` added `pat`'s calendar as `pats-calendar`, and you added `kim`'s files as `kims-files`. |
+| `full` | `team` and `public` together, and `team` also added `kim`'s files. |
+
+The made-up people sign in with the password `toolrack-dev-fixture`. Their connections reach a test server in a container of its own, `fixtures`, which offers four made-up servers with tools like a real server's: `notes`, `tickets`, `calendar` and `files`. Their tools answer with their arguments and do nothing. `calendar` wants a bearer token, so `pat`'s connection to it has a credential. The stack lists that container's address in `TOOLRACK_UPSTREAM_ALLOW`, beside anything `.env` lists there.
+
+`mise run stack:solo`, `stack:team`, `stack:public` and `stack:full` start over: they stop the stack, **delete its database**, the relay's and the shell's tokens, and then seed the fixture named. The database is the one `mise run dev` uses too; the shell's harness sign-in is kept. On the new database, when `TOOLRACK_DEV_USER` names someone who signs in through a provider, the seeding waits up to ten minutes for them to sign in once, and says where.
+
+`mise run stack` keeps the database and seeds the fixture it seeded last again, adding only what is missing. `TOOLRACK_DEV_FIXTURE` names another one for one run, without starting over.
+
+`fixtures` has a network of its own, which only it and toolrackd join, with the fixed range `198.18.77.0/24`, set aside for testing networks, so that it has a fixed address. `TOOLRACK_DEV_SUBNET` and `TOOLRACK_DEV_FIXTURES_IP` move it.
 
 To change the defaults, copy `.env.example` to `.env` and edit it. Compose reads that file for the port numbers and the database password, and passes every `TOOLRACK_*` variable in it to toolrackd. The stack sets the listen address and the database URLs itself, so those are ignored. Keep `.env` out of version control; the repository's `.gitignore` already excludes it.
 
