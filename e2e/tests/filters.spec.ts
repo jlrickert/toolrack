@@ -13,8 +13,11 @@ function tools(page: Page) {
 
 test('typing in a filter narrows its list after a pause, with nothing to press', async ({ as }) => {
   const page = await as('pat');
-  await page.clock.install();
+  // An installed clock still runs with the real one: pause it, or a slow
+  // browser lets the pause pass between the last key and the check.
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
   await page.goto(calendar);
+  await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
   const { box, tool } = tools(page);
   await box.pressSequentially('list');
   await page.clock.runFor(200);
