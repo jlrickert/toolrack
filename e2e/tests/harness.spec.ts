@@ -20,3 +20,8 @@ test('axe runs under the server\'s CSP', async ({ page }) => {
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.passes.length).toBeGreaterThan(0);
 });
+
+test('fails on purpose, to see the failure report uploaded', async ({ page }) => {
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('not this');
+});
