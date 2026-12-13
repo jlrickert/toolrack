@@ -84,7 +84,7 @@ The calls come from your own agents, unless you [publish](connections.md#publish
 
 ## While it runs
 
-- A program that stops is started again, after a second at first and at most a minute apart. While it is down, the relay does not offer it.
+- A program that stops is started again, after a second at first and at most a minute apart. While it is down, and while it starts until it has listed its tools, the relay does not offer it.
 - When the connection to the toolrack server is lost, the relay connects again by itself, waiting between one and thirty seconds.
 - When a server announces that its tools changed, the toolrack server lists them again. A changed tool you had set to direct is held until you accept it.
 - Stopping the relay stops the programs it started.

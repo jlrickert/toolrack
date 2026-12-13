@@ -56,11 +56,13 @@ func newLocal(name string, cfg Server, o Options, notify func(string, bool)) *lo
 	}
 }
 
-// up reports whether the server is running and its tools are known.
+// up reports whether the server is running and its tools are known. A
+// server is started before its tools are listed; offered in between, it
+// would be listed with no tools.
 func (l *local) up() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.session != nil
+	return l.session != nil && l.offered != nil
 }
 
 // run keeps the server running until ctx ends: it starts it, waits for it
