@@ -4,7 +4,7 @@ toolrack has user accounts. A person signs in on the web interface with a userna
 
 | Who                  | Can open                                                        |
 | -------------------- | --------------------------------------------------------------- |
-| Nobody signed in     | The home page, the sign-in page, the health endpoints, and the [server description](configuration.md#server-description). |
+| Nobody signed in     | The home page, the sign-in page, the health endpoints, the [server description](configuration.md#server-description), and, while an administrator lets people publish, the [published connections](connections.md#published-connections). |
 | A signed-in user     | The pages of their own namespace (its overview, connections, tools and calls), those of the [shared namespaces](web-interface.md#shared-namespaces) they are in, and their account page. |
 | An administrator     | Also everything under `/admin`, including the pages extensions add there. |
 

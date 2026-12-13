@@ -97,6 +97,8 @@ Inviting, withdrawing, changing a role, removing, and every change to a group or
 | `POST /api/v1/namespaces/~/connections/NAME/tools` | Decides about several tools in one request: modes to set, and changed definitions to accept. |
 | `GET /api/v1/namespaces/~/connections/NAME/tools/ID` | One tool, by its `id`, with [everything its server says about it](connections.md#what-a-server-says-about-a-tool) and its mode in the default rack, or in the one `rack` names. |
 | `DELETE /api/v1/namespaces/~/connections/NAME` | Removes the connection, its tools and its credential. |
+| `PUT /api/v1/namespaces/~/connections/NAME/publication` | [Publishes](connections.md#published-connections) a connection of your own namespace: `{"description": "..."}`, what it is for, in at most 500 characters. Sent again, it changes the description. Needs a credential that manages. |
+| `DELETE /api/v1/namespaces/~/connections/NAME/publication` | Stops publishing it, and answers `{"removed_from": 2}`, how many namespaces that had added it lost it. Needs a credential that manages. |
 | `GET /api/v1/namespaces/~/calls` | The calls made through the namespace, newest first, each with its rack and the `username` it was made for. `outcome` and `q` narrow them, and `by=USERNAME` to one person's, which is of use in a shared namespace. |
 | `GET /api/v1/namespaces/~/drafts` | The namespace's [drafts](drafts.md), open ones first. `state`, `q`, `limit` and `offset` choose which. |
 | `GET /api/v1/namespaces/~/drafts/ID` | One draft with its steps. |
@@ -131,7 +133,7 @@ curl -sS https://mcp.example.com/api/v1/namespaces/~/connections \
        "credential": {"kind": "bearer", "value": "..."}}'
 ```
 
-To add a server the relay of one of your machines offers, send `{"name": ..., "relay": ..., "server": ...}` instead. A project's servers are not added: its file declares them.
+To add a server the relay of one of your machines offers, send `{"name": ..., "relay": ..., "server": ...}` instead. To add a connection somebody published, send `{"name": ..., "published": "@pat/notes"}`; it is then of kind `shared`, its `source` names the published one, and `paused` says publishing is turned off on the server. A project's servers are not added: its file declares them.
 
 To add a hosted connection, send `{"name": ..., "connector": ...}` with the name of a hosted service the namespace lists. Its account is then set up a step at a time. Each answer is a setup document: a `state` (`needed`, `waiting`, `ready`, `failed`, `off` when the hosted service is not turned on for you, `unreachable` when its service did not answer), a `message`, things to `show`, a `form` to fill, and `actions` to choose from. All of its text is the hosted service's own. A picture arrives as a PNG in base64. Reading where a setup stands needs only a credential that reads; taking a step manages.
 
@@ -205,6 +207,17 @@ The three token requests need a sign-in or a token that may manage. Every other 
 
 `GET /api/v1/whoami` works with any credential and says who it acts as, whether it may manage, and for a token the rack it was made for. `DELETE /api/v1/credential` ends the credential the request presents.
 
+## Published connections
+
+These answer anybody, with a credential or without one. While an administrator has publishing turned off, both are 404.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/public/connections` | The published connections, with how many match: each one's `address` (`@pat/notes`), `publisher`, `name`, `description`, when it was `published_at`, whether its server is `relayed` on its publisher's machine and `online`, and how many `tools`. `q`, `limit` and `offset` choose which. |
+| `GET /api/v1/public/connections/PUBLISHER/NAME` | One of them as `connection`, with its `tools` and how many match as `total`: each tool's `name`, `title`, `description`, and whether its server says it only reads. `q`, `limit` and `offset` choose which tools. |
+
+Neither says where a server is or how it signs in.
+
 ## Administrators
 
 | Request | What it does |
@@ -212,6 +225,8 @@ The three token requests need a sign-in or a token that may manage. Every other 
 | `GET /api/v1/admin` | Totals for the whole service. They name no person and no tool. |
 | `GET /api/v1/admin/sharing` | Who may make shared namespaces: `people_may_make`, `most_per_person`, and how many `namespaces` there are. It names none of them. |
 | `PUT /api/v1/admin/sharing` | Decides it: `{"people_may_make": true, "most_per_person": 10}`. The number is from 1 to 1000. |
+| `GET /api/v1/admin/publishing` | Whether people may publish connections, `people_may_publish`, and how many are `published`. It names none of them. |
+| `PUT /api/v1/admin/publishing` | Decides it: `{"people_may_publish": true}`. Turned off, nothing published is listed or served, and nothing is unpublished. |
 | `GET /api/v1/admin/users` | Accounts, with how many match. `q`, `role`, `limit` and `offset` choose which. |
 | `POST /api/v1/admin/users` | Creates an account. |
 | `GET /api/v1/admin/users/ID` | One account, its machines and its tokens. |

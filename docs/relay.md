@@ -80,6 +80,8 @@ The command, its arguments, its directory, its environment, an address, and a he
 
 A tool's result does pass through the toolrack server on its way to your agent, as with any connection. A result larger than 4 MiB is refused and the agent is told the call failed.
 
+The calls come from your own agents, unless you [publish](connections.md#published-connections) a connection of the relay. Then anybody with an account on the toolrack server can add it and call its tools, and they run on your machine, as you. The list of published connections says it is on its publisher's machine and whether its relay is connected, and nothing of where it is.
+
 ## While it runs
 
 - A program that stops is started again, after a second at first and at most a minute apart. While it is down, the relay does not offer it.

@@ -8,6 +8,8 @@ A server that exists only on your own machine, such as a program an agent would 
 
 A server's operator can also offer [hosted connections](hosted.md): you sign in to an account of yours on the connection's page, and its tools are then chosen like any others.
 
+A **shared** connection is one somebody else [published](#published-connections) and you added. Its tools run on their server, as them.
+
 A connection belongs to the namespace it was added to. In your own namespace that is you alone: nobody else sees it, uses its tools, or reads its credential, and that includes administrators. In a [shared namespace](web-interface.md#shared-namespaces) it belongs to the namespace, and stays when the person who added it does not. A shared namespace takes custom connections only: a relay runs on one person's machine and a hosted connection reaches one person's account, so both stay in that person's own namespace. The administrator's status page shows only how many connections, tools, and calls there are in all.
 
 ## The list of your connections
@@ -20,7 +22,7 @@ A connection belongs to the namespace it was added to. In your own namespace tha
 
 A group with nothing in it is not shown. Under each connection's name is where its server is: the host of its address, its name on its relay, or the hosted service.
 
-Type in **Name or server** to narrow the list as you type; it matches a connection's name, its address, its relay and its server's name there. The tabs beside it show only the **Custom** connections, the ones through a **Relay**, or the **Hosted** ones. Custom is also the name of one of a tool's [modes](#racks), which has nothing to do with the kind of its connection.
+Type in **Name or server** to narrow the list as you type; it matches a connection's name, its address, its relay and its server's name there. The tabs beside it show only the **Custom** connections, the ones through a **Relay**, the **Hosted** ones, or the **Shared** ones somebody published. A connection you published is marked **published**. Custom is also the name of one of a tool's [modes](#racks), which has nothing to do with the kind of its connection.
 
 ## Adding a custom connection
 
@@ -48,6 +50,29 @@ Do this when a token expires or is rotated, and when the page says the credentia
 ## Removing a connection
 
 Open the connection and press **Remove**. You are asked to confirm. Its tools disappear from your agents at once, its credential is deleted, and the modes you set are gone with it. Adding the same server again starts in no rack. Removing a hosted connection also tells its service to sign the account out and to erase what it holds for you.
+
+## Published connections
+
+A person can publish a connection of their own, so that others on the same server can use its tools. An administrator turns this on, under **Administration**, **Public connections**; until then nothing can be published, and nothing published is listed or served.
+
+### Publishing one
+
+Open a connection of your own namespace, one you added by its address or one of a relay, and press **Publish** under **Publication**. Say in a sentence or two what it is for: everybody who reads the list reads it. A connection of a shared namespace is never published, and neither is a hosted one.
+
+Once it is published:
+
+- Anybody, signed in or not, can read its name, your username, what you said it is for, and what its tools are, at **Published connections** (`/public`). Nobody is shown its address or anything of its credential.
+- Anybody with an account on the server can add it and call **every one of its tools as you**: with your credential, or for a relay's server, on your machine. Publish only what you would let any of them run.
+- Your **Calls** page lists each call they make, with who made it, marked **the connection you published**.
+- You decide what is yours to decide: you list its tools again, and you accept a tool its server changed. A changed tool is held for everybody who added it until you accept it.
+
+**Change description** changes what it says. **Stop publishing** takes it from the list, and everybody who added it loses it at once. Removing the connection does the same.
+
+### Adding one
+
+Open **Published connections**, from the link on **Connections** or the home page, and then the one you want. **Add to a namespace** asks for its name where you add it, and offers each namespace you run: your own, and a shared namespace you own or help run. It is then a connection there like any other, of kind **shared**: no rack includes it until you include it, and which of its tools your agents may call is yours to choose, in your racks, with your modes, rules and raises.
+
+It has no address or credential of its own, so its page has no **List tools again** and no **Credential**. When its publisher stops publishing it, or an administrator turns publishing off, its tools stop being offered to your agents.
 
 ## Which addresses can be reached
 
@@ -159,6 +184,8 @@ toolrack lists a server's tools again when the server announces a change, and wh
 ## What is recorded
 
 Each call an agent makes is recorded: who made it, with which access token or command-line sign-in, through which rack, which tool, when, how long it took, and whether it worked. The arguments and the result are not kept. Records are removed after 30 days.
+
+A call through a connection somebody [published](#published-connections) is recorded for you as any call is, and for its publisher too: who made it, which tool, when, and how it ended, without your rack or your token.
 
 A call to a draft tool is recorded too, as not run. A [draft](drafts.md#what-is-kept) is different: its steps' arguments and answers are kept with it, because reading them is what a draft is for.
 

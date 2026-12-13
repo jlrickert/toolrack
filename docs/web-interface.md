@@ -6,6 +6,8 @@
 | --- | --- | --- |
 | `/` | Anyone | Not signed in: what toolrack is, and the way to sign in. Signed in: it takes you to your namespace, `/@you`. |
 | `/login` | Anyone | Sign-in, with a button for the sign-in provider when [single sign-on](oidc.md) is configured. |
+| `/public` | Anyone, while publishing is on | The connections people [published](connections.md#published-connections): each one's name, publisher, what it is for, and how many tools it has. |
+| `/public/@PUBLISHER/NAME` | Anyone, while publishing is on | One published connection and its tools. A signed-in person adds it to a namespace they run here. |
 | `/namespaces` | Signed-in users | The namespaces you are in: your own and the shared ones, each with your role, and the invitations that wait for your answer. **New namespace** is here when you may make one. |
 | `/@NAME` | Its owner | The namespace's overview: what needs your attention, its connections, and how to connect an agent. For a shared namespace also your role in it and, for an owner, its removal. |
 | `/@NAME/connections` | Its owner | Its [connections](connections.md) to MCP servers, the form that adds one, and the [hosted services](hosted.md) this server offers. |
@@ -25,6 +27,7 @@
 | `/admin` | Administrators | Instance status: version, start time, database readiness, migration state, totals of connections, tools, and calls, and the build's extensions. |
 | `/admin/users` | Administrators | The user accounts, and the form that creates one. |
 | `/admin/namespaces` | Administrators | How many shared namespaces there are, whether people may make their own and how many, and the form that makes one for a person. |
+| `/admin/publishing` | Administrators | Whether people may [publish connections](#public-connections), and how many are published. |
 | `/admin/users/ID` | Administrators | One account: its role and state, its password reset, its command-line sign-ins, and its access tokens. |
 | `/admin/components` | Administrators | Every part of the interface in each of its states. Only when `TOOLRACK_DEV_GALLERY=1`. |
 
@@ -92,6 +95,12 @@ A shared namespace can be **frozen**. Every page of a frozen namespace says so a
 - **Your own namespace** is never frozen.
 
 toolrack freezes no namespace by itself, and has no page or command that does. A build of `toolrackd` with [extensions](#shared-namespaces-and-extensions) may, and thaws it again; the freeze holds, and ends, from the next request.
+
+## Public connections
+
+A person can [publish a connection](connections.md#published-connections) of their own, so that anybody with an account here can add it and call its tools as them. Whether anybody may is an administrator's decision, under **Administration**, **Public connections**, and it is off on a new server.
+
+While it is on, **Published connections** (`/public`) lists what people published for anybody to read, signed in or not, and the home page links to it. Turned off, the list is not found, nothing can be published, and nobody who added a published connection is offered its tools. Nothing is unpublished: turning it on again brings them back as they were.
 
 ## Planned pages
 

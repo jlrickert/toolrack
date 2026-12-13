@@ -8,7 +8,7 @@ Toolrack is early. People sign in, connect their MCP servers, including ones on 
 - [Configuration](configuration.md): environment variables, the database, and health endpoints.
 - [Users and sign-in](users.md): accounts, the first administrator, passwords, `toolrack login` and how long it lasts, access tokens, and `toolrackd user`.
 - [Single sign-on](oidc.md): signing in through an OpenID Connect provider such as Keycloak.
-- [Connections and tools](connections.md): adding an MCP server, choosing which tools agents may call, rules on a call's arguments, and what happens when a tool changes.
+- [Connections and tools](connections.md): adding an MCP server, choosing which tools agents may call, rules on a call's arguments, what happens when a tool changes, and publishing a connection for others to use.
 - [Drafts](drafts.md): calls an agent writes down for you to read and apply, and how you review one.
 - [Raises](raises.md): letting a draft tool's calls run at once for a while.
 - [Relays](relay.md): `toolrack relay`, which offers the MCP servers on your own machine, and the Relays page, which lists it beside your projects.
