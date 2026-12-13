@@ -6,7 +6,8 @@
 // every set has its own goose version table inside `toolrack`, so their
 // version numbers are independent.
 //
-// A shipped migration is never edited. Add a new one.
+// A migration that is in a release is never edited. Add a new one.
+// Migrations no release has yet may be folded into one before the next.
 package migrations
 
 import (
