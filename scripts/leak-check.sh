@@ -58,6 +58,10 @@ scan '\b172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3}\b' '' "$guard"
 scan '\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b' '' "$guard"
 scan '\b[fF][cdCD][0-9a-fA-F]{2}:[0-9a-fA-F:]*:[0-9a-fA-F:]*' '' "$guard"
 
+# Packages come from the public npm registry only: a lockfile that names
+# another names a private mirror.
+scan '"resolved": "' '"resolved": "https://registry\.npmjs\.org/'
+
 # Key material.
 scan '-----BEGIN [A-Z ]*PRIVATE KEY-----'
 scan 'AGE-SECRET-KEY-1'

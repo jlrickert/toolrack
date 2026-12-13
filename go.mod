@@ -2,6 +2,9 @@ module github.com/jlrickert/toolrack
 
 go 1.26.0
 
+// The browser tests are a Node project; nothing in them is Go.
+ignore ./e2e
+
 require (
 	github.com/coder/websocket v1.8.16
 	github.com/coreos/go-oidc/v3 v3.22.0
