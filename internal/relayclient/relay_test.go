@@ -3,7 +3,9 @@ package relayclient_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -77,10 +79,15 @@ type hub struct {
 	// with.
 	refuse int
 
-	mu     sync.Mutex
-	conn   *websocket.Conn
-	next   uint64
-	offers chan relay.Offer
+	mu   sync.Mutex
+	conn *websocket.Conn
+	// raw is the socket under conn.
+	raw net.Conn
+	// accepted counts the connections taken, and registered those that
+	// got as far as registering; a connection is known by its number.
+	accepted, registered int
+	next                 uint64
+	offers               chan offer
 	// inbox holds the answers to requests, by id.
 	inbox   map[uint64]chan relay.Envelope
 	changed chan string
@@ -89,8 +96,12 @@ type hub struct {
 
 func newHub(t *testing.T) *hub {
 	t.Helper()
-	h := &hub{t: t, offers: make(chan relay.Offer, 64), inbox: map[uint64]chan relay.Envelope{}, changed: make(chan string, 64)}
-	ts := httptest.NewServer(http.HandlerFunc(h.serve))
+	h := &hub{t: t, offers: make(chan offer, 64), inbox: map[uint64]chan relay.Envelope{}, changed: make(chan string, 64)}
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(h.serve))
+	ts.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		return context.WithValue(ctx, socketKey{}, c)
+	}
+	ts.Start()
 	t.Cleanup(ts.Close)
 	h.url = ts.URL
 	return h
@@ -104,6 +115,7 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	refuse := h.refuse
 	h.header = r.Header.Clone()
+	h.accepted++
 	h.mu.Unlock()
 	if refuse != 0 {
 		http.Error(w, "no", refuse)
@@ -134,6 +146,9 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	h.conn = conn
+	h.raw, _ = r.Context().Value(socketKey{}).(net.Conn)
+	h.registered++
+	n := h.registered
 	h.mu.Unlock()
 	for {
 		_, data, err := conn.Read(ctx)
@@ -147,7 +162,7 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 		switch env.Type {
 		case relay.TypeOffer:
 			if o, err := relay.Decode[relay.Offer](env); err == nil {
-				h.offers <- o
+				h.offers <- offer{conn: n, servers: o.Servers}
 			}
 		case relay.TypeChanged:
 			if c, err := relay.Decode[relay.Changed](env); err == nil {
@@ -216,18 +231,68 @@ func (h *hub) call(server, tool, args string) (text string, isError bool, code s
 	return res.Content[0].(*mcp.TextContent).Text, res.IsError, ""
 }
 
+// offer is an offer as the hub saw it: on which connection, and what.
+type offer struct {
+	conn    int
+	servers []string
+}
+
+// socketKey is where a request's context holds its socket.
+type socketKey struct{}
+
+// lose drops the connection registered last, as a network that fails does,
+// and returns it with its number. Closing it is not enough: on macOS an
+// accepted socket is marked close-on-exec only after it is accepted, so a
+// server the relay starts at that moment keeps a copy, and the relay never
+// hears the close. Shutting the socket down reaches the relay whoever holds
+// a copy.
+func (h *hub) lose() (*websocket.Conn, int) {
+	h.t.Helper()
+	h.mu.Lock()
+	conn, raw, n := h.conn, h.raw, h.registered
+	h.mu.Unlock()
+	tcp, ok := raw.(*net.TCPConn)
+	require.True(h.t, ok, "the hub has no socket for the connection")
+	require.NoError(h.t, tcp.CloseWrite())
+	require.NoError(h.t, tcp.CloseRead())
+	// The hub's own reader may close it first, once its read ends.
+	_ = conn.CloseNow()
+	return conn, n
+}
+
+// current returns the connection registered last, and its number.
+func (h *hub) current() (*websocket.Conn, int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.conn, h.registered
+}
+
 // offered waits for an offer that is exactly servers.
 func (h *hub) offered(servers ...string) {
 	h.t.Helper()
+	h.offeredAfter(0, servers...)
+}
+
+// offeredAfter waits for an offer that is exactly servers, made on a
+// connection registered after connection n. An offer still on its way from
+// an older connection says nothing of the newer one.
+func (h *hub) offeredAfter(n int, servers ...string) {
+	h.t.Helper()
+	var seen []string
 	deadline := time.After(20 * time.Second)
 	for {
 		select {
 		case o := <-h.offers:
-			if slices.Equal(o.Servers, servers) || (len(o.Servers) == 0 && len(servers) == 0) {
+			seen = append(seen, fmt.Sprintf("%v on connection %d", o.servers, o.conn))
+			if o.conn > n && (slices.Equal(o.servers, servers) || (len(o.servers) == 0 && len(servers) == 0)) {
 				return
 			}
 		case <-deadline:
-			h.t.Fatalf("the relay never offered exactly %v", servers)
+			h.mu.Lock()
+			accepted, registered := h.accepted, h.registered
+			h.mu.Unlock()
+			h.t.Fatalf("the relay never offered exactly %v after connection %d; %d connections accepted, %d registered; offers seen: %v",
+				servers, n, accepted, registered, seen)
 		}
 	}
 }
@@ -236,11 +301,15 @@ func (h *hub) offered(servers ...string) {
 // has.
 func (h *hub) start(t *testing.T, cfg relayclient.Config, environ ...string) (stop func(), done chan error) {
 	t.Helper()
+	// What the relay logs is shown when a test fails. Cleanups run last
+	// first, so this one stops it only after the relay has stopped.
+	logs := &testLog{t: t}
+	t.Cleanup(logs.stop)
 	ctx, cancel := context.WithCancel(t.Context())
 	r := relayclient.New(relayclient.Options{
 		Server: h.url, Credential: "trc_test", UserAgent: "toolrack/test", Version: "test", Name: "laptop", Config: cfg,
 		Environ: append([]string{"PATH=" + os.Getenv("PATH"), asServer + "=1"}, environ...), Home: t.TempDir(),
-		Logger: slog.New(slog.DiscardHandler),
+		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Times: relayclient.Times{
 			RestartMin: 20 * time.Millisecond, RestartMax: 100 * time.Millisecond,
 			RedialMin: 20 * time.Millisecond, RedialMax: 100 * time.Millisecond, Call: 5 * time.Second,
@@ -261,6 +330,28 @@ func (h *hub) start(t *testing.T, cfg relayclient.Config, environ ...string) (st
 		}
 	})
 	return cancel, done
+}
+
+// testLog writes a relay's log to its test, until the test is over.
+type testLog struct {
+	t       *testing.T
+	mu      sync.Mutex
+	stopped bool
+}
+
+func (l *testLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.stopped {
+		l.t.Log(strings.TrimSuffix(string(p), "\n"))
+	}
+	return len(p), nil
+}
+
+func (l *testLog) stop() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.stopped = true
 }
 
 // self is a server entry that starts this test binary as an MCP server.
@@ -360,18 +451,14 @@ func TestRelayReconnectsAndStops(t *testing.T) {
 	h.offered("files")
 
 	// The connection is lost: the relay comes back and offers again.
-	h.mu.Lock()
-	first := h.conn
-	h.mu.Unlock()
-	require.NoError(t, first.CloseNow())
-	h.offered("files")
-	h.mu.Lock()
-	require.NotSame(t, first, h.conn)
-	h.mu.Unlock()
+	first, n := h.lose()
+	h.offeredAfter(n, "files")
+	again, n := h.current()
+	require.NotSame(t, first, again)
 
 	// The server is going away: the same.
 	h.send(relay.TypeError, relay.Error{Code: relay.CodeGoingAway}, 0)
-	h.offered("files")
+	h.offeredAfter(n, "files")
 
 	// Its owner disconnected it: it stays away.
 	h.send(relay.TypeError, relay.Error{Code: relay.CodeDisconnect}, 0)
