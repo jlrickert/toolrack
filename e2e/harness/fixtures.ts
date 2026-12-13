@@ -45,6 +45,12 @@ interface TestFixtures {
   as: (username: string) => Promise<Page>;
   /** A new context with the project's settings, under the guard. */
   newContext: (options?: BrowserContextOptions) => Promise<BrowserContext>;
+  /**
+   * Makes a rack in a namespace through the New rack dialog, as the person
+   * the page is signed in as, and returns its name. The rack is removed
+   * after the test, since a namespace holds only so many.
+   */
+  newRack: (page: Page, namespace: string) => Promise<string>;
 }
 
 /**
@@ -195,6 +201,29 @@ export const test = base.extend<TestOptions & TestFixtures, WorkerOptions & Work
       await into.addCookies(state.cookies);
       return into.newPage();
     });
+  },
+
+  // It uses the contexts, so they are closed only after its racks are gone.
+  newRack: async ({ context: _context, newContext: _newContext }, use, info) => {
+    const made: { page: Page; path: string }[] = [];
+    await use(async (page, namespace) => {
+      const name = unique(info, `rack${made.length}`);
+      await page.goto(`/@${namespace}/racks`);
+      await page.getByRole('button', { name: 'New rack' }).click();
+      const dialog = page.getByRole('dialog', { name: 'New rack' });
+      await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
+      await dialog.getByRole('button', { name: 'Make rack' }).click();
+      await expect(dialog).toBeHidden();
+      made.push({ page, path: `/@${namespace}/racks/${name}` });
+      return name;
+    });
+    for (const { page, path } of made) {
+      if (page.isClosed() || (await page.request.get(path)).status() === 404) continue;
+      await page.goto(path);
+      await page.getByRole('button', { name: 'Remove' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Racks');
+    }
   },
 });
 
