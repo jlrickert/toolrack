@@ -189,7 +189,7 @@ func (s *Service) forward(ctx context.Context, t Tool, args json.RawMessage) (*m
 	if err != nil {
 		// A protocol-level refusal leaves the session usable, but telling
 		// that apart from a dead one is not worth a wrong guess.
-		s.drop(t.ConnectionID)
+		s.dropFailed(t.ConnectionID, conn)
 		return nil, fromUpstream(err)
 	}
 	if res == nil {

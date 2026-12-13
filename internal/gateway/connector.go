@@ -197,6 +197,31 @@ func (s *Service) drop(connectionID int64) {
 	}
 }
 
+// dropFailed closes conn, a session to a connection's server that failed its
+// caller, if it is still the session in use. By then another caller may have
+// replaced it with a new one, which is left alone.
+func (s *Service) dropFailed(connectionID int64, conn connector) {
+	s.mu.Lock()
+	up := s.upstreams[connectionID]
+	if up == nil || !up.holds(conn) {
+		s.mu.Unlock()
+		return
+	}
+	delete(s.upstreams, connectionID)
+	s.mu.Unlock()
+	s.spawn(up.close)
+}
+
+// holds reports whether up has finished opening as conn.
+func (u *upstream) holds(conn connector) bool {
+	select {
+	case <-u.ready:
+		return u.conn == conn
+	default:
+		return false
+	}
+}
+
 // closeIdle closes every session not used for idleClose.
 func (s *Service) closeIdle() {
 	cutoff := s.clock.Now().Add(-idleClose).UnixNano()

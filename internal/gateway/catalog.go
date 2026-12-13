@@ -379,7 +379,7 @@ func (s *Service) list(ctx context.Context, connectionID int64, fresh bool) (Ref
 	}
 	tools, err := conn.ListTools(ctx)
 	if err != nil {
-		s.drop(connectionID)
+		s.dropFailed(connectionID, conn)
 		return Refreshed{}, fromUpstream(err)
 	}
 	entries, skipped := readListing(tools)
@@ -388,7 +388,7 @@ func (s *Service) list(ctx context.Context, connectionID int64, fresh bool) (Ref
 		// tool is never stored without the switch it is behind.
 		features, err := f.features(ctx)
 		if err != nil {
-			s.drop(connectionID)
+			s.dropFailed(connectionID, conn)
 			return Refreshed{}, fromUpstream(err)
 		}
 		for i := range entries {
