@@ -43,25 +43,40 @@ type Env struct {
 // New returns an Env, or skips the test when no test database is configured.
 func New(t *testing.T) *Env {
 	t.Helper()
-	pool := testutil.NewPoolFrom(t, migrated(t), func(ctx context.Context, pool *pgxpool.Pool) error {
-		if err := migrations.Up(ctx, pool, migrations.Core()); err != nil {
-			return err
-		}
-		// A namespace's id never equals a user's here, so a test that passes
-		// one for the other fails instead of working by chance.
-		_, err := pool.Exec(ctx, `ALTER TABLE toolrack.namespaces ALTER COLUMN id RESTART WITH 1000`)
-		return err
-	})
+	key, setup, err := Migrated()
+	require.NoError(t, err)
+	pool := testutil.NewPoolFrom(t, key, setup)
 	clk := clock.NewTestClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	svc, err := auth.New(pool, auth.Options{Clock: clk, Hash: FastHash})
 	require.NoError(t, err)
 	return &Env{Pool: pool, Auth: svc, Clock: clk}
 }
 
+// Migrated returns the template key and the setup of a migrated database,
+// for testutil.Template. Every program that copies one uses these, since
+// making a template drops every other: two keys for the same database would
+// drop each other's.
+func Migrated() (string, func(context.Context, *pgxpool.Pool) error, error) {
+	key, err := migrated()
+	if err != nil {
+		return "", nil, err
+	}
+	return key, setupMigrated, nil
+}
+
+func setupMigrated(ctx context.Context, pool *pgxpool.Pool) error {
+	if err := migrations.Up(ctx, pool, migrations.Core()); err != nil {
+		return err
+	}
+	// A namespace's id never equals a user's here, so a test that passes
+	// one for the other fails instead of working by chance.
+	_, err := pool.Exec(ctx, `ALTER TABLE toolrack.namespaces ALTER COLUMN id RESTART WITH 1000`)
+	return err
+}
+
 // migrated names what a migrated database holds: every core migration's name
 // and content. A changed migration therefore gets a new template.
-func migrated(t *testing.T) string {
-	t.Helper()
+func migrated() (string, error) {
 	sum := sha256.New()
 	fsys := migrations.Core().FS
 	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
@@ -76,8 +91,10 @@ func migrated(t *testing.T) string {
 		_, _ = sum.Write(data)
 		return nil
 	})
-	require.NoError(t, err)
-	return "authtest 1 " + hex.EncodeToString(sum.Sum(nil))
+	if err != nil {
+		return "", err
+	}
+	return "authtest 1 " + hex.EncodeToString(sum.Sum(nil)), nil
 }
 
 // User creates an account with Password.
