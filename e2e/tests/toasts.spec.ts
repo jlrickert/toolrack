@@ -1,4 +1,4 @@
-import { test, expect, unique, speedAnimations } from '../harness/fixtures.ts';
+import { test, expect, speedAnimations } from '../harness/fixtures.ts';
 
 // A notice is named in the address it is sent to after a change.
 const saved = 'The change was saved.';
@@ -7,12 +7,9 @@ const stale = 'Some tools changed while you were looking and were left as they w
 /** Long enough for a notice to have gone, had nothing kept it. */
 const pastItsStay = 400;
 
-test('a notice after a change is a status, and the address no longer holds it', async ({ as }, info) => {
+test('a notice after a change is a status, and the address no longer holds it', async ({ as, newRack }) => {
   const page = await as('pat');
-  await page.goto('/@pat/racks');
-  await page.getByRole('button', { name: 'New rack' }).click();
-  await page.getByRole('dialog').getByRole('textbox', { name: 'Name' }).fill(unique(info, 'rack'));
-  await page.getByRole('dialog').getByRole('button', { name: 'Make rack' }).click();
+  await newRack(page, 'pat');
   await expect(page.getByRole('status')).toBeVisible();
   await expect(page).not.toHaveURL(/notice=/);
 });

@@ -1,17 +1,4 @@
-import type { Page } from '@playwright/test';
-import { test, expect, unique } from '../harness/fixtures.ts';
-
-/** Makes a rack of pat's through the New rack dialog, and is on its page after. */
-async function makeRack(page: Page, name: string): Promise<void> {
-  await page.goto('/@pat/racks');
-  await page.getByRole('button', { name: 'New rack' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New rack' });
-  await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
-  await dialog.getByRole('button', { name: 'Make rack' }).click();
-  await expect(dialog).toBeHidden();
-  await page.goto(`/@pat/racks/${name}`);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
-}
+import { test, expect } from '../harness/fixtures.ts';
 
 test('a dialog that asks for a value opens with its field focused', async ({ as }) => {
   const page = await as('pat');
@@ -20,12 +7,10 @@ test('a dialog that asks for a value opens with its field focused', async ({ as 
   await expect(page.getByRole('dialog', { name: 'New rack' }).getByRole('textbox', { name: 'Name' })).toBeFocused();
 });
 
-test('a dialog that confirms opens with Cancel focused, and Escape closes it with nothing done', async ({
-  as,
-}, info) => {
+test('a dialog that confirms opens with Cancel focused, and Escape closes it with nothing done', async ({ as, newRack }) => {
   const page = await as('pat');
-  const name = unique(info, 'rack');
-  await makeRack(page, name);
+  const name = await newRack(page, 'pat');
+  await page.goto(`/@pat/racks/${name}`);
   await page.getByRole('button', { name: 'Remove' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -36,10 +21,10 @@ test('a dialog that confirms opens with Cancel focused, and Escape closes it wit
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 });
 
-test('confirming in a dialog does what it says', async ({ as }, info) => {
+test('confirming in a dialog does what it says', async ({ as, newRack }) => {
   const page = await as('pat');
-  const name = unique(info, 'rack');
-  await makeRack(page, name);
+  const name = await newRack(page, 'pat');
+  await page.goto(`/@pat/racks/${name}`);
   await page.getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Racks');
