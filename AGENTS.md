@@ -63,7 +63,7 @@ toolrack is a multi-user MCP gateway written in Go. It sits between agents and m
 ## Workflow
 
 1. Branch from `main`.
-2. Run `mise run check` before committing. It builds, lints, tests, and runs the leak check. Run `mise run test:pg` as well when the change touches the database.
+2. Run `mise run check` before committing. It builds, lints, tests, and runs the leak check. Run `mise run test:all` before pushing, and whenever the change touches the database or the pages: it runs everything CI does, the database and browser tests included.
 3. Commit with Conventional Commits: `type(scope): summary`, under 72 characters. The changelog is generated from these.
 4. No breaking-change markers (`!` or `BREAKING CHANGE:`) while the project is on v0.x without the maintainer's agreement.
 

@@ -71,6 +71,13 @@ run = "scripts/leak-check.sh"
 description = "Build, lint, unit tests, and the leak check. CI runs these and the database tests (test:pg)"
 depends = ["build", "lint", "test", "lint:leak"]
 
+[tasks."test:all"]
+description = "Everything CI runs: build, lint, the leak check, every Go test against the test database, then the browser tests (run e2e:install once first)"
+depends = ["build", "lint", "lint:leak"]
+# One after the other: both are heavy, and side by side they slow each other
+# into timeouts.
+run = [{ task = "test:pg" }, { task = "test:e2e" }]
+
 [tasks.dev]
 description = "Run toolrackd locally against the compose database"
 # migrate starts the database first, so serving finds it up and migrated.
