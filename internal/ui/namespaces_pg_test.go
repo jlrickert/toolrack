@@ -62,7 +62,7 @@ func TestSharedNamespacesAreMadeAndRemovedOnPages(t *testing.T) {
 	require.Contains(t, body, `<td data-label="Your role">owner</td>`)
 	_, body = pat.get("/@team")
 	require.Contains(t, body, "<h2>Shared namespace</h2>")
-	require.Contains(t, body, "relays, projects and connectors stay in each person's own namespace")
+	require.Contains(t, body, "relays and hosted services stay in each person's own namespace")
 	require.Contains(t, body, `action="/@team/remove"`)
 	_, body = pat.get("/@pat")
 	require.NotContains(t, body, "<h2>Shared namespace</h2>")

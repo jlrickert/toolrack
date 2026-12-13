@@ -200,13 +200,6 @@ func TestProjectRelayPages(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, resp.code)
 	require.Contains(t, body, "not connected, or no longer offers")
 
-	// The old addresses lead here.
-	for from, to := range map[string]string{"/@pat/projects": "/@pat/relays", "/@pat/projects/" + key: "/@pat/relays/" + key} {
-		resp, _ = b.get(from)
-		require.Equal(t, http.StatusPermanentRedirect, resp.code, from)
-		require.Equal(t, to, resp.header.Get("Location"))
-	}
-
 	// Someone else finds nothing there, to read or to forget.
 	other := newBrowser(t, base)
 	other.signIn("sam", authtest.Password)

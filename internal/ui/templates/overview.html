@@ -27,7 +27,7 @@
       <dt>Your role</dt><dd>{{.Data.Role}}</dd>
     </dl>
     {{- if .Data.Runs}}
-    <p class="hint">What is added here belongs to the namespace and not to the person who added it. It takes connections to servers by their address: relays, projects and connectors stay in each person's own namespace.</p>
+    <p class="hint">What is added here belongs to the namespace and not to the person who added it. It takes connections to servers by their address: relays and hosted services stay in each person's own namespace.</p>
     {{- if .Data.HasTools}}
     <p class="hint">Its members are given the racks its <a href="{{.Data.PoliciesURL}}">policies</a> say. A new namespace gives <code>default</code> to all of them.</p>
     {{- end}}

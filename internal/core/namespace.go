@@ -255,7 +255,7 @@ func (s *Service) AddConnection(ctx context.Context, a Actor, namespace string, 
 // person's.
 const (
 	errRelaysArePersonal     = refusal("A relay runs on one person's machine, so its servers are added to that person's own namespace. A shared namespace takes connections to servers by their address.")
-	errConnectorsArePersonal = refusal("A connector reaches one person's account, so it is added to that person's own namespace. A shared namespace takes connections to servers by their address.")
+	errConnectorsArePersonal = refusal("A hosted service reaches one person's account, so it is added to that person's own namespace. A shared namespace takes connections to servers by their address.")
 )
 
 // AddRelayConnection adds a connection to a server one of the actor's own

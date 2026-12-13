@@ -17,12 +17,7 @@ import (
 // declares its servers with the modes the project's file gives their
 // tools, so its page shows them and sets nothing.
 
-const (
-	relaysPath = "/relays"
-	// projectsPath is where a project's relays were listed before they
-	// were listed with the others. It answers with where they are now.
-	projectsPath = "/projects"
-)
+const relaysPath = "/relays"
 
 func (h *handler) mountRelays(r chi.Router) {
 	list, one := namespacePattern+relaysPath, namespacePattern+relaysPath+"/{relay}"
@@ -30,14 +25,6 @@ func (h *handler) mountRelays(r chi.Router) {
 	r.Get(one, h.serveRelay)
 	r.Post(one+"/disconnect", h.postRelayDisconnect)
 	r.Post(one+"/forget", h.postRelayForget)
-	// Both lead to an address on this site, whatever the request named:
-	// it starts with a namespace's own path, "/@".
-	r.Get(namespacePattern+projectsPath, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, relaysURL(namespaceIn(r)), http.StatusPermanentRedirect) //nolint:gosec // see above
-	})
-	r.Get(namespacePattern+projectsPath+"/{relay}", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, relayURL(namespaceIn(r), relayIn(r)), http.StatusPermanentRedirect) //nolint:gosec // see above
-	})
 }
 
 // relaysURL is the address of a namespace's relays.
