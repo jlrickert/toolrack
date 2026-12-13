@@ -1,11 +1,14 @@
 // Package devseed fills a development server with something to try: an
 // access token for one person that a relay runs on, the connections that
 // relay offers, a rack that includes them, and an access token that the
-// development shell signs in with.
+// development shell signs in with. A fixture adds made-up people beside
+// them, with connections of their own, a shared namespace, and connections
+// they published and added.
 //
-// It is development tooling. Account makes a token nobody asked for, which
-// only something holding the database can do, so nothing here is part of
-// toolrackd or of the release image.
+// It is development tooling. Account makes a token nobody asked for, and
+// Seed makes people and answers invitations for them, which only something
+// holding the database can do, so nothing here is part of toolrackd or of
+// the release image.
 package devseed
 
 import (
@@ -63,6 +66,32 @@ func Account(ctx context.Context, svc *auth.Service, username, path string) erro
 		return err
 	}
 	return keep(path, secret)
+}
+
+// WaitForPerson waits until there is a user named username, for at most
+// wait: on a new database a person who signs in through a provider is not
+// there until they first do. say is told once that it waits.
+func WaitForPerson(ctx context.Context, svc *auth.Service, username string, wait time.Duration, say func(string)) error {
+	deadline := time.Now().Add(wait)
+	told := false
+	for {
+		_, err := svc.UserByUsername(ctx, username)
+		if !errors.Is(err, auth.ErrNotFound) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s did not sign in within %s", username, wait)
+		}
+		if !told {
+			say(fmt.Sprintf("waiting up to %s for %s to sign in for the first time", wait, username))
+			told = true
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // keep writes a secret where only its owner reads it.
@@ -151,25 +180,31 @@ func Rack(ctx context.Context, c *api.Client, p Plan, tokenPath string) error {
 			return err
 		}
 	}
-	rack, err := c.Rack(ctx, "", p.Rack)
-	if err != nil {
-		return err
-	}
 	for _, want := range p.Connections {
-		// A connection the rack already includes is the person's to change.
-		// Only a tool they gave no setting of its own is given the plan's:
-		// one the plan gained since, or the server did.
-		had := slices.ContainsFunc(rack.Connections, func(have api.Connection) bool { return have.Name == want.Server && have.Start != "" })
-		if !had {
-			if err := c.IncludeConnection(ctx, "", p.Rack, want.Server, want.Start); err != nil {
-				return err
-			}
-		}
-		if err := set(ctx, c, p.Rack, want, had); err != nil {
+		if err := include(ctx, c, "", p.Rack, want); err != nil {
 			return err
 		}
 	}
 	return token(ctx, c, tokenPath)
+}
+
+// include has a namespace's rack include a connection, named as Server
+// says, with its starting mode and the tools the plan sets. A connection
+// the rack already includes is the person's to change: only a tool they
+// gave no setting of its own is given the plan's, one the plan gained
+// since, or the server did.
+func include(ctx context.Context, c *api.Client, ns, rack string, want Connection) error {
+	have, err := c.Rack(ctx, ns, rack)
+	if err != nil {
+		return err
+	}
+	had := slices.ContainsFunc(have.Connections, func(have api.Connection) bool { return have.Name == want.Server && have.Start != "" })
+	if !had {
+		if err := c.IncludeConnection(ctx, ns, rack, want.Server, want.Start); err != nil {
+			return err
+		}
+	}
+	return set(ctx, c, ns, rack, want, had)
 }
 
 // offered waits until the relay offers every server of the plan, and
@@ -238,11 +273,11 @@ func connect(ctx context.Context, c *api.Client, ns api.Namespace, relay api.Rel
 
 // set gives the tools the plan names their own setting in the rack. In a
 // connection the rack had already, a tool that has a setting keeps it.
-func set(ctx context.Context, c *api.Client, rack string, want Connection, had bool) error {
+func set(ctx context.Context, c *api.Client, ns, rack string, want Connection, had bool) error {
 	if len(want.Tools) == 0 {
 		return nil
 	}
-	have, err := c.RackConnection(ctx, "", rack, want.Server, api.ToolFilter{Limit: 100})
+	have, err := c.RackConnection(ctx, ns, rack, want.Server, api.ToolFilter{Limit: 100})
 	if err != nil {
 		return err
 	}
@@ -265,7 +300,7 @@ func set(ctx context.Context, c *api.Client, rack string, want Connection, had b
 	if len(changes.Modes) == 0 {
 		return nil
 	}
-	_, err = c.ChangeTools(ctx, "", want.Server, changes)
+	_, err = c.ChangeTools(ctx, ns, want.Server, changes)
 	return err
 }
 

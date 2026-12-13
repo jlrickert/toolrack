@@ -4,7 +4,9 @@
 #   postgres-test           throwaway database for `mise run test:pg` (profile `test`)
 #   migrate, toolrackd      toolrackd itself in containers (profile `stack`, `mise run stack`)
 #   seed-account, relay,    something to try in that stack: a relay offering three test MCP
-#   seed-rack               servers, their connections, and the rack `dev` (profiles `stack`, `seed`)
+#   seed-rack               servers, their connections, and the rack `dev`; and the fixture,
+#                           made-up people and what they have (profiles `stack`, `seed`)
+#   fixtures                the made-up servers the fixtures' people connect to (profile `stack`)
 #   shell                   a shell signed in as you, with an agent harness (`mise run shell`)
 #
 # The defaults here are throwaway development values for containers bound to
@@ -68,6 +70,9 @@ services:
       # The key that seals the credentials of connections. This default is
       # public: it is for a development database only.
       TOOLRACK_SECRET_KEY: ${TOOLRACK_SECRET_KEY:-dG9vbHJhY2sgZGV2ZWxvcG1lbnQga2V5OiBwdWJsaWM=}
+      # The service `fixtures`, by its address, beside whatever .env allows:
+      # a credential is sent over http only to an address listed here.
+      TOOLRACK_UPSTREAM_ALLOW: ${TOOLRACK_DEV_FIXTURES_IP:-198.18.77.10},${TOOLRACK_UPSTREAM_ALLOW:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -79,6 +84,8 @@ services:
     env_file: *env_file
     environment: *environment
     ports: ["127.0.0.1:${TOOLRACK_PORT:-8080}:8080"]
+    # fixtures too, for the connections a fixture's people add.
+    networks: [default, fixtures]
     depends_on:
       postgres:
         condition: service_healthy
@@ -102,6 +109,9 @@ services:
     environment:
       <<: *environment
       TOOLRACK_DEV_USER: ${TOOLRACK_DEV_USER:-}
+      # Where that person signs in, for scripts/stack-fresh.sh, which has it
+      # wait for their first sign-in on a new database.
+      DEVSEED_SIGN_IN_URL: http://127.0.0.1:${TOOLRACK_PORT:-8080}
     volumes: [relay-token:/run/devseed/relay]
     depends_on:
       toolrackd:
@@ -124,10 +134,25 @@ services:
       seed-account:
         condition: service_completed_successfully
 
+  # The made-up servers a fixture's people connect to, each at /NAME/mcp:
+  # notes, tickets, calendar and files. Their tools answer with their
+  # arguments and do nothing. Its address is fixed, and allowed above, so
+  # the calendar's bearer token may be sent to it over http.
+  fixtures:
+    profiles: [stack]
+    image: localhost/toolrack-dev:dev
+    pull_policy: never
+    command: ["mcptest", "-addr", "0.0.0.0:9090", "-sets", "notes,tickets,calendar,files", "-set-token", "calendar=toolrack-dev-calendar"]
+    networks:
+      fixtures:
+        ipv4_address: ${TOOLRACK_DEV_FIXTURES_IP:-198.18.77.10}
+
   # Adds the relay's servers as connections, makes the rack `dev` with every
   # mode in it, a short rule and a long one included, and writes the shell
-  # an access token that manages. What is
-  # already there is left alone.
+  # an access token that manages. Then it seeds the fixture
+  # TOOLRACK_DEV_FIXTURE names, or the one it seeded last (solo at first):
+  # made-up people, in the database, and what they have. What is already
+  # there is left alone.
   # `mise run stack` runs it once the rest is up, so what it says is shown.
   seed-rack:
     profiles: [seed]
@@ -135,12 +160,18 @@ services:
     pull_policy: never
     command: ["devseed", "rack"]
     restart: "no"
-    environment: *client
+    environment:
+      <<: [*environment, *client]
+      TOOLRACK_DEV_FIXTURE: ${TOOLRACK_DEV_FIXTURE:-}
+      DEVSEED_FIXTURES_URL: http://${TOOLRACK_DEV_FIXTURES_IP:-198.18.77.10}:9090
     volumes:
       - relay-token:/run/devseed/relay
       - shell-token:/run/devseed/shell
+      - seed-state:/run/devseed/state
     depends_on:
       relay:
+        condition: service_started
+      fixtures:
         condition: service_started
 
   # `mise run shell`. It signs in with a managing token of its own, so the
@@ -165,4 +196,17 @@ volumes:
   pgdata: {}
   relay-token: {}
   shell-token: {}
+  # The fixture seeded last, so `mise run stack` seeds it again.
+  seed-state: {}
   harness-home: {}
+
+# The made-up servers' own network, which only they and toolrackd join. Its
+# range is fixed, so the service `fixtures` has a fixed address; it is from
+# 198.18.0.0/15, which is set aside for testing networks and reaches nothing
+# real. The default network is left as compose makes it, so a stack started
+# before there was a range starts again as it is.
+networks:
+  fixtures:
+    ipam:
+      config:
+        - subnet: ${TOOLRACK_DEV_SUBNET:-198.18.77.0/24}

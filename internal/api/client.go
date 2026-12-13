@@ -631,6 +631,12 @@ func (c *Client) AddConnection(ctx context.Context, namespace string, n NewConne
 	return out, c.rest(ctx, http.MethodPost, namespacePath(namespace, "connections"), n, &out)
 }
 
+// Publish publishes one of the caller's own connections, or changes what
+// it says it is for.
+func (c *Client) Publish(ctx context.Context, connection, description string) error {
+	return c.rest(ctx, http.MethodPut, namespacePath("", "connections", connection, "publication"), Publication{Description: description}, nil)
+}
+
 // Connection returns one connection with the tools a filter chooses.
 func (c *Client) Connection(ctx context.Context, namespace, connection string, f ToolFilter) (ConnectionDetail, error) {
 	var out ConnectionDetail

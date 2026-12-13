@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jlrickert/toolrack/internal/api"
+	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/auth/authtest"
 	"github.com/jlrickert/toolrack/internal/devseed"
 	"github.com/jlrickert/toolrack/internal/gateway"
@@ -42,12 +43,17 @@ func TestMain(m *testing.M) {
 // world is a server with one person, pat, and nothing else.
 type world struct {
 	env *authtest.Env
+	gw  *gateway.Service
 	url string
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T) *world { return newWorldOf(t, "pat") }
+
+// newWorldOf is a server with one person, the one named. Its connections
+// may reach the loopback address, where the made-up servers are.
+func newWorldOf(t *testing.T, person string) *world {
 	env := authtest.New(t)
-	gw := gatewaytest.New(t, env, gateway.Options{})
+	gw := gatewaytest.New(t, env, gateway.Options{Guard: gatewaytest.Loopback})
 	lib, guard := env.Doors(t, gw)
 	srv := httptest.NewServer(server.New(server.Options{
 		Middleware: []func(http.Handler) http.Handler{guard.Middleware},
@@ -61,8 +67,8 @@ func newWorld(t *testing.T) *world {
 		LongLived: []string{api.RelayPath},
 	}))
 	t.Cleanup(srv.Close)
-	env.User(t, "pat", false)
-	return &world{env: env, url: srv.URL}
+	env.User(t, person, false)
+	return &world{env: env, gw: gw, url: srv.URL}
 }
 
 // secret reads a file the seeding wrote.
@@ -307,4 +313,28 @@ func TestSeedingStopsWithoutItsRelay(t *testing.T) {
 	err := devseed.Rack(t.Context(), &api.Client{Server: w.url, Credential: secret(t, signIn)}, plan, filepath.Join(dir, "token"))
 	require.ErrorContains(t, err, `does not offer the server "notes"`)
 	require.NoFileExists(t, filepath.Join(dir, "token"))
+}
+
+// Rule: on a new database the seeding waits for the person it is told to
+// sign in for the first time, says once that it waits, and gives up when
+// they do not come.
+func TestSeedingWaitsForAPersonsFirstSignIn(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	var said []string
+	say := func(s string) { said = append(said, s) }
+
+	require.NoError(t, devseed.WaitForPerson(ctx, w.env.Auth, "pat", time.Minute, say))
+	require.Empty(t, said, "a person who is there is not waited for")
+
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		_, _ = w.env.Auth.CreateUser(context.Background(), auth.NewUser{Username: "sam", Password: authtest.Password})
+	}()
+	require.NoError(t, devseed.WaitForPerson(ctx, w.env.Auth, "sam", time.Minute, say))
+	require.Len(t, said, 1)
+	require.Contains(t, said[0], "sam")
+
+	err := devseed.WaitForPerson(ctx, w.env.Auth, "nobody", 0, func(string) {})
+	require.ErrorContains(t, err, "nobody did not sign in")
 }

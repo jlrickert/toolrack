@@ -48,13 +48,14 @@ COPY --chown=node:node dev/mcp.json /work/.mcp.json
 # is denied the toolrack command and the files the shell's sign-in is in.
 COPY dev/harness-settings.json /etc/claude-code/managed-settings.json
 # The volumes mounted here take the owner these directories have.
-RUN mkdir -p /run/devseed/relay /run/devseed/shell /var/lib/harness \
+RUN mkdir -p /run/devseed/relay /run/devseed/shell /run/devseed/state /var/lib/harness \
  && chown -R node:node /run/devseed /var/lib/harness /work
 USER node
 WORKDIR /work
 ENV CLAUDE_CONFIG_DIR=/var/lib/harness \
     DEVSEED_RELAY_TOKEN_FILE=/run/devseed/relay/token \
-    DEVSEED_TOKEN_FILE=/run/devseed/shell/token
+    DEVSEED_TOKEN_FILE=/run/devseed/shell/token \
+    DEVSEED_STATE_DIR=/run/devseed/state
 CMD ["dev-shell"]
 
 FROM docker.io/library/alpine:3.22

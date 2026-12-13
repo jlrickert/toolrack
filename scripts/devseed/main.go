@@ -5,10 +5,18 @@
 //	                   straight in the database at TOOLRACK_DATABASE_URL
 //	devseed rack       as that person, at TOOLRACK_SERVER: add the connections the
 //	                   relay offers, make the rack "dev", and write a managing
-//	                   token for the development shell
+//	                   token for the development shell; then seed the fixture
 //
 // The relay's token is written to DEVSEED_RELAY_TOKEN_FILE, for the relay
-// and for `devseed rack`, and the shell's to DEVSEED_TOKEN_FILE.
+// and for `devseed rack`, and the shell's to DEVSEED_TOKEN_FILE. With
+// DEVSEED_WAIT_FOR_PERSON set to a duration, such as 10m, `devseed account`
+// waits that long for the person to sign in for the first time, at
+// DEVSEED_SIGN_IN_URL.
+//
+// The fixture is the one TOOLRACK_DEV_FIXTURE names, or else the one seeded
+// last, kept in DEVSEED_STATE_DIR, or else solo. Any but solo makes up
+// people in the database at TOOLRACK_DATABASE_URL, and connects them to the
+// made-up servers at DEVSEED_FIXTURES_URL.
 package main
 
 import (
@@ -16,12 +24,15 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jlrickert/toolrack/internal/api"
 	"github.com/jlrickert/toolrack/internal/auth"
 	"github.com/jlrickert/toolrack/internal/db"
 	"github.com/jlrickert/toolrack/internal/devseed"
+	"github.com/jlrickert/toolrack/internal/gateway"
 )
 
 const (
@@ -31,6 +42,11 @@ const (
 	envServer    = "TOOLRACK_SERVER"
 	envRelay     = "DEVSEED_RELAY_TOKEN_FILE" //nolint:gosec // the name of a setting, not a secret
 	envToken     = "DEVSEED_TOKEN_FILE"       //nolint:gosec // the name of a setting, not a secret
+	envFixture   = "TOOLRACK_DEV_FIXTURE"
+	envState     = "DEVSEED_STATE_DIR"
+	envServers   = "DEVSEED_FIXTURES_URL"
+	envWait      = "DEVSEED_WAIT_FOR_PERSON"
+	envSignIn    = "DEVSEED_SIGN_IN_URL"
 )
 
 func main() {
@@ -93,6 +109,20 @@ func account(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if v := strings.TrimSpace(os.Getenv(envWait)); v != "" {
+		wait, err := time.ParseDuration(v)
+		if err != nil {
+			return fmt.Errorf("%s: %w", envWait, err)
+		}
+		at := ""
+		if url := strings.TrimSpace(os.Getenv(envSignIn)); url != "" {
+			at = " at " + url
+		}
+		say := func(s string) { fmt.Printf("devseed: %s%s\n", s, at) }
+		if err := devseed.WaitForPerson(ctx, svc, person(), wait, say); err != nil {
+			return err
+		}
+	}
 	if err := devseed.Account(ctx, svc, person(), path); err != nil {
 		return fmt.Errorf("%w (%s names the person)", err, envUser)
 	}
@@ -117,11 +147,52 @@ func rack(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	state, err := need(envState)
+	if err != nil {
+		return err
+	}
+	fixture, err := devseed.Choose(os.Getenv(envFixture), filepath.Join(state, "fixture"))
+	if err != nil {
+		return fmt.Errorf("%w (%s names it)", err, envFixture)
+	}
 	plan := devseed.Default()
 	c := &api.Client{Server: server, UserAgent: "devseed", Credential: strings.TrimSpace(string(secret))}
 	if err := devseed.Rack(ctx, c, plan, path); err != nil {
 		return err
 	}
 	fmt.Printf("devseed: the rack %s is ready\n", plan.Rack)
+	if fixture.Name == devseed.Solo {
+		fmt.Printf("devseed: the fixture is %s\n", fixture.Name)
+		return nil
+	}
+	return seed(ctx, c, fixture)
+}
+
+// seed makes up the fixture's people and what they have.
+func seed(ctx context.Context, c *api.Client, fixture devseed.Fixture) error {
+	url, err := need(envDatabase)
+	if err != nil {
+		return err
+	}
+	servers, err := need(envServers)
+	if err != nil {
+		return err
+	}
+	pool, err := db.Open(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	accounts, err := auth.New(pool, auth.Options{})
+	if err != nil {
+		return err
+	}
+	gw := gateway.New(pool, gateway.Options{})
+	defer gw.Close()
+	if err := devseed.Seed(ctx, devseed.Seeder{Accounts: accounts, Gateway: gw, You: c, Servers: servers}, fixture); err != nil {
+		return fmt.Errorf("the fixture %s: %w", fixture.Name, err)
+	}
+	fmt.Printf("devseed: the fixture is %s; its people %s sign in with the password %s\n",
+		fixture.Name, strings.Join(fixture.People, ", "), devseed.FixturePassword)
 	return nil
 }

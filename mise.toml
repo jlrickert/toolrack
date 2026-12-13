@@ -86,13 +86,31 @@ depends = ["db:up"]
 run = "go run ./cmd/toolrackd migrate up"
 
 [tasks.stack]
-description = "Run everything in containers: PostgreSQL, migrations, toolrackd, and a relay with test MCP servers in the rack `dev`"
+description = "Run everything in containers: PostgreSQL, migrations, toolrackd, a relay with test MCP servers in the rack `dev`, and the fixture seeded last (solo at first)"
 depends = ["image"]
 run = [
   "podman compose --profile stack up -d --wait",
   "podman compose --profile stack --profile seed run --rm seed-rack",
   'echo "toolrackd is running in a container on http://127.0.0.1:${TOOLRACK_PORT:-8080} (logs: mise run stack:logs)"',
 ]
+
+# Each starts the stack over with a new, empty database and seeds one
+# fixture. See "What the stack sets up for you" in docs/configuration.md.
+[tasks."stack:solo"]
+description = "Start the stack over with a new database (deleting the old one), seeded for you alone"
+run = "scripts/stack-fresh.sh solo"
+
+[tasks."stack:team"]
+description = "Start the stack over with a new database (deleting the old one): you, made-up people, and a shared namespace with members, a group and policies"
+run = "scripts/stack-fresh.sh team"
+
+[tasks."stack:public"]
+description = "Start the stack over with a new database (deleting the old one): you, made-up people, and connections they published and added"
+run = "scripts/stack-fresh.sh public"
+
+[tasks."stack:full"]
+description = "Start the stack over with a new database (deleting the old one): the team and public fixtures together"
+run = "scripts/stack-fresh.sh full"
 
 [tasks.shell]
 description = "Open a shell in a container with Claude Code, signed in to the stack as you with a token that manages"
