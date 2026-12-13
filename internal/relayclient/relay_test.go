@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -66,6 +67,28 @@ func TestMain(m *testing.M) {
 			os.Exit(3)
 			return nil, nil
 		})
+	if gate := os.Getenv("LIST_GATE"); gate != "" {
+		// Listing the tools waits until the test lets it go, and leaves a
+		// file to say it was asked.
+		server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+			return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+				if method == "tools/list" {
+					_ = os.WriteFile(filepath.Join(gate, "asked"), nil, 0o600) //nolint:gosec // a path the test chose
+					for {
+						if _, err := os.Stat(filepath.Join(gate, "go")); err == nil { //nolint:gosec // a path the test chose
+							break
+						}
+						select {
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						case <-time.After(10 * time.Millisecond):
+						}
+					}
+				}
+				return next(ctx, method, req)
+			}
+		})
+	}
 	_ = server.Run(context.Background(), &mcp.StdioTransport{})
 	os.Exit(0)
 }
@@ -297,6 +320,23 @@ func (h *hub) offeredAfter(n int, servers ...string) {
 	}
 }
 
+// firstOfferAfter returns the first offer made on a connection registered
+// after connection n.
+func (h *hub) firstOfferAfter(n int) []string {
+	h.t.Helper()
+	deadline := time.After(20 * time.Second)
+	for {
+		select {
+		case o := <-h.offers:
+			if o.conn > n {
+				return o.servers
+			}
+		case <-deadline:
+			h.t.Fatalf("the relay made no offer after connection %d", n)
+		}
+	}
+}
+
 // start runs a relay against the hub, and returns what Run returned once it
 // has.
 func (h *hub) start(t *testing.T, cfg relayclient.Config, environ ...string) (stop func(), done chan error) {
@@ -468,6 +508,43 @@ func TestRelayReconnectsAndStops(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the relay kept running")
 	}
+}
+
+// A server is offered only once its tools are listed. Offered sooner, it
+// would be listed with no tools, and a toolrack server lists a server
+// again only when an offer adds it.
+func TestRelayOffersAServerOnceItsToolsAreListed(t *testing.T) {
+	h := newHub(t)
+	gate := t.TempDir()
+	server := self(t)
+	server.Env = map[string]string{"LIST_GATE": gate}
+	h.start(t, relayclient.Config{Servers: map[string]relayclient.Server{"files": server}})
+
+	// The server is running and has been asked for its tools, and the
+	// relay is connected.
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(filepath.Join(gate, "asked"))
+		_, n := h.current()
+		return err == nil && n > 0
+	}, 20*time.Second, 10*time.Millisecond)
+
+	// A connection made now offers nothing, and the server is not listed.
+	_, n := h.lose()
+	require.Empty(t, h.firstOfferAfter(n))
+	env := h.answer(h.send(relay.TypeList, relay.List{Server: "files"}, 0))
+	require.Equal(t, relay.TypeError, env.Type)
+	refused, err := relay.Decode[relay.Error](env)
+	require.NoError(t, err)
+	require.Equal(t, relay.CodeUnavailable, refused.Code)
+
+	// Once its tools are known, it is offered with them.
+	require.NoError(t, os.WriteFile(filepath.Join(gate, "go"), nil, 0o600))
+	h.offeredAfter(n, "files")
+	env = h.answer(h.send(relay.TypeList, relay.List{Server: "files"}, 0))
+	require.Equal(t, relay.TypeListed, env.Type)
+	listed, err := relay.Decode[relay.Listed](env)
+	require.NoError(t, err)
+	require.NotEmpty(t, listed.Tools)
 }
 
 func TestRelayGivesUpWhenItIsNotWanted(t *testing.T) {
