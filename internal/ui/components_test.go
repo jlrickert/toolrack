@@ -111,22 +111,48 @@ func TestStylesheetUsesTokens(t *testing.T) {
 
 var tokenColor = regexp.MustCompile(`--([a-z-]+): light-dark\(#([0-9a-f]{6}), #([0-9a-f]{6})\);`)
 
-// luminance is the relative luminance of an sRGB color, as WCAG defines it.
-func luminance(t *testing.T, hex string) float64 {
+// rgb is an sRGB color, each channel from 0 to 255.
+type rgb [3]float64
+
+func parseRGB(t *testing.T, hex string) rgb {
 	t.Helper()
-	var sum float64
-	for i, weight := range []float64{0.2126, 0.7152, 0.0722} {
+	var c rgb
+	for i := range c {
 		n, err := strconv.ParseUint(hex[2*i:2*i+2], 16, 8)
 		require.NoError(t, err)
-		c := float64(n) / 255
-		if c <= 0.03928 {
-			c /= 12.92
+		c[i] = float64(n)
+	}
+	return c
+}
+
+// over is c at the given share over the color under it, as color-mix in
+// srgb mixes, and as a tint of c that is part transparent shows.
+func (c rgb) over(under rgb, share float64) rgb {
+	var out rgb
+	for i := range c {
+		out[i] = math.Round(share*c[i] + (1-share)*under[i])
+	}
+	return out
+}
+
+// luminance is the relative luminance of an sRGB color, as WCAG defines it.
+func (c rgb) luminance() float64 {
+	var sum float64
+	for i, weight := range []float64{0.2126, 0.7152, 0.0722} {
+		v := c[i] / 255
+		if v <= 0.03928 {
+			v /= 12.92
 		} else {
-			c = math.Pow((c+0.055)/1.055, 2.4)
+			v = math.Pow((v+0.055)/1.055, 2.4)
 		}
-		sum += weight * c
+		sum += weight * v
 	}
 	return sum
+}
+
+func contrast(a, b rgb) float64 {
+	x, y := a.luminance(), b.luminance()
+	return (max(x, y) + 0.05) / (min(x, y) + 0.05)
 }
 
 // themes returns each theme's colors by token, the default theme under "".
@@ -165,22 +191,56 @@ func TestEveryThemeHasItsColors(t *testing.T) {
 // Rule: in every theme, light and dark, text can be read: 4.5:1 or more on
 // the surfaces it is written on. Words are written on all three surfaces;
 // a signal color on the page and on a card; a filled button's words on its
-// fill.
+// fill. Some backgrounds are mixed from two colors, and text is read on the
+// mix too: a toast's close on the high surface; a mode's word on its own
+// tint, on the page and on a card; a diff's line and its number on the tint
+// of a line added or taken out.
 func TestTextColorsHaveContrast(t *testing.T) {
-	type pair struct{ fg, bg string }
+	// A background is a color, or one color mixed over another.
+	type background struct {
+		color, under string
+		share        float64
+	}
+	plain := func(color string) background { return background{color: color, share: 1} }
+	type pair struct {
+		fg string
+		bg background
+	}
 	var pairs []pair
 	for _, fg := range []string{"ink", "ink-dim", "link", "direct", "draft", "ok", "warn", "err"} {
-		pairs = append(pairs, pair{fg, "surface"}, pair{fg, "surface-raised"})
+		pairs = append(pairs, pair{fg, plain("surface")}, pair{fg, plain("surface-raised")})
 	}
-	pairs = append(pairs, pair{"ink", "surface-high"}, pair{"action-ink", "link"}, pair{"action-ink", "err"})
+	pairs = append(pairs,
+		pair{"ink", plain("surface-high")}, pair{"ink-dim", plain("surface-high")},
+		pair{"action-ink", plain("link")}, pair{"action-ink", plain("err")})
+	// .mode: its color at 12% over what it sits on.
+	for _, mode := range []string{"direct", "draft"} {
+		for _, under := range []string{"surface", "surface-raised"} {
+			pairs = append(pairs, pair{mode, background{mode, under, 0.12}})
+		}
+	}
+	// .diff .add and .del: the signal at 14% over a card.
+	for _, signal := range []string{"ok", "err"} {
+		for _, fg := range []string{"ink", "ink-dim"} {
+			pairs = append(pairs, pair{fg, background{signal, "surface-raised", 0.14}})
+		}
+	}
 	for name, tokens := range themes(t) {
 		for _, p := range pairs {
-			require.Contains(t, tokens, p.fg)
-			require.Contains(t, tokens, p.bg)
+			for _, token := range []string{p.fg, p.bg.color, p.bg.under} {
+				if token != "" {
+					require.Contains(t, tokens, token)
+				}
+			}
 			for scheme, label := range []string{"light", "dark"} {
-				a, b := luminance(t, tokens[p.fg][scheme]), luminance(t, tokens[p.bg][scheme])
-				ratio := (max(a, b) + 0.05) / (min(a, b) + 0.05)
-				require.GreaterOrEqual(t, ratio, 4.5, fmt.Sprintf("theme %q, %s: --%s on --%s is %.2f:1", name, label, p.fg, p.bg, ratio))
+				fg, bg := parseRGB(t, tokens[p.fg][scheme]), parseRGB(t, tokens[p.bg.color][scheme])
+				on := "--" + p.bg.color
+				if p.bg.under != "" {
+					bg = bg.over(parseRGB(t, tokens[p.bg.under][scheme]), p.bg.share)
+					on = fmt.Sprintf("--%s at %.0f%% over --%s", p.bg.color, 100*p.bg.share, p.bg.under)
+				}
+				ratio := contrast(fg, bg)
+				require.GreaterOrEqual(t, ratio, 4.5, fmt.Sprintf("theme %q, %s: --%s on %s is %.2f:1", name, label, p.fg, on, ratio))
 			}
 		}
 	}
