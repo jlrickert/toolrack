@@ -277,8 +277,10 @@ func (h *hub) lose() (*websocket.Conn, int) {
 	tcp, ok := raw.(*net.TCPConn)
 	require.True(h.t, ok, "the hub has no socket for the connection")
 	require.NoError(h.t, tcp.CloseWrite())
-	require.NoError(h.t, tcp.CloseRead())
-	// The hub's own reader may close it first, once its read ends.
+	// The relay has been told by now. It may hang up before the rest: on
+	// Linux the socket is then no longer connected, and the hub's own
+	// reader may close it first, once its read ends.
+	_ = tcp.CloseRead()
 	_ = conn.CloseNow()
 	return conn, n
 }
